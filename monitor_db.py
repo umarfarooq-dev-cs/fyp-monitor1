@@ -1,8 +1,8 @@
 import subprocess, sqlite3, time, sys, socket, urllib.request, urllib.error, re, os, json
-DB="database.db"; PING_COUNT=1; PING_TIMEOUT=1; CHECK_INTERVAL=60
+DB="database.db"; PING_COUNT=1; PING_TIMEOUT=1; CHECK_INTERVAL=120
 GATEWAYS={"10":"192.168.10.1","20":"192.168.20.1","30":"192.168.30.1","40":"192.168.40.1"}
 STATE_FILE="monitor_state.json"
-LOCKED_TARGETS=[(1,"Main-Router-VLAN10","192.168.10.1","router","10"),(2,"Main-Router-VLAN20","192.168.20.1","router","20"),(3,"Main-Router-VLAN30","192.168.30.1","router","30"),(4,"Main-Router-VLAN40","192.168.40.1","router","40"),(5,"Core-Switch-VLAN10","192.168.10.2","core_switch","10"),(6,"Core-Switch-VLAN20","192.168.20.2","core_switch","20"),(7,"Core-Switch-VLAN30","192.168.30.2","core_switch","30"),(8,"Core-Switch-VLAN40","192.168.40.2","core_switch","40"),(9,"Admin-PC","192.168.10.11","pc","10"),(10,"Lab-PC","192.168.20.11","pc","20"),(11,"Library-PC","192.168.30.11","pc","30"),(12,"Server-PC","192.168.40.11","server","40")]
+LOCKED_TARGETS=[(1,"Main-Router-VLAN10","192.168.10.1","router","10"),(2,"Main-Router-VLAN20","192.168.20.1","router","20"),(3,"Main-Router-VLAN30","192.168.30.1","router","30"),(4,"Main-Router-VLAN40","192.168.40.1","router","40"),(5,"Core-Switch-VLAN10","192.168.10.2","core_switch","10"),(6,"Core-Switch-VLAN20","192.168.20.2","core_switch","20"),(7,"Core-Switch-VLAN30","192.168.30.2","core_switch","30"),(8,"Core-Switch-VLAN40","192.168.40.2","core_switch","40"),(9,"Admin-PC1","192.168.10.11","pc","10"),(10,"Admin-PC2","192.168.10.12","pc","10"),(11,"Server-PC","192.168.20.11","server","20"),(12,"Lab-PC1","192.168.30.11","pc","30"),(13,"Lab-PC2","192.168.30.12","pc","30"),(14,"Lab-PC3","192.168.30.13","pc","30"),(15,"Lab-PC4","192.168.30.14","pc","30"),(16,"Library-PC2","192.168.40.11","pc","40"),(17,"Library-PC1","192.168.40.12","pc","40")]
 def ping_ip(ip):
     try:
         r=subprocess.run(["ping","-c",str(PING_COUNT),"-W",str(PING_TIMEOUT),ip],capture_output=True,text=True,timeout=5)
