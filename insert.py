@@ -1,6 +1,7 @@
 # insert.py - Insert Devices into Database
-# FINAL Fixed version - 100% Matched with EVE-NG Topology Photo
-# Topology: 1 Router + 1 Core Switch + 1 Server + 8 PCs = 11 Devices
+# FINAL Fixed version - 100% Matched with devices.py
+# Topology: 12 Devices = 1 Router + 1 Core Switch + 1 Monitor + 1 Server + 8 PCs
+# Ping Targets = 17 (Router 4 + Switch 4 + 9 VPCS)
 import sqlite3
 from devices import DEVICES
 
@@ -32,7 +33,7 @@ for d in DEVICES:
     if not ip and d.interfaces:
         ip = d.interfaces[0].ip
     if not ip:
-        ip = "0.0.0.0"  # Kabhi khali nahi jayega, isliye error nahi aayega
+        ip = "0.0.0.0"
 
     # --- VLAN ka FIX ---
     vlan = getattr(d, 'vlan', None)
@@ -48,9 +49,9 @@ for d in DEVICES:
 
 conn.commit()
 
-# Verification - Must be 11
+# Verification - Must be 12 - [FIXED: 11 se 12 kiya, Monitor add kiya]
 count = c.execute("SELECT COUNT(*) FROM devices").fetchone()[0]
-print(f"Inserted: {count} (Expected: 11)")
+print(f"Inserted: {count} (Expected: 12)")
 
 print("\nVerification by type:")
 for row in c.execute("SELECT device_type, COUNT(*) FROM devices GROUP BY device_type"):
@@ -60,12 +61,13 @@ router_count = c.execute("SELECT COUNT(*) FROM devices WHERE device_type='router
 core_count = c.execute("SELECT COUNT(*) FROM devices WHERE device_type='core_switch'").fetchone()[0]
 pc_count = c.execute("SELECT COUNT(*) FROM devices WHERE device_type='pc'").fetchone()[0]
 server_count = c.execute("SELECT COUNT(*) FROM devices WHERE device_type='server'").fetchone()[0]
+monitor_count = c.execute("SELECT COUNT(*) FROM devices WHERE device_type='monitor'").fetchone()[0]  # [FIXED: Ye line add ki]
 
-if count == 11 and router_count == 1 and core_count == 1 and pc_count == 8 and server_count == 1:
+if count == 12 and router_count == 1 and core_count == 1 and pc_count == 8 and server_count == 1 and monitor_count == 1:
     print("\nSUCCESS: All devices inserted correctly - Topology Matched 100%")
 else:
     print("\nERROR: Counts do not match expected values")
-    print("Expected: Total 11, Router 1, Core 1, PC 8, Server 1")
+    print("Expected: Total 12, Router 1, Core 1, PC 8, Server 1, Monitor 1")
 
 print("\nAll Devices:")
 for row in c.execute("SELECT device_name, ip_address, device_type FROM devices ORDER BY ip_address"):
