@@ -40,8 +40,8 @@ class Device:
         return self.get(key)
 
 # Asli Linux - Kal wali setting, isko mat chherna
-# Linux (ens3) = 192.168.20.11/24, Static, VLAN 20 access port
-MONITOR_SELF_IP = "192.168.20.11"
+# Linux (ens3) = 192.168.40.11/24, Static, VLAN 40 access port
+MONITOR_SELF_IP = "192.168.40.11"
 
 DEVICES = [
     Device("Main-Router", "router", "192.168.10.1", 10, [
@@ -56,7 +56,7 @@ DEVICES = [
         Interface("192.168.30.2", 30, "Core-SW-VLAN30"),
         Interface("192.168.40.2", 40, "Core-SW-VLAN40"),
     ]),
-    Device("Monitoring-Node", "monitor", "192.168.20.11", 20, []),
+    Device("Monitoring-Node", "monitor", "192.168.40.11", 40, []),
     Device("Server-PC", "server", "192.168.40.11", 40, []),
     Device("Admin-PC1", "host", "192.168.10.11", 10, []),
     Device("Admin-PC2", "host", "192.168.10.12", 10, []),
