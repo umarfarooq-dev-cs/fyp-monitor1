@@ -14,11 +14,13 @@ h1{font-size:32px;margin:0 0 20px 10px}
 .cards{display:flex;gap:10px;margin:20px 0;flex-wrap:wrap}
 .card{flex:1;min-width:140px;background:#14365e;border:1px solid #2dd4a0;border-radius:10px;padding:14px}
 .card.red{border-color:#f87171;background:#4a1a2a}
+.card.grey{border-color:#94a3b8;background:#1e293b}
 .card.warn{border-color:#fbbf24;background:#4a3a1a}
 .card b{font-size:15px}.card p{margin:6px 0 0;color:#2dd4a0;font-weight:bold}
-.card.red p{color:#f87171}.card.warn p{color:#fbbf24}.card small{color:#9ab0c9}
+.card.red p{color:#f87171}.card.grey p{color:#94a3b8}.card.warn p{color:#fbbf24}.card small{color:#9ab0c9}
 .dot{width:12px;height:12px;border-radius:50%;background:#2dd4a0;display:inline-block;margin-right:6px}
 .card.red .dot{background:#f87171}
+.card.grey .dot{background:#94a3b8}
 .card.warn .dot{background:#fbbf24}
 .fault{border:2px solid #f87171;border-radius:12px;padding:20px;background:#2a1a2e;margin-top:10px}
 .fault.warn{border-color:#fbbf24;background:#2a2a1a}
@@ -64,12 +66,10 @@ button.red{background:#ef4444}
 <script>
 async function load(){
   try{
-    // 1. Devices
     let r = await fetch('/api/devices');
     let d = await r.json();
     let list = Array.isArray(d) ? d : (d.devices || d.data || []);
 
-    // 2. Overview
     let ov = null;
     try{ let r2 = await fetch('/api/overview'); ov = await r2.json(); }catch(e){}
 
@@ -90,20 +90,26 @@ async function load(){
     pill.textContent = 'LIVE STATUS - Updated ' + new Date().toLocaleTimeString();
     pill.className = 'pill' + (offline > 0 ? ' red' : '');
 
-    // 3. Device Cards
+    // FIXED: Backend wali display_status use karo - ON / FAULT / OFF
     document.getElementById('cards').innerHTML = list.map(x => {
-      let name = x.name || x.hostname || 'Device';
+      let name = x.name || x.hostname || x.device_name || 'Device';
       let ip = x.ip || x.ip_address || '';
+      let disp = (x.display_status || '').toUpperCase();
       let status = (x.status || '').toUpperCase();
-      let isUp = status === 'UP';
-      let isWarn = status === 'UNKNOWN';
-      let cls = isUp ? '' : (isWarn ? 'warn' : 'red');
-      let label = isUp ? 'Online' : (isWarn ? 'Unknown' : 'Offline');
+      // Agar display_status na aaye to status se andaza lagao
+      if(!disp){
+        disp = (status === 'UP') ? 'ON' : 'OFF';
+      }
+      let cls = '', label = '', sub = '';
+      if(disp === 'ON'){ cls = ''; label = 'ON - Online'; sub = 'Working'; }
+      else if(disp === 'FAULT'){ cls = 'red'; label = 'FAULT - Went DOWN'; sub = 'Was ON, ab DOWN hua'; }
+      else if(disp === 'OFF'){ cls = 'grey'; label = 'OFF - Pehle se Band'; sub = 'No Fault'; }
+      else if(disp === 'UNKNOWN'){ cls = 'warn'; label = 'Unknown'; sub = ''; }
+      else { cls = 'grey'; label = disp; sub = ''; }
       let type = x.device_type || '';
-      return `<div class="card ${cls}"><span class="dot"></span><b>${name}</b><p>${label}</p><small>${ip} ${type ? '- ' + type : ''}</small></div>`;
+      return `<div class="card ${cls}"><span class="dot"></span><b>${name}</b><p>${label}</p><small>${ip} ${type ? '- ' + type : ''}<br>${sub}</small></div>`;
     }).join('') || 'No devices returned from API';
 
-    // 4. FIX: Real Faults from /api/faults - Correct Rule per Device, Not Hard-coded R01
     let faults = [];
     try{
       let rf = await fetch('/api/faults');
@@ -131,7 +137,6 @@ async function load(){
     }
     document.getElementById('faults').innerHTML = html;
 
-    // 5. Alerts from /api/alerts
     let alerts = [];
     try{
       let ra = await fetch('/api/alerts?limit=10');
@@ -147,7 +152,6 @@ async function load(){
     }
     document.getElementById('alerts').innerHTML = alertHtml;
 
-    // 6. Stats from /api/stats
     try{
       let rs = await fetch('/api/stats');
       if(rs.ok){
@@ -161,35 +165,27 @@ async function load(){
   }catch(e){ document.getElementById('cards').textContent = 'API Error: ' + e; }
 }
 
-// FIX: Real Acknowledge - Calls backend, updates faults table
 async function ackFault(faultId, btn){
   try{
     let r = await fetch(`/api/fault/${faultId}/acknowledge`, {method: 'POST'});
     if(r.ok){
-      btn.textContent = 'Acknowledged ✓';
+      btn.textContent = 'Acknowledged \u2713';
       btn.className = 'grey';
       btn.disabled = true;
       load();
-    } else {
-      alert('Acknowledge failed');
-    }
+    } else { alert('Acknowledge failed'); }
   }catch(e){ alert('Error: ' + e); }
 }
 
-// FIX: Real Resolve - Calls backend
 async function resolveFault(faultId, btn){
   try{
     let r = await fetch(`/api/fault/${faultId}/resolve`, {method: 'POST'});
-    if(r.ok){
-      btn.textContent = 'Resolved ✓';
-      load();
-    } else {
-      alert('Resolve failed');
-    }
+    if(r.ok){ btn.textContent = 'Resolved \u2713'; load(); }
+    else { alert('Resolve failed'); }
   }catch(e){ alert('Error: ' + e); }
 }
 
-load(); setInterval(load, 5000);
+load(); setInterval(load, 2000);
 </script>
 </body>
-  </html>
+</html>
