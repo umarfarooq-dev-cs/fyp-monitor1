@@ -1,0 +1,37 @@
+# Proposal-aligned R01-R25 implementation
+
+`rule_engine.py` contains the executable conditions for all 25 rules from Appendix C of `FYP_Proposal_Corrected_12Devices_17Targets.docx`. `seed-rules.sql` now uses the proposal's rule names, thresholds, severities, causes, actions and verification wording. The rule engine records evidence in `faults`, `fault_history` and `rule_firings`.
+
+## Inputs that are collected by the monitor now
+
+- ICMP reachability, latency and packet loss for the fixed 17 targets.
+- Gateway reachability for VLANs 10, 20, 30 and 40.
+- Local ARP table observations (R16 is limited to entries visible from the monitoring host).
+- Explicitly configured TCP, HTTP/HTTPS and DNS checks.
+- DHCP check when `dhcping` is installed and `DHCP_SERVER` is configured.
+- Login failure counters from the dashboard users table.
+- Cross-VLAN and same-VLAN probes when `INTER_VLAN_PROBE` and `INTRA_VLAN_PROBE` are configured.
+
+## Additional telemetry needed for complete live detection
+
+The rule conditions are implemented, but these rules cannot be validated live without the listed network-side inputs:
+
+- R19: router CPU percentage from a supported SNMP CPU OID/collector.
+- R20: router/switch interface state history from SNMP or device CLI collector.
+- R23: broadcast percentage/counter and per-VLAN latency from switch telemetry.
+- R24: actual switch-port VLAN configuration (not merely the endpoint IP subnet).
+- R03/R21: cross-VLAN and intra-VLAN probe targets must be configured.
+- R18: a real DHCP client/lease observation is stronger than a DHCPINFORM service probe; APIPA observations must be supplied by a client-side collector.
+- R16: network-wide duplicate IP detection requires ARP/MAC-table information from the relevant VLANs/switches; the local ARP table alone cannot see every VLAN.
+
+Optional collector inputs are documented in `.env.example`. Empty/missing telemetry is treated as unavailable, never as a successful measurement. The system remains advise-only and does not execute network repairs.
+
+## Synthetic rule tests
+
+Run from the project folder:
+
+```powershell
+python tests/test_rule_engine.py
+```
+
+The test harness creates an in-memory SQLite database and supplies synthetic telemetry for each rule. This proves each rule's code path can fire with qualifying evidence; it does not replace live EVE-NG validation.

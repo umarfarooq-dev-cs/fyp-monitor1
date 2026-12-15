@@ -1,0 +1,182 @@
+"""Proposal-aligned R01-R25 explainable rule engine.
+
+Rules only fire when required telemetry is present. Missing SNMP/switch/DHCP data is
+reported as unavailable by the caller and is never interpreted as a healthy result.
+"""
+from collections import defaultdict
+from datetime import datetime, timedelta
+import ipaddress
+
+RULES = {
+'R01':('Device Unreachable','Critical','Connectivity','Power or uplink failure','Check device power and cabling.','Ping the target again.'),
+'R02':('VLAN Gateway Down','Critical','Connectivity','Router sub-interface down','Check the router sub-interface status.','Run show ip interface brief.'),
+'R03':('Inter-VLAN Routing Fail','Major','Routing','Inter-VLAN routing disabled','Verify inter-VLAN routing configuration.','Ping across VLANs from the router.'),
+'R04':('High Latency Detected','Warning','Performance','Network congestion','Inspect link utilisation and traffic.','Run continuous ping.'),
+'R05':('Packet Loss Alert','Warning','Performance','Link errors or poor link quality','Check interface errors and duplex.','Run a multi-packet ping.'),
+'R06':('Uplink Correlation','Critical','Correlation','Root uplink failure','Investigate the router uplink; suppress child alerts.','Check primary interface status.'),
+'R07':('Core Switch VLAN Down','Major','Switching','Switch VLAN interface down','Check the affected core-switch VLAN interface.','Ping the local switch interface.'),
+'R08':('HTTP Service Down','Major','Service','Web service stopped','Check the web service and port 80.','Run curl against the service.'),
+'R09':('VLAN-Wide Failure','Critical','Correlation','VLAN broadcast-domain issue','Investigate VLAN configuration and gateway.','Check all hosts in the VLAN.'),
+'R10':('Device Recovered','Info','Connectivity','Device recovered after an outage','Record recovery and monitor for instability.','Confirm successful ping.'),
+'R11':('Lab VLAN Failure','Major','VLAN status','Lab network segment cut','Check Lab switch and VLAN 20 segment.','Ping the Lab gateway.'),
+'R12':('Library VLAN Failure','Major','VLAN status','Library network segment cut','Check Library switch and VLAN 30 segment.','Ping the Library gateway.'),
+'R13':('Server Room Failure','Critical','VLAN status','Critical server-room infrastructure down','Inspect server-room power and network.','Check the core routing table.'),
+'R14':('Link Flapping','Warning','Stability','Unstable physical link or bad cable','Inspect and replace suspect cabling.','Observe interface state over five polls.'),
+'R15':('Partial Reachability','Major','Routing','Asymmetric or incomplete routing','Analyse routing paths between VLANs.','Run traceroute from endpoints.'),
+'R16':('Duplicate IP','Critical','Addressing','Two devices configured with the same IP','Inspect ARP and switch MAC tables; correct the duplicate.','Confirm one MAC per IP in ARP.'),
+'R17':('DNS Failure','Major','Service','DNS server down or incorrect client DNS setting','Check DNS server and client DNS configuration.','Run nslookup for the configured hostname.'),
+'R18':('DHCP Failure','Major','Service','DHCP unavailable or address pool exhausted','Check DHCP service and free address pool.','Renew a test client lease.'),
+'R19':('High CPU on Router','Warning','Performance','Excessive traffic or routing loop','Inspect router processes and traffic.','Confirm CPU remains below 80%.'),
+'R20':('Router Interface Flapping','Warning','Stability','Loose cable or faulty router/switch interface','Inspect interface, cable and port.','Confirm interface stays UP for five polls.'),
+'R21':('Inter-VLAN Slow','Warning','Performance','Router overload or inter-VLAN routing bottleneck','Inspect router CPU and routing.','Confirm cross-VLAN latency returns to normal.'),
+'R22':('Service Down but Ping UP','Major','Service','Web service stopped while host remains reachable','Check web service and port 80.','Confirm HTTP service opens with curl/browser.'),
+'R23':('Broadcast Storm','Critical','Performance','Switching loop or faulty NIC flooding','Investigate loop/trunk and isolate faulty port.','Confirm broadcast rate and latency return to normal.'),
+'R24':('Wrong VLAN Assignment','Major','Configuration','Switch port assigned to the wrong VLAN','Correct the switch-port VLAN assignment.','Compare port VLAN and client subnet.'),
+'R25':('Repeated Login Failure','Warning','Security','Repeated invalid login attempts','Review authentication logs and temporarily lock the account.','Confirm only valid logins succeed.'),
+}
+
+
+def _record(conn, rule_id, device_id, evidence, state, severity=None):
+    cur=conn.cursor()
+    cur.execute("SELECT fault_id FROM faults WHERE device_id=? AND rule_id=? AND status IN ('open','acknowledged')",(device_id,rule_id))
+    if cur.fetchone():
+        return False
+    name, default_sev, category, cause, action, verify=RULES[rule_id]
+    sev=severity or default_sev
+    # Older databases may have a narrower severity CHECK constraint.
+    db_sev = sev if sev in ('Critical','Warning','Info') else ('Critical' if sev=='Major' else 'Warning')
+    cur.execute("INSERT INTO faults(device_id,rule_id,status,evidence) VALUES (?,?,'open',?)",(device_id,rule_id,evidence))
+    cur.execute('INSERT INTO fault_history(device_id,severity,message) VALUES (?,?,?)',(device_id,db_sev,f'[{rule_id}] {name}: {evidence}. Cause: {cause}. Action: {action}. Verify: {verify}'))
+    cur.execute('INSERT INTO rule_firings(rule_id,device_id,result,details) VALUES (?,?,?,?)',(rule_id,device_id,'fired',evidence))
+    return True
+
+
+def _resolve(conn, rule_id, device_id, evidence='Condition returned to normal'):
+    cur=conn.cursor()
+    cur.execute("UPDATE faults SET status='resolved',resolved_at=CURRENT_TIMESTAMP WHERE device_id=? AND rule_id=? AND status IN ('open','acknowledged')",(device_id,rule_id))
+    if cur.rowcount:
+        cur.execute('INSERT INTO rule_firings(rule_id,device_id,result,details) VALUES (?,?,?,?)',(rule_id,device_id,'not_fired',evidence))
+
+
+def evaluate_rules(conn, samples, gateways, state, service_results=(), arp_map=None,
+                   cross_vlan=None, interface_states=None, switch_port_vlans=None,
+                   broadcast=None, login_failures=None):
+    """Evaluate every proposal rule. `samples` is a list of current target observations.
+
+    Optional advanced telemetry formats:
+      cross_vlan: {'inter_latency': ms, 'intra_latency': ms, 'reachable': bool}
+      interface_states: {'router-or-switch-interface': 'UP'|'DOWN'}
+      switch_port_vlans: {device_ip: configured_vlan}
+      broadcast: {vlan: {'percent': float, 'latency_ms': float}}
+      login_failures: iterable of (user_id, username, fail_count_10m)
+    """
+    cur=conn.cursor(); by_vlan=defaultdict(list); by_ip=defaultdict(list); by_device=defaultdict(list)
+    for s in samples:
+        by_vlan[int(s['vlan'])].append(s); by_ip[s['ip']].append(s); by_device[int(s['device_id'])].append(s)
+        key=f"target:{s['ip']}"; prev=state.setdefault(key,{'last':None,'flaps':0,'down_streak':0,'latency_streak':0,'loss_streak':0})
+        old=prev.get('last'); prev['history']=(prev.get('history',[])+[s['status']])[-5:]
+        prev['flaps']=sum(a!=b for a,b in zip(prev['history'],prev['history'][1:]))
+        prev['down_streak']=prev.get('down_streak',0)+1 if not s['up'] else 0
+        prev['latency_streak']=prev.get('latency_streak',0)+1 if s.get('latency') is not None and s['latency']>200 else 0
+        prev['loss_streak']=prev.get('loss_streak',0)+1 if 5 < (s.get('loss') or 0) < 100 else 0
+        prev['last']=s['status']
+        if s.get('was_down') and s['up']:
+            _record(conn,'R10',s['device_id'],f"{s['name']} recovered at {s['ip']}",state)
+        if not s['up'] and s.get('gateway_up') and prev['down_streak']>=3 and s['device_type'] not in ('router',):
+            _record(conn,'R01',s['device_id'],f"{s['ip']} down for {prev['down_streak']} polls while gateway is UP",state)
+        if prev['latency_streak']>=3: _record(conn,'R04',s['device_id'],f"Latency {s['latency']} ms > 200 ms for 3 polls",state)
+        if prev['loss_streak']>=2: _record(conn,'R05',s['device_id'],f"Packet loss {s['loss']}% for 2 polls",state)
+        if len(prev['history'])==5 and prev['flaps']>3: _record(conn,'R14',s['device_id'],f"{s['ip']} changed UP/DOWN more than 3 times in 5 polls",state)
+        if s.get('up'): _resolve(conn,'R01',s['device_id'])
+    # Gateway, VLAN and routing rules
+    for vlan, up in gateways.items():
+        vlan=int(vlan); targets=by_vlan.get(vlan,[])
+        key=f'gateway:{vlan}'; p=state.setdefault(key,{'down':0}); p['down']=p.get('down',0)+1 if not up else 0
+        if p['down']>=3: _record(conn,'R02',1,f'VLAN {vlan} gateway unreachable for 3 polls',state)
+        else: _resolve(conn,'R02',1)
+        if targets and all(not x['up'] for x in targets):
+            if vlan==20:
+                p=state.setdefault('R11',{'count':0}); p['count']+=1
+                if p['count']>=3: _record(conn,'R11',6,'All configured Lab VLAN 20 targets are down for 3 polls',state)
+            if vlan==30:
+                p=state.setdefault('R12',{'count':0}); p['count']+=1
+                if p['count']>=3: _record(conn,'R12',10,'All configured Library VLAN 30 targets are down for 3 polls',state)
+            if vlan==40 and all(not x['up'] for x in targets if x['ip'] in ('192.168.40.1','192.168.40.2','192.168.40.11')): _record(conn,'R13',12,'Server-room gateway, core-switch interface and server are down',state)
+            if len(targets)>=3: _record(conn,'R09',targets[0]['device_id'],f'All {len(targets)} configured endpoints in VLAN {vlan} are down',state)
+        else:
+            if vlan==20: state.setdefault('R11',{'count':0})['count']=0; _resolve(conn,'R11',6)
+            if vlan==30: state.setdefault('R12',{'count':0})['count']=0; _resolve(conn,'R12',10)
+    if cross_vlan:
+        if cross_vlan.get('reachable') is False:
+            p=state.setdefault('R03',{'count':0}); p['count']+=1
+            if p['count']>=3: _record(conn,'R03',1,'Gateways respond but cross-VLAN probe fails for 3 polls',state)
+        else: state.setdefault('R03',{})['count']=0; _resolve(conn,'R03',1)
+        if cross_vlan.get('inter_latency') is not None and cross_vlan.get('intra_latency') is not None and cross_vlan['inter_latency']>200 and cross_vlan['intra_latency']<20:
+            p=state.setdefault('R21',{'count':0}); p['count']+=1
+            if p['count']>=3: _record(conn,'R21',1,f"Inter-VLAN {cross_vlan['inter_latency']} ms; intra-VLAN {cross_vlan['intra_latency']} ms",state)
+        else: state.setdefault('R21',{})['count']=0; _resolve(conn,'R21',1)
+    # R06 root uplink: router interfaces and all VLAN endpoints unavailable.
+    router_down=all(not gateways.get(str(v),False) for v in (10,20,30,40))
+    endpoints_down=all(not s['up'] for s in samples if s['device_type'] not in ('router','core_switch'))
+    if router_down and endpoints_down: _record(conn,'R06',1,'All router VLAN interfaces and all monitored endpoints are down',state)
+    # R07 core switch .2 down while gateway .1 is up.
+    for s in samples:
+        if s['device_type']=='core_switch' and s['ip'].endswith('.2') and not s['up'] and gateways.get(str(s['vlan']),False):
+            p=state.setdefault('R07:'+str(s['vlan']),{'count':0}); p['count']+=1
+            if p['count']>=3: _record(conn,'R07',2,f"Core-switch {s['ip']} down while VLAN gateway is UP",state)
+        elif s['device_type']=='core_switch' and s['ip'].endswith('.2') and s['up']:
+            state.setdefault('R07:'+str(s['vlan']),{'count':0})['count']=0
+            _resolve(conn,'R07',2)
+        # R08/R22 service checks tied to the endpoint by target string/IP
+        if s['up']:
+            http_down=any((t in (s['ip'],s['name'],f"http://{s['ip']}") or t.startswith(s['ip']+':') or t.startswith(f"http://{s['ip']}")) and st in ('DOWN','ERROR') for typ,t,st,*_ in service_results if typ in ('HTTP','TCP'))
+            if http_down:
+                p=state.setdefault('R08:'+s['ip'],{'count':0}); p['count']+=1
+                if p['count']>=2:
+                    _record(conn,'R08',s['device_id'],f"Configured HTTP/TCP port 80 check failed for reachable host {s['ip']}",state)
+                    if s['device_type']=='server': _record(conn,'R22',s['device_id'],f"ICMP succeeds for server {s['ip']} but TCP port 80 fails",state)
+    # R15 partial VLAN reachability after three polls
+    vlan_up=[any(x['up'] for x in by_vlan[v]) for v in sorted(by_vlan)]
+    p=state.setdefault('R15_partial',{'count':0}); mixed=bool(vlan_up and any(vlan_up) and not all(vlan_up)); p['count']=p['count']+1 if mixed else 0
+    if p['count']>=3: _record(conn,'R15',1,'Some VLANs are reachable while other VLANs are unreachable',state)
+    # R16 duplicate IP: caller passes IP -> list of observed MACs.
+    for ip, macs in (arp_map or {}).items():
+        p=state.setdefault('R16:'+ip,{'count':0}); p['count']=p['count']+1 if len(set(macs))>1 else 0
+        if p['count']>=2: _record(conn,'R16',1,f'Duplicate IP {ip} observed with MACs {sorted(set(macs))} in 2 polls',state)
+    # R17 DNS failure: DNS configured check down while its target is reachable by IP.
+    for typ,target,status,*_ in service_results:
+        if typ=='DNS':
+            p=state.setdefault('R17:'+target,{'count':0}); p['count']=p['count']+1 if status=='DOWN' else 0
+            if p['count']>=2: _record(conn,'R17',1,f'DNS lookup failed for {target} for 2 polls',state)
+    # R18 DHCP: explicit DHCP check fails or observed APIPA address.
+    dhcp_down=any(t=='DHCP' and st=='DOWN' for t,_,st,*_ in service_results)
+    apipa=[s for s in samples if str(s.get('assigned_ip') or '').startswith('169.254.')]
+    p=state.setdefault('R18',{'count':0}); p['count']=p['count']+1 if (dhcp_down or apipa) else 0
+    if p['count']>=2: _record(conn,'R18',1,'DHCP check failed or client received APIPA address for 2 polls',state)
+    # R19 CPU and R20 router/switch interface state history require SNMP/configured telemetry.
+    for s in samples:
+        cpu=s.get('snmp_cpu')
+        if s['device_type']=='router':
+            p=state.setdefault('R19:'+s['ip'],{'count':0}); p['count']=p['count']+1 if cpu is not None and cpu>80 else 0
+            if p['count']>=3: _record(conn,'R19',s['device_id'],f'Router CPU {cpu}% exceeds 80% for 3 polls',state)
+    for iface,status in (interface_states or {}).items():
+        p=state.setdefault('R20:'+iface,{'history':[]}); p['history']=(p.get('history',[])+[status])[-5:]
+        changes=sum(a!=b for a,b in zip(p['history'],p['history'][1:]))
+        if len(p['history'])==5 and changes>3: _record(conn,'R20',1,f'Router/switch interface {iface} changed state {changes} times in 5 polls',state)
+    # R23 broadcast traffic and latency evidence must both be present.
+    for vlan, info in (broadcast or {}).items():
+        if info.get('percent',0)>50 and info.get('latency_ms',0)>200:
+            p=state.setdefault('R23:'+str(vlan),{'count':0}); p['count']+=1
+            if p['count']>=2: _record(conn,'R23',1,f"VLAN {vlan}: broadcast traffic {info['percent']}% and latency {info['latency_ms']} ms for 2 polls",state)
+    # R24 compares subnet-derived VLAN with actual switch port VLAN telemetry.
+    for s in samples:
+        configured=(switch_port_vlans or {}).get(s['ip'])
+        try: subnet_vlan=int(str(ipaddress.ip_address(s['ip'])).split('.')[2])
+        except Exception: subnet_vlan=None
+        expected={10:10,20:20,30:30,40:40}.get(subnet_vlan)
+        if configured is not None and expected is not None and int(configured)!=expected:
+            _record(conn,'R24',s['device_id'],f"{s['ip']} belongs to VLAN {expected} subnet but switch port is configured for VLAN {configured}",state)
+    # R25 is based on actual dashboard authentication failure counters from the last 10 minutes.
+    for user_id, username, failures in (login_failures or []):
+        if int(failures)>5: _record(conn,'R25',1,f'User {username} has {failures} failed login attempts in the last 10 minutes',state)
+    conn.commit()
