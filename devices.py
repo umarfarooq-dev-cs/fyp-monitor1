@@ -1,0 +1,154 @@
+# Canonical project topology: 12 devices and 17 ICMP targets.
+from dataclasses import dataclass, field
+
+@dataclass
+class Interface:
+    ip: str
+    vlan: int
+    service: str
+
+@dataclass
+class Device:
+    name: str
+    type: str
+    ip: str
+    vlan: int
+    interfaces: list = field(default_factory=list)
+
+    def get(self, key, default=None):
+        values = {
+            'device': self.name, 'name': self.name, 'device_name': self.name,
+            'host': self.name, 'ip': self.ip, 'ip_address': self.ip,
+            'type': self.type, 'device_type': self.type, 'vlan': self.vlan,
+            'vlan_id': self.vlan, 'location': self.name, 'interface': ''
+        }
+        return values.get(key, default)
+
+    def __getitem__(self, key):
+        return self.get(key)
+
+# Monitoring node is a local server-side process and is deliberately not pinged.
+MONITOR_SELF_IP = '192.168.20.11'
+
+DEVICES = [
+    Device('Main-Router', 'router', '192.168.10.1', 10, [
+        Interface('192.168.10.1', 10, 'Main-GW-VLAN10'),
+        Interface('192.168.20.1', 20, 'Main-GW-VLAN20'),
+        Interface('192.168.30.1', 30, 'Main-GW-VLAN30'),
+        Interface('192.168.40.1', 40, 'Main-GW-VLAN40'),
+    ]),
+    Device('Core-Switch-SW1', 'core_switch', '192.168.10.2', 10, [
+        Interface('192.168.10.2', 10, 'Core-SW-VLAN10'),
+        Interface('192.168.20.2', 20, 'Core-SW-VLAN20'),
+        Interface('192.168.30.2', 30, 'Core-SW-VLAN30'),
+        Interface('192.168.40.2', 40, 'Core-SW-VLAN40'),
+    ]),
+    Device('Monitoring-Node', 'monitor', MONITOR_SELF_IP, 20, []),
+    Device('Admin-PC1', 'pc', '192.168.10.11', 10, []),
+    Device('Admin-PC2', 'pc', '192.168.10.12', 10, []),
+    Device('Lab-PC1', 'pc', '192.168.20.15', 20, []),
+    Device('Lab-PC2', 'pc', '192.168.20.12', 20, []),
+    Device('Lab-PC3', 'pc', '192.168.20.13', 20, []),
+    Device('Lab-PC4', 'pc', '192.168.20.14', 20, []),
+    Device('Library-PC1', 'pc', '192.168.30.11', 30, []),
+    Device('Library-PC2', 'pc', '192.168.30.12', 30, []),
+    Device('Server-PC', 'server', '192.168.40.11', 40, []),
+]
+
+FLAT_TARGETS = [
+    {'device': d.name, 'name': d.name, 'device_name': d.name, 'host': d.name,
+     'ip': d.ip, 'ip_address': d.ip, 'type': d.type, 'device_type': d.type,
+     'vlan': d.vlan, 'vlan_id': d.vlan, 'location': d.name, 'interface': ''}
+    for d in DEVICES
+]
+
+def get_ping_targets():
+    targets = []
+    for device in DEVICES:
+        if device.name == 'Monitoring-Node':
+            continue
+        if device.interfaces:
+            for interface in device.interfaces:
+                targets.append({'device': device.name, 'ip': interface.ip,
+                                'vlan': interface.vlan, 'service': interface.service,
+                                'device_type': device.type})
+        else:
+            targets.append({'device': device.name, 'ip': device.ip,
+                            'vlan': device.vlan, 'service': '',
+                            'device_type': device.type})
+    return targets
+
+# Expected: len(DEVICES) == 12 and len(get_ping_targets()) == 17.
+
+def normalize_legacy_device_rows(cursor):
+    """Consolidate older 17-row/interface-based DBs into the proposal's 12 devices.
+
+    Existing metrics, faults, alerts and rule logs are re-linked to the canonical
+    device IDs. The interface-specific IP remains stored in metrics.ip_address_assigned.
+    """
+    connection = cursor.connection
+    connection.commit()
+    connection.execute('PRAGMA foreign_keys=OFF')
+    canonical_ids = {device.name: index for index, device in enumerate(DEVICES, start=1)}
+    rows = cursor.execute('SELECT device_id,device_name FROM devices').fetchall()
+    migrations = []
+    for old_id, old_name in rows:
+        name = str(old_name or '')
+        if name.startswith('Main-Router-VLAN'):
+            new_id = canonical_ids['Main-Router']
+        elif name.startswith('Core-Switch-VLAN'):
+            new_id = canonical_ids['Core-Switch-SW1']
+        else:
+            new_id = canonical_ids.get(name)
+        if new_id and int(old_id) != int(new_id):
+            temp_id = -100000 - int(old_id)
+            migrations.append((int(old_id), int(new_id), temp_id))
+
+    child_columns = [('metrics','device_id'),('faults','device_id'),
+                     ('fault_history','device_id'),('rule_firings','device_id'),
+                     ('test_scenarios','injected_device_id')]
+    # Move all old IDs to temporary IDs first, avoiding collisions when IDs are reordered.
+    for old_id, new_id, temp_id in migrations:
+        for table, column in child_columns:
+            cursor.execute(f'UPDATE {table} SET {column}=? WHERE {column}=?',(temp_id,old_id))
+        cursor.execute('UPDATE metrics_hourly SET device_id=? WHERE device_id=?',(temp_id,old_id))
+        cursor.execute('UPDATE devices SET device_id=? WHERE device_id=?',(temp_id,old_id))
+
+    # Re-link temporary references and merge same-device/same-hour summaries.
+    for old_id, new_id, temp_id in migrations:
+        for table, column in child_columns:
+            cursor.execute(f'UPDATE {table} SET {column}=? WHERE {column}=?',(new_id,temp_id))
+        source_rows = cursor.execute('''SELECT hourly_id,hour_start,avg_latency_ms,max_packet_loss,up_count,down_count
+            FROM metrics_hourly WHERE device_id=?''',(temp_id,)).fetchall()
+        for hourly_id, hour_start, avg_latency, max_loss, up_count, down_count in source_rows:
+            existing = cursor.execute('''SELECT hourly_id,avg_latency_ms,max_packet_loss,up_count,down_count
+                FROM metrics_hourly WHERE device_id=? AND hour_start=?''',(new_id,hour_start)).fetchone()
+            if existing:
+                dest_id, dest_avg, dest_loss, dest_up, dest_down = existing
+                source_count = (up_count or 0) + (down_count or 0)
+                dest_count = (dest_up or 0) + (dest_down or 0)
+                if avg_latency is None: merged_avg = dest_avg
+                elif dest_avg is None: merged_avg = avg_latency
+                elif source_count + dest_count:
+                    merged_avg = (avg_latency*source_count + dest_avg*dest_count)/(source_count+dest_count)
+                else: merged_avg = avg_latency
+                merged_loss = max(x for x in (max_loss,dest_loss,0) if x is not None)
+                cursor.execute('''UPDATE metrics_hourly SET avg_latency_ms=?,max_packet_loss=?,
+                    up_count=?,down_count=? WHERE hourly_id=?''',
+                    (merged_avg,merged_loss,(up_count or 0)+(dest_up or 0),
+                     (down_count or 0)+(dest_down or 0),dest_id))
+                cursor.execute('DELETE FROM metrics_hourly WHERE hourly_id=?',(hourly_id,))
+            else:
+                cursor.execute('UPDATE metrics_hourly SET device_id=? WHERE hourly_id=?',(new_id,hourly_id))
+        cursor.execute('DELETE FROM devices WHERE device_id=?',(temp_id,))
+
+    # Insert/update canonical device rows, preserving their existing history.
+    for device_id, device in enumerate(DEVICES, start=1):
+        status = 'UP' if device.type == 'monitor' else 'UNKNOWN'
+        cursor.execute('''INSERT INTO devices(device_id,device_name,ip_address,device_type,vlan_id,location,status)
+            VALUES (?,?,?,?,?,?,?) ON CONFLICT(device_id) DO UPDATE SET
+            device_name=excluded.device_name,ip_address=excluded.ip_address,
+            device_type=excluded.device_type,vlan_id=excluded.vlan_id,location=excluded.location''',
+            (device_id,device.name,device.ip,device.type,device.vlan,device.name,status))
+    connection.commit()
+    connection.execute('PRAGMA foreign_keys=ON')
