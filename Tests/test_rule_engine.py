@@ -1,0 +1,45 @@
+import sqlite3,pathlib,sys
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from devices import DEVICES
+from rule_engine import evaluate_rules
+schema=pathlib.Path('schema-1.sql').read_text(); seed=pathlib.Path('seed-rules.sql').read_text()
+def run(rule):
+ c=sqlite3.connect(':memory:'); c.execute('PRAGMA foreign_keys=ON'); c.executescript(schema); c.executescript(seed)
+ for i,d in enumerate(DEVICES,1): c.execute('insert into devices(device_id,device_name,ip_address,device_type,vlan_id,status) values(?,?,?,?,?,?)',(i,d.name,d.ip,d.type,d.vlan,'UNKNOWN'))
+ st={}; good={'device_id':4,'name':'Admin-PC1','ip':'192.168.10.11','device_type':'pc','vlan':10,'up':True,'status':'UP','latency':10,'loss':0,'gateway_up':True,'was_down':False,'assigned_ip':None}
+ samples=[good.copy()]; gw={'10':True,'20':True,'30':True,'40':True}; sv=[]; kw={}
+ if rule=='R01': samples[0].update(up=False,status='DOWN',loss=100); [evaluate_rules(c,samples,gw,st) for _ in range(3)]
+ elif rule=='R02': gw['10']=False; [evaluate_rules(c,samples,gw,st) for _ in range(3)]
+ elif rule=='R03': kw['cross_vlan']={'reachable':False}; [evaluate_rules(c,samples,gw,st,**kw) for _ in range(3)]
+ elif rule=='R04': samples[0]['latency']=250; [evaluate_rules(c,samples,gw,st) for _ in range(3)]
+ elif rule=='R05': samples[0]['loss']=10; [evaluate_rules(c,samples,gw,st) for _ in range(2)]
+ elif rule=='R06':
+  samples=[dict(good,up=False,status='DOWN') for _ in range(4)]; gw={str(v):False for v in (10,20,30,40)}; evaluate_rules(c,samples,gw,st)
+ elif rule=='R07': samples=[dict(good,device_id=2,name='Core-Switch',ip='192.168.10.2',device_type='core_switch',up=False,status='DOWN')]; [evaluate_rules(c,samples,gw,st) for _ in range(3)]
+ elif rule=='R08': sv=[('HTTP','192.168.10.11','DOWN',1,'down')]; [evaluate_rules(c,samples,gw,st,sv) for _ in range(2)]
+ elif rule=='R09': samples=[dict(good,up=False,status='DOWN'),dict(good,device_id=2,ip='192.168.10.2',up=False,status='DOWN'),dict(good,device_id=5,ip='192.168.10.12',up=False,status='DOWN')]; evaluate_rules(c,samples,gw,st)
+ elif rule=='R10': samples[0]['was_down']=True; evaluate_rules(c,samples,gw,st)
+ elif rule in ('R11','R12'):
+  v=20 if rule=='R11' else 30; samples=[dict(good,vlan=v,up=False,status='DOWN',ip=f'192.168.{v}.11'),dict(good,vlan=v,up=False,status='DOWN',ip=f'192.168.{v}.12'),dict(good,vlan=v,up=False,status='DOWN',ip=f'192.168.{v}.1')]; [evaluate_rules(c,samples,gw,st) for _ in range(3)]
+ elif rule=='R13': samples=[dict(good,vlan=40,up=False,status='DOWN',ip=ip) for ip in ('192.168.40.1','192.168.40.2','192.168.40.11')]; gw['40']=False; evaluate_rules(c,samples,gw,st)
+ elif rule=='R14':
+  for x in ['DOWN','UP','DOWN','UP','DOWN']:
+   samples[0].update(status=x,up=x=='UP'); evaluate_rules(c,samples,gw,st)
+ elif rule=='R15': samples=[dict(good,vlan=10,up=True),dict(good,vlan=20,up=False)]; [evaluate_rules(c,samples,gw,st) for _ in range(3)]
+ elif rule=='R16': kw['arp_map']={'192.168.10.11':['aa:aa:aa:aa:aa:aa','bb:bb:bb:bb:bb:bb']}; [evaluate_rules(c,samples,gw,st,**kw) for _ in range(2)]
+ elif rule=='R17': sv=[('DNS','dns -> test.local','DOWN',1,'fail')]; [evaluate_rules(c,samples,gw,st,sv) for _ in range(2)]
+ elif rule=='R18': sv=[('DHCP','dhcp','DOWN',1,'fail')]; [evaluate_rules(c,samples,gw,st,sv) for _ in range(2)]
+ elif rule=='R19': samples=[dict(good,device_id=1,device_type='router',snmp_cpu=90)]; [evaluate_rules(c,samples,gw,st) for _ in range(3)]
+ elif rule=='R20':
+  for v in ['UP','DOWN','UP','DOWN','UP']: kw['interface_states']={'e0/0.10':v}; evaluate_rules(c,samples,gw,st,**kw)
+ elif rule=='R21': kw['cross_vlan']={'reachable':True,'inter_latency':250,'intra_latency':10}; [evaluate_rules(c,samples,gw,st,**kw) for _ in range(3)]
+ elif rule=='R22': samples=[dict(good,device_id=12,name='Server-PC',ip='192.168.40.11',device_type='server',vlan=40)]; sv=[('TCP','192.168.40.11','DOWN',1,'fail')]; [evaluate_rules(c,samples,gw,st,sv) for _ in range(2)]
+ elif rule=='R23': kw['broadcast']={10:{'percent':60,'latency_ms':250}}; [evaluate_rules(c,samples,gw,st,**kw) for _ in range(2)]
+ elif rule=='R24': kw['switch_port_vlans']={'192.168.10.11':20}; evaluate_rules(c,samples,gw,st,**kw)
+ elif rule=='R25': kw['login_failures']=[(1,'demo',6)]; evaluate_rules(c,samples,gw,st,**kw)
+ count=c.execute('select count(*) from faults where rule_id=?',(rule,)).fetchone()[0]
+ return count
+for i in range(1,26):
+ r=f'R{i:02d}'; n=run(r); print(r,n)
+

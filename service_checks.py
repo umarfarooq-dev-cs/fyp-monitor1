@@ -1,0 +1,120 @@
+"""Optional service-level checks for explicitly configured, authorized lab targets.
+
+ICMP remains in monitor_db.py. This module adds TCP, HTTP(S), DNS, DHCP (via
+optional dhcping executable), and SNMP (via optional Net-SNMP snmpget).
+No subnet discovery or broadcast scanning is performed.
+"""
+import os, re, socket, struct, subprocess, time, urllib.request, urllib.error, shutil
+from urllib.parse import urlsplit
+
+TIMEOUT = float(os.getenv('SERVICE_CHECK_TIMEOUT', '3'))
+
+
+def _dns_query(server, name):
+    """Send one bounded DNS A query directly to the configured DNS server."""
+    labels = name.rstrip('.').split('.')
+    qname = b''.join(bytes([len(x.encode('idna'))]) + x.encode('idna') for x in labels) + b'\0'
+    txid = int.from_bytes(os.urandom(2), 'big')
+    packet = struct.pack('!HHHHHH', txid, 0x0100, 1, 0, 0, 0) + qname + struct.pack('!HH', 1, 1)
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+        sock.settimeout(TIMEOUT)
+        sock.sendto(packet, (server, 53))
+        data, _ = sock.recvfrom(4096)
+    if len(data) < 12:
+        raise RuntimeError('DNS response too short')
+    rid, flags, questions, answers, _, _ = struct.unpack('!HHHHHH', data[:12])
+    if rid != txid or not (flags & 0x8000):
+        raise RuntimeError('Invalid DNS response')
+    rcode = flags & 0x000F
+    if rcode:
+        raise RuntimeError(f'DNS returned response code {rcode}')
+    if answers < 1:
+        raise RuntimeError('DNS returned no A records')
+    return f'DNS response received ({answers} answer record(s))'
+
+
+def _run_external(command):
+    result = subprocess.run(command, capture_output=True, text=True, timeout=TIMEOUT + 2)
+    if result.returncode:
+        raise RuntimeError((result.stderr or result.stdout or 'check command failed').strip()[:300])
+    return (result.stdout or 'Command completed').strip()[:300]
+
+
+def run_configured_checks():
+    """Return checks; unconfigured checks are intentionally omitted."""
+    results = []
+    def record(kind, target, fn):
+        start = time.perf_counter()
+        try:
+            message = fn()
+            results.append((kind, target, 'UP', round((time.perf_counter()-start)*1000, 2), message))
+        except Exception as exc:
+            results.append((kind, target, 'DOWN', round((time.perf_counter()-start)*1000, 2), str(exc)[:300]))
+
+    # TCP format: label@host:port;label@host:port
+    for item in filter(None, os.getenv('TCP_CHECKS', '').split(';')):
+        try:
+            label, endpoint = item.split('@', 1); host, port = endpoint.rsplit(':', 1)
+            port = int(port)
+            def tcp(h=host, p=port):
+                with socket.create_connection((h, p), timeout=TIMEOUT): return f'TCP {h}:{p} accepted connection'
+            record('TCP', f'{host}:{port}', tcp)
+        except Exception as exc: results.append(('TCP', item, 'ERROR', 0, str(exc)[:300]))
+
+    for url in filter(None, os.getenv('HTTP_CHECKS', '').split(';')):
+        def http(u=url):
+            parsed = urlsplit(u)
+            if parsed.scheme not in ('http', 'https') or not parsed.hostname: raise ValueError('Only valid HTTP/HTTPS URLs are allowed')
+            req = urllib.request.Request(u, method='GET', headers={'User-Agent':'FYP-Network-Monitor/1.0'})
+            try:
+                with urllib.request.urlopen(req, timeout=TIMEOUT) as response:
+                    code = response.status
+            except urllib.error.HTTPError as exc: code = exc.code
+            if code >= 500: raise RuntimeError(f'HTTP server returned {code}')
+            return f'HTTP response {code}'
+        record('HTTP', url, http)
+
+    dns_server = os.getenv('DNS_SERVER', '').strip()
+    dns_name = os.getenv('DNS_QUERY_NAME', '').strip()
+    if dns_server and dns_name:
+        record('DNS', f'{dns_server} -> {dns_name}', lambda: _dns_query(dns_server, dns_name))
+
+    dhcp_server = os.getenv('DHCP_SERVER', '').strip()
+    if dhcp_server:
+        def dhcp():
+            exe = shutil.which('dhcping')
+            if not exe: raise RuntimeError('DHCP check configured but dhcping utility is not installed; install/configure it to enable DHCPINFORM testing')
+            return _run_external([exe, '-s', dhcp_server])
+        record('DHCP', dhcp_server, dhcp)
+
+    # CPU telemetry: label@host@numeric_cpu_oid. OID is vendor-specific.
+    community = os.getenv('SNMP_COMMUNITY', '')
+    for item in filter(None, os.getenv('SNMP_CPU_CHECKS', '').split(';')):
+        try:
+            label, host, oid = item.split('@', 2)
+            def snmp_cpu(h=host, o=oid):
+                exe = shutil.which('snmpget')
+                if not exe: raise RuntimeError('Net-SNMP snmpget is not installed')
+                if not community: raise RuntimeError('Set SNMP_COMMUNITY in .env')
+                output = _run_external([exe, '-v2c', '-c', community, '-t', str(TIMEOUT), '-r', '0', h, o])
+                match = re.search(r':\s*(\d+(?:\.\d+)?)\s*$', output)
+                if not match: raise RuntimeError('SNMP CPU OID did not return a numeric value')
+                value = float(match.group(1))
+                if not 0 <= value <= 100: raise RuntimeError(f'CPU OID returned out-of-range value: {value}')
+                return f'CPU_PERCENT={value}'
+            record('SNMP_CPU', host, snmp_cpu)
+        except Exception as exc:
+            results.append(('SNMP_CPU', item, 'ERROR', 0, str(exc)[:300]))
+
+    # Format: label@host;label@host. Uses Net-SNMP snmpget if installed.
+    for item in filter(None, os.getenv('SNMP_TARGETS', '').split(';')):
+        try:
+            label, host = item.split('@', 1)
+            def snmp(h=host):
+                exe = shutil.which('snmpget')
+                if not exe: raise RuntimeError('SNMP configured but Net-SNMP snmpget is not installed')
+                if not community: raise RuntimeError('Set SNMP_COMMUNITY in .env; do not use the public community')
+                return _run_external([exe, '-v2c', '-c', community, '-t', str(TIMEOUT), '-r', '0', h, '1.3.6.1.2.1.1.1.0'])
+            record('SNMP', label, snmp)
+        except Exception as exc: results.append(('SNMP', item, 'ERROR', 0, str(exc)[:300]))
+    return results

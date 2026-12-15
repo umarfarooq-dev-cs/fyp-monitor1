@@ -1,184 +1,293 @@
-import subprocess, sqlite3, time, sys, socket, urllib.request, urllib.error, re, os, json
-DB="network_monitor.db"; PING_COUNT=1; PING_TIMEOUT=1; CHECK_INTERVAL=120
-GATEWAYS={"10":"192.168.10.1","20":"192.168.20.1","30":"192.168.30.1","40":"192.168.40.1"}
-STATE_FILE="monitor_state.json"
-LOCKED_TARGETS=[(1,"Main-Router-VLAN10","192.168.10.1","router","10"),(2,"Main-Router-VLAN20","192.168.20.1","router","20"),(3,"Main-Router-VLAN30","192.168.30.1","router","30"),(4,"Main-Router-VLAN40","192.168.40.1","router","40"),(5,"Core-Switch-VLAN10","192.168.10.2","core_switch","10"),(6,"Core-Switch-VLAN20","192.168.20.2","core_switch","20"),(7,"Core-Switch-VLAN30","192.168.30.2","core_switch","30"),(8,"Core-Switch-VLAN40","192.168.40.2","core_switch","40"),(9,"Admin-PC1","192.168.10.11","pc","10"),(10,"Admin-PC2","192.168.10.12","pc","10"),(11,"Server-PC","192.168.40.11","server","40"),(12,"Lab-PC1","192.168.20.15","pc","20"),(13,"Lab-PC2","192.168.20.12","pc","20"),(14,"Lab-PC3","192.168.20.13","pc","20"),(15,"Lab-PC4","192.168.20.14","pc","20"),(16,"Library-PC1","192.168.30.11","pc","30"),(17,"Library-PC2","192.168.30.12","pc","30")]
+"""Background hybrid network monitor for the approved EVE-NG topology.
+Normal polling is every 120 seconds. Use --once for an immediate diagnostic.
+"""
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+import sqlite3
+import platform
+from datetime import datetime
+from devices import DEVICES, get_ping_targets, MONITOR_SELF_IP, normalize_legacy_device_rows
+from service_checks import run_configured_checks
+from rule_engine import evaluate_rules
+
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+DB = os.getenv('DB_PATH', os.path.join(BASE_DIR, 'network_monitor.db'))
+PING_COUNT = 1
+PING_TIMEOUT = 1
+POLLING_INTERVAL = 120
+CHECK_INTERVAL = POLLING_INTERVAL
+GATEWAYS = {'10':'192.168.10.1','20':'192.168.20.1','30':'192.168.30.1','40':'192.168.40.1'}
+STATE_FILE = os.path.join(BASE_DIR, 'monitor_state.json')
+
+# 17 ping targets mapped onto 12 physical/logical device records.
+LOCKED_TARGETS = [
+    (1,'Main-Router-VLAN10','192.168.10.1','router','10'),
+    (1,'Main-Router-VLAN20','192.168.20.1','router','20'),
+    (1,'Main-Router-VLAN30','192.168.30.1','router','30'),
+    (1,'Main-Router-VLAN40','192.168.40.1','router','40'),
+    (2,'Core-Switch-VLAN10','192.168.10.2','core_switch','10'),
+    (2,'Core-Switch-VLAN20','192.168.20.2','core_switch','20'),
+    (2,'Core-Switch-VLAN30','192.168.30.2','core_switch','30'),
+    (2,'Core-Switch-VLAN40','192.168.40.2','core_switch','40'),
+    (4,'Admin-PC1','192.168.10.11','pc','10'),
+    (5,'Admin-PC2','192.168.10.12','pc','10'),
+    (12,'Server-PC','192.168.40.11','server','40'),
+    (6,'Lab-PC1','192.168.20.15','pc','20'),
+    (7,'Lab-PC2','192.168.20.12','pc','20'),
+    (8,'Lab-PC3','192.168.20.13','pc','20'),
+    (9,'Lab-PC4','192.168.20.14','pc','20'),
+    (10,'Library-PC1','192.168.30.11','pc','30'),
+    (11,'Library-PC2','192.168.30.12','pc','30'),
+]
+
 def ping_ip(ip):
+    """Ping one address using the host OS command-line syntax."""
     try:
-        r=subprocess.run(["ping","-c",str(PING_COUNT),"-W",str(PING_TIMEOUT),ip],capture_output=True,text=True,timeout=5)
-        loss=100.0; latency=None
-        for line in r.stdout.splitlines():
-            if "packet loss" in line:
-                m=re.search(r"(\d+)% packet loss",line)
-                if m: loss=float(m.group(1))
-            if "rtt min/avg" in line or "round-trip" in line:
-                try: latency=float(line.split("=")[1].split("/")[1])
-                except: latency=None
-        if r.returncode==0: return 1,latency,loss
-        return 0,None,100.0
-    except: return 0,None,100.0
-def check_http(ip):
-    try:
-        req=urllib.request.Request(f"http://{ip}",method='GET')
-        with urllib.request.urlopen(req,timeout=3) as resp: return resp.status
-    except urllib.error.HTTPError as e: return e.code
-    except: return 0
-def check_dns():
-    try: socket.gethostbyname("google.com"); return 1
-    except: return 0
-def check_dns_time():
-    try:
-        s=time.time(); socket.gethostbyname("google.com"); return round((time.time()-s)*1000,2)
-    except: return None
-def check_snmp(ip,oid):
-    try:
-        r=subprocess.run(["snmpwalk","-v2c","-c","public","-t","2","-r","1",ip,oid],capture_output=True,text=True,timeout=3)
-        if r.returncode==0 and "INTEGER" in r.stdout:
-            m=re.search(r"INTEGER:\s*(\d+)",r.stdout)
-            if m: return float(m.group(1))
-        return None
-    except: return None
-def snmp_pct(ip,a,b):
-    try:
-        u=check_snmp(ip,a); t=check_snmp(ip,b)
-        if u is not None and t is not None and t>0: return round((u/t)*100,2)
-        return None
-    except: return None
-def get_arp():
-    d={}
-    try:
-        r=subprocess.run(["arp","-a"],capture_output=True,text=True,timeout=5)
-        for line in r.stdout.splitlines():
-            m=re.search(r"\((\d+\.\d+\.\d+\.\d+)\) at ([0-9a-f:]+)",line)
-            if m: d[m.group(1)]=m.group(2)
-    except: pass
-    return d
-def load_state():
-    if os.path.exists(STATE_FILE):
-        try:
-            with open(STATE_FILE) as f: return json.load(f)
-        except: return {}
-    return {}
-def save_state(s):
-    try:
-        with open(STATE_FILE,"w") as f: json.dump(s,f)
-    except: pass
-def rule_for(t): return {"router":"R01","core_switch":"R06","switch":"R06","server":"R07","pc":"R08"}.get(t,"R01")
-def details(cur,rid):
-    cur.execute("SELECT rule_name,probable_cause,recommended_action,verification_step FROM rules WHERE rule_id=?",(rid,))
-    r=cur.fetchone()
-    return r if r else ("Unknown","Unknown","Check","Ping")
-def log(cur,rid,did,res,det): cur.execute("INSERT INTO rule_firings (rule_id,device_id,result,details) VALUES (?,?,?,?)",(rid,did,res,det))
-def mk_fault(cur,did,rid,ev,msg,sev="Critical"):
-    cur.execute("SELECT fault_id FROM faults WHERE device_id=? AND rule_id=? AND status='open'",(did,rid))
-    if cur.fetchone(): log(cur,"R15",did,"fired",f"Duplicate {rid} suppressed"); return False
-    cur.execute("INSERT INTO faults (device_id,rule_id,status,evidence) VALUES (?,?,'open',?)",(did,rid,ev))
-    cur.execute("INSERT INTO fault_history (device_id,severity,message) VALUES (?,?,?)",(did,sev,msg))
-    return True
-def resolve_all(cur,did):
-    cur.execute("SELECT fault_id,rule_id FROM faults WHERE device_id=? AND status='open'",(did,))
-    for fid,rid in cur.fetchall():
-        cur.execute("UPDATE faults SET status='resolved',resolved_at=CURRENT_TIMESTAMP WHERE fault_id=?",(fid,))
-        cur.execute("INSERT INTO fault_history (device_id,severity,message) VALUES (?, 'Info', ?)",(did,f"Device recovered - Fault {rid} resolved (R10)"))
-        log(cur,"R10",did,"fired","Device recovered")
-def resolve_one(cur,did,rid):
-    cur.execute("SELECT fault_id FROM faults WHERE device_id=? AND rule_id=? AND status='open'",(did,rid))
-    r=cur.fetchone()
-    if r:
-        cur.execute("UPDATE faults SET status='resolved',resolved_at=CURRENT_TIMESTAMP WHERE fault_id=?",(r[0],))
-        cur.execute("INSERT INTO fault_history (device_id,severity,message) VALUES (?, 'Info', ?)",(did,f"Condition OK - Fault {rid} auto-resolved"))
-        log(cur,"R10",did,"fired",f"{rid} auto-resolved")
-def hourly(cur,did,up):
-    cur.execute("""INSERT INTO metrics_hourly (device_id,hour_start,avg_latency_ms,max_packet_loss,up_count,down_count) VALUES (?,strftime('%Y-%m-%d %H:00:00','now'),NULL,NULL,?,?) ON CONFLICT(device_id,hour_start) DO UPDATE SET up_count=up_count+excluded.up_count,down_count=down_count+excluded.down_count""",(did,1 if up==1 else 0,1 if up==0 else 0))
-def init_db(cur):
-    # [FIXED] Tables + Rules ab schema-1.sql + seed-rules.sql se aayenge
-    # Monitor dobara CREATE / INSERT nahi karega, warna 5-col vs 11-col clash hoga
-    for did,name,ip,dt,vlan in LOCKED_TARGETS:
-        cur.execute("INSERT OR REPLACE INTO devices (device_id,device_name,ip_address,device_type,vlan_id,status) VALUES (?,?,?,?,?,'UNKNOWN')",(did,name,ip,dt,vlan))
-def fails3(cur,did):
-    cur.execute("SELECT packet_loss_percent FROM metrics WHERE device_id=? ORDER BY id DESC LIMIT 3",(did,))
-    rows=cur.fetchall()
-    return len(rows)>=3 and all(r[0]==100.0 for r in rows)
-def warn(cur,did,rid,ev,msg):
-    if mk_fault(cur,did,rid,ev,msg,"Warning"): log(cur,rid,did,"fired",ev)
-def main():
-    conn=sqlite3.connect(DB); cur=conn.cursor(); init_db(cur); conn.commit()
-    dns_ok=check_dns(); dns_time=check_dns_time(); state=load_state(); arp=get_arp()
-    cur.execute("SELECT device_id,device_name,ip_address,device_type,vlan_id FROM devices ORDER BY device_id")
-    all_dev=cur.fetchall()
-    gw_st={}
-    for vlan,gw in GATEWAYS.items():
-        u,_,_=ping_ip(gw); gw_st[vlan]=u
-        if u==0: print(f"R16 CRITICAL: Gateway {gw} (VLAN {vlan}) DOWN!",flush=True)
-    seen={}; devices=[]
-    for d in all_dev:
-        did,name,ip,dt,vlan=d
-        if ip in seen:
-            print(f"R14 DUPLICATE IP: {name} [{ip}] duplicate of {seen[ip]}",flush=True); mk_fault(cur,did,"R14",f"Duplicate IP {ip}",f"[R14] {name} Duplicate IP {ip}","Critical"); log(cur,"R14",did,"fired",f"Duplicate {ip}"); continue
-        seen[ip]=did; devices.append(d)
-    for aip,mac in arp.items():
-        if aip.startswith("192.168.") and aip not in seen and aip not in GATEWAYS.values():
-            print(f"R23 UNAUTHORIZED: {aip} MAC {mac}",flush=True); log(cur,"R23",1,"fired",f"Unauthorized {aip} {mac}")
-    print(f"\n--- Monitoring {len(devices)} targets | DNS: {'OK' if dns_ok else 'FAIL'} ({dns_time}ms) | GW: {gw_st} ---",flush=True)
-    for did,name,ip,dt,vlan in devices:
-        gw_up=gw_st.get(str(vlan),1)
-        up,lat,loss=ping_ip(ip); status="UP" if up==1 else "DOWN"
-        http=check_http(ip) if dt=="server" else None
-        cpu=check_snmp(ip,"1.3.6.1.2.1.25.3.3.1.2") if dt in ("router","core_switch","server") else None
-        mem=snmp_pct(ip,"1.3.6.1.2.1.25.2.3.1.6.1","1.3.6.1.2.1.25.2.3.1.5.1") if dt in ("router","server") else None
-        disk=snmp_pct(ip,"1.3.6.1.2.1.25.2.3.1.6.2","1.3.6.1.2.1.25.2.3.1.5.2") if dt in ("router","server") else None
-        print(f"{status} {name} [{ip}] latency={lat} loss={loss}% HTTP={http} CPU={cpu} MEM={mem} DISK={disk}",flush=True)
-        k=str(did); prev=state.get(k,{"last":status,"flaps":0})
-        prev["flaps"]=prev.get("flaps",0)+1 if prev["last"]!=status else 0; prev["last"]=status; state[k]=prev
-        is_f=(up==0) or (loss>5) or (lat is not None and lat>200) or (http==0 and dt=="server")
-        if is_f: cur.execute("INSERT INTO metrics (device_id,icmp_status,latency_ms,packet_loss_percent,http_status,snmp_cpu_percent,interface_status,port_status,dns_status,ip_address_assigned) VALUES (?,?,?,?,?,?,?,?,?,?)",(did,up,lat,loss,http,cpu,status,status,dns_ok,ip))
-        else: hourly(cur,did,up)
-        cur.execute("UPDATE devices SET status=? WHERE device_id=?",(status,did))
-        if up==0:
-            if gw_up==1 and fails3(cur,did):
-                rid=rule_for(dt); n,c,a,v=details(cur,rid); ev=f"3 polls 100%, GW {GATEWAYS.get(str(vlan))}=UP"
-                if mk_fault(cur,did,rid,ev,f"[{rid}] {name} DOWN - {c}. {a}","Critical"): log(cur,rid,did,"fired",ev); print(f"  -> FAULT: {rid} - {name}",flush=True)
-                if rid!="R01": log(cur,"R01",did,"fired",f"Unreachable via {rid}")
-            elif gw_up==0: print(f"  -> R06: {name} DOWN but GW DOWN - suppress R01",flush=True)
-            if dt in ("switch","core_switch"): warn(cur,did,"R12",f"Port DOWN {name}",f"[R12] {name} Port DOWN")
-            if dt in ("router","core_switch","switch"): warn(cur,did,"R24",f"Link DOWN {ip}",f"[R24] {name} Link Down")
+        is_windows = platform.system().lower() == 'windows'
+        if is_windows:
+            command = ['ping', '-n', str(PING_COUNT), '-w', str(PING_TIMEOUT * 1000), ip]
         else:
-            resolve_all(cur,did)
-            if loss>5: warn(cur,did,"R02",f"Loss {loss}% >5%",f"[R02] {name} Loss {loss}%")
-            else: resolve_one(cur,did,"R02")
-            if lat is not None and lat>100: warn(cur,did,"R03",f"Latency {lat}>100",f"[R03] {name} Lat {lat}")
-            else: resolve_one(cur,did,"R03")
-            if lat is not None and lat>200: warn(cur,did,"R04",f"Latency {lat}>200",f"[R04] {name} Lat {lat}")
-            else: resolve_one(cur,did,"R04")
-            if lat is not None and lat>200 and loss>20: warn(cur,did,"R11",f"Lat {lat} + Loss {loss}%",f"[R11] {name} Saturated")
-            else: resolve_one(cur,did,"R11")
-            if prev.get("flaps",0)>=3: warn(cur,did,"R09",f"Flapped {prev['flaps']}",f"[R09] {name} Flapping"); state[k]["flaps"]=0
-            if dt in ("switch","core_switch","pc") and (vlan is None or vlan==""): warn(cur,did,"R13","VLAN missing",f"[R13] {name} VLAN")
-            if dt=="server" and http==0: warn(cur,did,"R22","Ping UP HTTP 0",f"[R22] {name} HTTP DOWN")
-            if dt=="server" and http not in (None,0,200): warn(cur,did,"R04",f"HTTP {http}",f"[R04] {name} HTTP {http}")
-            else:
-                if dt=="server": resolve_one(cur,did,"R22")
-            if cpu is not None and cpu>85: warn(cur,did,"R19",f"CPU {cpu}>85",f"[R19] {name} CPU {cpu}")
-            else: resolve_one(cur,did,"R19")
-            if mem is not None and mem>85: warn(cur,did,"R20",f"MEM {mem}>85",f"[R20] {name} MEM {mem}")
-            else: resolve_one(cur,did,"R20")
-            if disk is not None and disk>85: warn(cur,did,"R21",f"Disk {disk}>85",f"[R21] {name} Disk {disk}")
-            else: resolve_one(cur,did,"R21")
-            if dns_ok==0: warn(cur,did,"R17","Ping UP DNS fail",f"[R17] DNS fail")
-            else: resolve_one(cur,did,"R17")
-            if dns_time is not None and dns_time>2000: warn(cur,did,"R18",f"DNS {dns_time}>2000",f"[R18] Slow DNS {dns_time}")
-            else: resolve_one(cur,did,"R18")
-            if dt=="pc" and ip not in arp: warn(cur,did,"R05",f"PC UP not in ARP {ip}",f"[R05] {name} DHCP fail")
-            else:
-                if dt=="pc": resolve_one(cur,did,"R05")
-            cur.execute("SELECT COUNT(*) FROM metrics WHERE device_id=? AND timestamp > datetime('now','-3 minutes')",(did,))
-            if cur.fetchone()[0]==0: log(cur,"R25",did,"fired","No recent metrics - stale")
-            else: resolve_one(cur,did,"R25")
-    save_state(state); conn.commit(); conn.close(); print("Saved monitoring cycle",flush=True)
-if __name__=="__main__":
-    if len(sys.argv)>1 and sys.argv[1]=="--once": main()
+            command = ['ping', '-c', str(PING_COUNT), '-W', str(PING_TIMEOUT), ip]
+        result = subprocess.run(command, capture_output=True, text=True, timeout=5)
+        output = (result.stdout or '') + '\n' + (result.stderr or '')
+        if result.returncode != 0:
+            return 0, None, 100.0
+
+        latency = None
+        loss = 0.0
+        # Windows: time=12ms, time<1ms; Linux/macOS: time=12.3 ms
+        time_match = re.search(r'time[=<]\s*(\d+(?:\.\d+)?)\s*ms', output, re.I)
+        if time_match:
+            latency = float(time_match.group(1))
+        else:
+            unix_match = re.search(r'time[=]\s*(\d+(?:\.\d+)?)\s*ms', output, re.I)
+            if unix_match:
+                latency = float(unix_match.group(1))
+        loss_match = re.search(r'(\d+(?:\.\d+)?)%\s*(?:packet loss|loss)', output, re.I)
+        if loss_match:
+            loss = float(loss_match.group(1))
+        return 1, latency, loss
+    except (OSError, subprocess.SubprocessError):
+        return 0, None, 100.0
+
+def get_arp():
+    found = {}
+    try:
+        result = subprocess.run(['arp','-a'],capture_output=True,text=True,timeout=5)
+        for line in result.stdout.splitlines():
+            linux_match = re.search(r'\((\d+\.\d+\.\d+\.\d+)\) at ([0-9a-f:]+)', line, re.I)
+            windows_match = re.search(r'^\s*(\d+\.\d+\.\d+\.\d+)\s+([0-9a-f-]{17})\s+', line, re.I)
+            match = linux_match or windows_match
+            if match:
+                found[match.group(1)] = match.group(2)
+    except Exception: pass
+    return found
+
+def get_arp_entries():
+    """Return IP -> list of MACs, preserving duplicate-IP evidence."""
+    found = {}
+    try:
+        result = subprocess.run(['arp','-a'],capture_output=True,text=True,timeout=5)
+        for line in result.stdout.splitlines():
+            m = re.search(r'\((\d+\.\d+\.\d+\.\d+)\) at ([0-9a-f:]+)', line, re.I)
+            if not m:
+                m = re.search(r'^\s*(\d+\.\d+\.\d+\.\d+)\s+([0-9a-f-]{17})\s+', line, re.I)
+            if m: found.setdefault(m.group(1), []).append(m.group(2).lower())
+    except Exception: pass
+    return found
+
+def load_state():
+    try:
+        with open(STATE_FILE,encoding='utf-8') as handle: return json.load(handle)
+    except Exception: return {}
+
+def save_state(state):
+    try:
+        with open(STATE_FILE,'w',encoding='utf-8') as handle: json.dump(state,handle)
+    except Exception: pass
+
+def rule_for(device_type):
+    return {'router':'R01','core_switch':'R06','switch':'R06','server':'R07','pc':'R08'}.get(device_type,'R01')
+
+def details(cursor, rule_id):
+    cursor.execute('SELECT rule_name,probable_cause,recommended_action,verification_step,severity FROM rules WHERE rule_id=?',(rule_id,))
+    row = cursor.fetchone()
+    return row if row else ('Unknown rule','Insufficient evidence','Inspect device and link','Repeat ping and inspect status','Critical')
+
+def log(cursor, rule_id, device_id, result, detail):
+    cursor.execute('INSERT INTO rule_firings(rule_id,device_id,result,details) VALUES (?,?,?,?)',
+                   (rule_id,device_id,result,detail))
+
+def mk_fault(cursor, device_id, rule_id, evidence, message, severity='Critical'):
+    cursor.execute("SELECT fault_id FROM faults WHERE device_id=? AND rule_id=? AND status IN ('open','acknowledged')",
+                   (device_id,rule_id))
+    if cursor.fetchone():
+        log(cursor,'R15',device_id,'fired',f'Duplicate {rule_id} suppressed')
+        return False
+    cursor.execute("INSERT INTO faults(device_id,rule_id,status,evidence) VALUES (?,?,'open',?)",
+                   (device_id,rule_id,evidence))
+    cursor.execute('INSERT INTO fault_history(device_id,severity,message) VALUES (?,?,?)',
+                   (device_id,severity,message))
+    return True
+
+def resolve_all(cursor, device_id):
+    cursor.execute("SELECT fault_id,rule_id,detected_at FROM faults WHERE device_id=? AND status IN ('open','acknowledged')",(device_id,))
+    for fault_id, rule_id, detected_at in cursor.fetchall():
+        cursor.execute("UPDATE faults SET status='resolved',resolved_at=CURRENT_TIMESTAMP WHERE fault_id=?",(fault_id,))
+        try:
+            started = datetime.fromisoformat(str(detected_at).replace('Z',''))
+            elapsed = max(0, int((datetime.now() - started).total_seconds()))
+        except Exception:
+            elapsed = 0
+        duration = f'{elapsed // 60} min {elapsed % 60} sec'
+        cursor.execute('INSERT INTO fault_history(device_id,severity,message) VALUES (?,\'Info\',?)',
+                       (device_id,f'Device recovered - Resolved in {duration} - Fault {rule_id} (R10)'))
+        log(cursor,'R10',device_id,'fired',f'Device recovered in {duration}; prior fault {rule_id}')
+
+def resolve_one(cursor, device_id, rule_id):
+    cursor.execute("SELECT fault_id,detected_at FROM faults WHERE device_id=? AND rule_id=? AND status IN ('open','acknowledged')",
+                   (device_id,rule_id))
+    row = cursor.fetchone()
+    if row:
+        cursor.execute("UPDATE faults SET status='resolved',resolved_at=CURRENT_TIMESTAMP WHERE fault_id=?",(row[0],))
+        try:
+            started = datetime.fromisoformat(str(row[1]).replace('Z',''))
+            elapsed = max(0,int((datetime.now()-started).total_seconds()))
+        except Exception:
+            elapsed = 0
+        duration = f'{elapsed // 60} min {elapsed % 60} sec'
+        cursor.execute('INSERT INTO fault_history(device_id,severity,message) VALUES (?,\'Info\',?)',
+                       (device_id,f'Condition OK - Resolved in {duration} - Fault {rule_id} (R10)'))
+        log(cursor,'R10',device_id,'fired',f'{rule_id} auto-resolved in {duration}')
+
+def hourly(cursor, device_id, up, latency, packet_loss):
+    cursor.execute('''INSERT INTO metrics_hourly(device_id,hour_start,avg_latency_ms,max_packet_loss,up_count,down_count)
+        VALUES (?,strftime('%Y-%m-%d %H:00:00','now'),?,?,?,?)
+        ON CONFLICT(device_id,hour_start) DO UPDATE SET
+        avg_latency_ms=CASE
+          WHEN excluded.avg_latency_ms IS NULL THEN metrics_hourly.avg_latency_ms
+          WHEN COALESCE(metrics_hourly.avg_latency_ms,0)=0 THEN excluded.avg_latency_ms
+          ELSE ((metrics_hourly.avg_latency_ms*(COALESCE(metrics_hourly.up_count,0)+COALESCE(metrics_hourly.down_count,0)))+excluded.avg_latency_ms)/
+               (COALESCE(metrics_hourly.up_count,0)+COALESCE(metrics_hourly.down_count,0)+1) END,
+        max_packet_loss=MAX(COALESCE(metrics_hourly.max_packet_loss,0),COALESCE(excluded.max_packet_loss,0)),
+        up_count=COALESCE(metrics_hourly.up_count,0)+excluded.up_count,
+        down_count=COALESCE(metrics_hourly.down_count,0)+excluded.down_count''',
+        (device_id,latency,packet_loss,1 if up else 0,0 if up else 1))
+
+def init_db(cursor):
+    # Consolidate previous interface-per-row databases and keep the locked 12-device model.
+    normalize_legacy_device_rows(cursor)
+
+def fails3(cursor, device_id, ip):
+    cursor.execute('SELECT packet_loss_percent FROM metrics WHERE device_id=? AND ip_address_assigned=? ORDER BY metric_id DESC LIMIT 3',
+                   (device_id,ip))
+    rows = cursor.fetchall()
+    return len(rows) >= 3 and all(row[0] == 100.0 for row in rows)
+
+def warn(cursor, device_id, rule_id, evidence, message):
+    if mk_fault(cursor,device_id,rule_id,evidence,message,'Warning'):
+        log(cursor,rule_id,device_id,'fired',evidence)
+
+def main():
+    if len(LOCKED_TARGETS) != 17 or len(DEVICES) != 12:
+        raise RuntimeError('Proposal topology mismatch: expected 12 devices and 17 ping targets')
+    connection = sqlite3.connect(DB, timeout=20)
+    connection.execute('PRAGMA foreign_keys=ON')
+    cursor = connection.cursor()
+    init_db(cursor)
+    cursor.execute('''CREATE TABLE IF NOT EXISTS service_checks (check_id INTEGER PRIMARY KEY AUTOINCREMENT, check_type TEXT NOT NULL, target TEXT NOT NULL, status TEXT NOT NULL, latency_ms REAL, details TEXT, checked_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)''')
+    connection.commit()
+    state = load_state()
+    gateway_status = {vlan: ping_ip(ip)[0] for vlan,ip in GATEWAYS.items()}
+
+    print(f'\n--- Monitoring {len(LOCKED_TARGETS)} ping targets across {len(DEVICES)} devices (ICMP prototype) ---',flush=True)
+    aggregate = {device_id: [] for device_id in range(1,13)}
+    samples = []
+    for device_id, name, ip, device_type, vlan in LOCKED_TARGETS:
+        gateway_up = gateway_status.get(vlan,1)
+        if device_type == 'router':
+            # A router interface can only be diagnosed as unreachable when at least
+            # one of its other VLAN gateway interfaces remains reachable.
+            gateway_up = any(state_up for other_vlan,state_up in gateway_status.items() if other_vlan != vlan)
+        up, latency, loss = ping_ip(ip)
+        status = 'UP' if up else 'DOWN'
+        # Proposal's current working prototype uses native ICMP only.
+        # TCP/HTTP, SNMP and Uptime Kuma remain Phase-2 extensions.
+        print(f'{status} {name} [{ip}] latency={latency} loss={loss}%',flush=True)
+        aggregate[device_id].append(up)
+        key = f'{device_id}:{ip}'
+        previous = state.get(key,{'last':status,'flaps':0,'down_count':0})
+        previous['flaps'] = previous.get('flaps',0)+1 if previous.get('last') != status else 0
+        previous['down_count'] = previous.get('down_count',0)+1 if up == 0 else 0
+        was_down = previous.get('last') == 'DOWN'
+        previous['last'] = status; state[key] = previous
+        samples.append({'device_id':device_id,'name':name,'ip':ip,'device_type':device_type,'vlan':int(vlan),'up':bool(up),'status':status,'latency':latency,'loss':loss,'gateway_up':bool(gateway_up),'was_down':was_down,'assigned_ip':None})
+        is_fault_sample = (up == 0) or (loss > 5) or (latency is not None and latency > 200)
+        if is_fault_sample:
+            cursor.execute('''INSERT INTO metrics(device_id,icmp_status,latency_ms,packet_loss_percent,http_status,
+                snmp_cpu_percent,interface_status,port_status,dns_status,ip_address_assigned)
+                VALUES (?,?,?,?,?,?,?,?,?,?)''',
+                (device_id,up,latency,loss,None,None,status,status,None,ip))
+        else:
+            hourly(cursor,device_id,up,latency,loss)
+
+
+    # Aggregate 4 router/switch interfaces into one device status. A device is fully UP
+    # only when all of its configured ping targets respond.
+    for device_id, results in aggregate.items():
+        if results:
+            all_up = all(results)
+            cursor.execute('UPDATE devices SET status=? WHERE device_id=?',('UP' if all_up else 'DOWN',device_id))
+            if all_up:
+                resolve_all(cursor,device_id)
+    cursor.execute("UPDATE devices SET status='UP' WHERE device_type='monitor'")
+    # Optional TCP/HTTP/DNS/DHCP/SNMP checks run only for targets explicitly configured in .env.
+    service_results = run_configured_checks()
+    for check_type, target, check_status, check_latency, check_details in service_results:
+        cursor.execute('INSERT INTO service_checks(check_type,target,status,latency_ms,details) VALUES (?,?,?,?,?)',
+                       (check_type, target, check_status, check_latency, check_details))
+        print(f'{check_type} {target}: {check_status} ({check_details})', flush=True)
+        if check_type == 'SNMP_CPU' and check_status == 'UP':
+            cpu_match = re.search(r'CPU_PERCENT=(\d+(?:\.\d+)?)', check_details or '')
+            if cpu_match:
+                for sample in samples:
+                    if sample['ip'] == target: sample['snmp_cpu'] = float(cpu_match.group(1))
+    # Feed current observations into the proposal-aligned R01-R25 engine.
+    def json_setting(name):
+        raw=os.getenv(name,'').strip()
+        if not raw: return {}
+        try: return json.loads(raw)
+        except Exception:
+            print(f'Ignoring invalid {name} JSON configuration',flush=True); return {}
+    login_failures=[]
+    try:
+        rows=cursor.execute("SELECT user_id,username,login_fail_count,last_fail_at FROM users WHERE last_fail_at IS NOT NULL AND julianday('now')-julianday(last_fail_at) <= 600").fetchall()
+        login_failures=[(r[0],r[1],r[2]) for r in rows]
+    except sqlite3.Error: pass
+    cross_vlan=json_setting('CROSS_VLAN_TELEMETRY')
+    if not cross_vlan and os.getenv('INTER_VLAN_PROBE') and os.getenv('INTRA_VLAN_PROBE'):
+        inter_up, inter_ms, _ = ping_ip(os.getenv('INTER_VLAN_PROBE').strip())
+        intra_up, intra_ms, _ = ping_ip(os.getenv('INTRA_VLAN_PROBE').strip())
+        cross_vlan={'reachable':bool(inter_up),'inter_latency':inter_ms,'intra_latency':intra_ms}
+    evaluate_rules(connection, samples, gateway_status, state, service_results,
+                   arp_map=get_arp_entries(), cross_vlan=cross_vlan,
+                   interface_states=json_setting('INTERFACE_STATES'),
+                   switch_port_vlans=json_setting('SWITCH_PORT_VLANS'),
+                   broadcast=json_setting('BROADCAST_TELEMETRY'), login_failures=login_failures)
+    # Keep only the latest 5000 service-check records.
+    cursor.execute('DELETE FROM service_checks WHERE check_id NOT IN (SELECT check_id FROM service_checks ORDER BY check_id DESC LIMIT 5000)')
+    save_state(state); connection.commit(); connection.close()
+    print('Saved monitoring cycle.',flush=True)
+
+if __name__ == '__main__':
+    if '--once' in sys.argv:
+        main()
     else:
         while True:
             try: main()
-            except Exception as e: print(f"Monitor loop error: {e}",flush=True)
-            time.sleep(CHECK_INTERVAL)
+            except Exception as exc: print(f'Monitor loop error: {exc}',flush=True)
+            time.sleep(POLLING_INTERVAL)

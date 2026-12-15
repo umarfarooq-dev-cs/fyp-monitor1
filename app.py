@@ -1,284 +1,510 @@
-# app.py - FINAL - Checked, No Error
-import os, sqlite3, logging, subprocess, concurrent.futures, time
-from datetime import datetime
+import csv
+import io
+import logging
+import os
+import sqlite3
+import subprocess
+import sys
+import secrets
+from urllib.parse import urlsplit
+from datetime import datetime, timedelta
+from functools import wraps
 from contextlib import contextmanager
-from flask import Flask, jsonify, render_template, request
+from flask import (Flask, jsonify, render_template, render_template_string,
+                   request, redirect, url_for, session, flash, make_response)
+from flask_wtf.csrf import CSRFProtect
 from dotenv import load_dotenv
+try:
+    import bcrypt
+except ImportError:
+    bcrypt = None
 
-load_dotenv()
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+load_dotenv(os.path.join(BASE_DIR, '.env'))
+
 app = Flask(__name__)
-app.config['SECRET_KEY'] = os.getenv('SECRET_KEY', 'dev-fallback-key-change-in-prod')
-app.config['DATABASE'] = os.getenv('DB_PATH', 'network_monitor.db')
-app.config['DEBUG'] = os.getenv('FLASK_ENV') != 'production'
+csrf = CSRFProtect(app)
+# Set SECRET_KEY in .env for a stable session key. A temporary key is used for local testing.
+app.config['SECRET_KEY'] = os.getenv('SECRET_KEY') or secrets.token_hex(32)
+app.config['DATABASE'] = os.getenv('DB_PATH', os.path.join(BASE_DIR, 'network_monitor.db'))
+app.config['PERMANENT_SESSION_LIFETIME'] = timedelta(hours=8)
+app.config['SESSION_COOKIE_HTTPONLY'] = True
+app.config['SESSION_COOKIE_SAMESITE'] = 'Lax'
+app.config['SESSION_COOKIE_SECURE'] = os.getenv('COOKIE_SECURE', '0').lower() in ('1', 'true', 'yes')
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
-
-LAST_STATE = {}
-LAST_CHECK = 0  # Throttling ke liye - baar baar ping na ho
-
-def ping_one(ip):
-    if not ip: return False
-    try:
-        r = subprocess.run(["ping","-c","1","-W","1",ip],
-            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=2)
-        return r.returncode == 0
-    except Exception:
-        return False
-
-def get_fault_rule_id(conn):
-    """Rules me se koi 1 valid rule_id le lo, R-DOWN banane ki koshish karo, fail ho to pehla wala use karo"""
-    try:
-        cur = conn.cursor()
-        cur.execute("SELECT rule_id FROM rules LIMIT 1")
-        row = cur.fetchone()
-        if row: return row['rule_id']
-    except Exception:
-        pass
-    return 1
-
-def live_check_and_update():
-    global LAST_CHECK
-    # FIX: 2 sec se pehle dobara ping mat karo - DB Lock nahi hoga
-    if time.time() - LAST_CHECK < 2:
-        return
-    LAST_CHECK = time.time()
-    try:
-        with get_db() as conn:
-            cur = conn.cursor()
-            cur.execute("SELECT device_id, device_name, ip_address, status FROM devices")
-            rows = cur.fetchall()
-            if not rows: return
-            fault_rule = get_fault_rule_id(conn)
-            ips = [r['ip_address'] for r in rows]
-            with concurrent.futures.ThreadPoolExecutor(max_workers=20) as ex:
-                results = list(ex.map(ping_one, ips))
-            for row, alive in zip(rows, results):
-                ip = row['ip_address']
-                if ip not in LAST_STATE:
-                    LAST_STATE[ip] = (str(row['status']).upper() == 'UP')
-                prev = LAST_STATE[ip]
-                cur.execute("UPDATE devices SET status=? WHERE device_id=?",
-                            ('UP' if alive else 'DOWN', row['device_id']))
-                if prev and not alive:
-                    cur.execute("SELECT COUNT(*) as c FROM faults WHERE device_id=? AND status IN ('open','acknowledged')", (row['device_id'],))
-                    if cur.fetchone()['c'] == 0:
-                        try:
-                            cur.execute("INSERT INTO faults (device_id, rule_id, status, detected_at, evidence) VALUES (?,?,?,?,?)",
-                                        (row['device_id'], fault_rule, 'open', datetime.now().isoformat(), f"Device {row['device_name']} went DOWN - Live Ping Failed"))
-                        except Exception as e:
-                            logger.warning(f"Fault insert skipped: {e}")
-                if alive and not prev:
-                    cur.execute("UPDATE faults SET status='resolved', resolved_at=? WHERE device_id=? AND status IN ('open','acknowledged')",
-                                (datetime.now().isoformat(), row['device_id']))
-                LAST_STATE[ip] = alive
-    except Exception as e:
-        logger.error(f"live_check failed: {e}")
 
 @contextmanager
 def get_db():
     conn = None
     try:
-        conn = sqlite3.connect(app.config['DATABASE'], timeout=10)
+        conn = sqlite3.connect(app.config['DATABASE'], timeout=15)
         conn.row_factory = sqlite3.Row
-        conn.execute("PRAGMA foreign_keys = ON")
+        conn.execute('PRAGMA foreign_keys = ON')
+        conn.execute('PRAGMA busy_timeout = 15000')
         yield conn
         conn.commit()
-    except sqlite3.Error as e:
-        logger.error(f"DB Error: {e}")
-        if conn: conn.rollback()
+    except sqlite3.Error:
+        if conn:
+            conn.rollback()
         raise
     finally:
-        if conn: conn.close()
+        if conn:
+            conn.close()
+
+def current_user():
+    if not session.get('user_id'):
+        return None
+    return {'user_id': session['user_id'], 'username': session.get('username', ''),
+            'role': session.get('role', 'viewer'),
+            'role_label': 'Administrator' if session.get('role') == 'admin' else 'Viewer'}
+
+def login_required(view):
+    @wraps(view)
+    def wrapped(*args, **kwargs):
+        if not session.get('user_id'):
+            if request.path.startswith('/api/'):
+                return jsonify({'error': 'Authentication required'}), 401
+            return redirect(url_for('login', next=request.path))
+        return view(*args, **kwargs)
+    return wrapped
+
+def admin_required(view):
+    @wraps(view)
+    @login_required
+    def wrapped(*args, **kwargs):
+        if session.get('role') != 'admin':
+            return jsonify({'error': 'Administrator permission required'}), 403
+        return view(*args, **kwargs)
+    return wrapped
+
+def table_exists(conn, table):
+    return conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,)).fetchone() is not None
+
+def user_count():
+    try:
+        with get_db() as conn:
+            return conn.execute('SELECT COUNT(*) FROM users').fetchone()[0]
+    except sqlite3.Error:
+        return 0
+
+def safe_next_url(target):
+    """Allow only local relative redirects after login."""
+    if not target:
+        return url_for('index')
+    parsed = urlsplit(target)
+    if parsed.scheme or parsed.netloc or not target.startswith('/') or target.startswith('//'):
+        return url_for('index')
+    return target
 
 @app.after_request
 def no_cache(resp):
-    resp.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
-    resp.headers["Pragma"] = "no-cache"
-    resp.headers["Expires"] = "0"
+    resp.headers['Cache-Control'] = 'no-cache, no-store, must-revalidate'
+    resp.headers['Pragma'] = 'no-cache'
+    resp.headers['Expires'] = '0'
     return resp
 
+@app.route('/login', methods=['GET', 'POST'])
+def login():
+    if session.get('user_id'):
+        return redirect(url_for('index'))
+    if request.method == 'POST':
+        username = request.form.get('username', '').strip()
+        password = request.form.get('password', '')
+        try:
+            if bcrypt is None:
+                raise RuntimeError('bcrypt package is not installed; install bcrypt before enabling authentication')
+            with get_db() as conn:
+                row = conn.execute('SELECT user_id, username, role, password_hash, login_fail_count, last_fail_at FROM users WHERE username=?',
+                                   (username,)).fetchone()
+                if row and row['login_fail_count'] > 5 and row['last_fail_at']:
+                    age = conn.execute("SELECT (julianday('now') - julianday(?))*86400", (row['last_fail_at'],)).fetchone()[0]
+                    if age is not None and age < 600:
+                        flash('Too many failed attempts. Please wait ten minutes and try again.', 'error')
+                        return render_template('login.html', college_name='Superior Science College Peshawar')
+                valid_password = bool(row and bcrypt.checkpw(password.encode('utf-8'), row['password_hash'].encode('utf-8')))
+                if valid_password:
+                    conn.execute('UPDATE users SET login_fail_count=0, last_fail_at=NULL WHERE user_id=?', (row['user_id'],))
+                elif row:
+                    conn.execute("UPDATE users SET login_fail_count=CASE WHEN last_fail_at IS NULL OR (julianday('now')-julianday(last_fail_at))*86400 > 600 THEN 1 ELSE login_fail_count+1 END, last_fail_at=CURRENT_TIMESTAMP WHERE user_id=?", (row['user_id'],))
+            if valid_password:
+                session.clear()
+                session.permanent = True
+                session['user_id'] = row['user_id']
+                session['username'] = row['username']
+                session['role'] = row['role']
+                return redirect(safe_next_url(request.args.get('next')))
+            flash('Invalid username or password.', 'error')
+        except Exception as exc:
+            logger.exception('Login failed')
+            flash('Login service is unavailable. Check the database and bcrypt installation.', 'error')
+    return render_template('login.html', college_name='Superior Science College Peshawar')
+
+@app.route('/register', methods=['GET', 'POST'])
+def register():
+    count = user_count()
+    first_user = count == 0
+    signed_in_admin = bool(session.get('user_id') and session.get('role') == 'admin')
+    if count and session.get('user_id') and not signed_in_admin:
+        return redirect(url_for('index'))
+    if request.method == 'POST':
+        username = request.form.get('username', '').strip()
+        password = request.form.get('password', '')
+        requested_role = request.form.get('role', 'viewer').lower()
+        if len(username) < 3 or len(username) > 30:
+            flash('Username must contain 3 to 30 characters.', 'error')
+        elif len(password) < 8:
+            flash('Password must contain at least 8 characters.', 'error')
+        elif requested_role not in ('admin', 'administrator', 'viewer'):
+            flash('Select a valid role.', 'error')
+        else:
+            if first_user:
+                role = 'admin'
+            elif signed_in_admin:
+                role = 'admin' if requested_role in ('admin','administrator') else 'viewer'
+            else:
+                if requested_role in ('admin','administrator'):
+                    flash('Only an existing Administrator can assign Administrator access.', 'error')
+                    return render_template('register.html', first_user=False, can_assign_admin=False, college_name='Superior Science College Peshawar')
+                role = 'viewer'
+            try:
+                if bcrypt is None:
+                    raise RuntimeError('bcrypt package is not installed; install bcrypt before enabling registration')
+                password_hash = bcrypt.hashpw(password.encode('utf-8'), bcrypt.gensalt()).decode('utf-8')
+                with get_db() as conn:
+                    conn.execute('INSERT INTO users (username, role, password_hash) VALUES (?,?,?)',
+                                 (username, role, password_hash))
+                if first_user:
+                    flash('First account created as Administrator. Please log in.', 'success')
+                    return redirect(url_for('login'))
+                flash('User account created successfully.', 'success')
+                return redirect(url_for('index'))
+            except sqlite3.IntegrityError:
+                flash('That username is already registered.', 'error')
+            except Exception:
+                logger.exception('Registration failed')
+                flash('Registration failed. Check database and bcrypt installation.', 'error')
+    return render_template('register.html', first_user=first_user, can_assign_admin=(first_user or signed_in_admin),
+                           college_name='Superior Science College Peshawar')
+
+@app.route('/logout')
+def logout():
+    session.clear()
+    return redirect(url_for('login'))
+
 @app.route('/')
+@login_required
 def index():
-    return render_template('index.html')
+    return render_template('index.html', user=current_user())
 
 @app.route('/health')
 def health():
-    return jsonify({"status":"ok","db_exists":os.path.exists(app.config['DATABASE']),"db":app.config['DATABASE'],"time":datetime.now().isoformat()})
+    # Do not disclose filesystem paths through a public health endpoint.
+    return jsonify({'status': 'ok', 'db_exists': os.path.exists(app.config['DATABASE']),
+                    'time': datetime.now().isoformat()})
 
 @app.route('/api/overview')
+@login_required
 def api_overview():
-    live_check_and_update()
     try:
         with get_db() as conn:
-            cur = conn.cursor()
-            cur.execute("SELECT COUNT(*) as total FROM devices"); total = cur.fetchone()['total']
-            cur.execute("SELECT COUNT(*) as online FROM devices WHERE UPPER(status)='UP'"); online = cur.fetchone()['online']
-            offline = total - online
-            cur.execute("SELECT COUNT(*) as critical FROM faults f JOIN rules r ON f.rule_id=r.rule_id WHERE f.status='open' AND r.severity='Critical'"); critical = cur.fetchone()['critical']
-            cur.execute("SELECT COUNT(*) as warning FROM faults f JOIN rules r ON f.rule_id=r.rule_id WHERE f.status='open' AND r.severity='Warning'"); warning = cur.fetchone()['warning']
-            cur.execute("SELECT COUNT(*) as open_faults FROM faults WHERE status='open'"); open_faults = cur.fetchone()['open_faults']
-            return jsonify({"total":total,"online":online,"offline":offline,"critical":critical,"warning":warning,"open_faults":open_faults})
-    except Exception as e:
-        logger.error(f"/api/overview failed: {e}")
-        return jsonify({"total":0,"online":0,"offline":0,"critical":0,"warning":0,"open_faults":0})
+            total = conn.execute('SELECT COUNT(*) FROM devices').fetchone()[0]
+            online = conn.execute("SELECT COUNT(*) FROM devices WHERE UPPER(status) IN ('UP','ONLINE','ON')").fetchone()[0]
+            critical = conn.execute("SELECT COUNT(*) FROM faults f LEFT JOIN rules r ON f.rule_id=r.rule_id WHERE f.status IN ('open','acknowledged') AND r.severity='Critical'").fetchone()[0]
+            warning = conn.execute("SELECT COUNT(*) FROM faults f LEFT JOIN rules r ON f.rule_id=r.rule_id WHERE f.status IN ('open','acknowledged') AND r.severity='Warning'").fetchone()[0]
+            active = conn.execute("SELECT COUNT(*) FROM faults WHERE status IN ('open','acknowledged')").fetchone()[0]
+            detailed = conn.execute('SELECT AVG(latency_ms), COUNT(latency_ms) FROM metrics WHERE latency_ms IS NOT NULL').fetchone()
+            hourly = conn.execute('SELECT SUM(avg_latency_ms * COALESCE(up_count,0)), SUM(CASE WHEN avg_latency_ms IS NOT NULL THEN COALESCE(up_count,0) ELSE 0 END) FROM metrics_hourly').fetchone()
+            total_latency = (detailed[0] or 0) * detailed[1] + (hourly[0] or 0)
+            total_samples = detailed[1] + (hourly[1] or 0)
+            avg = total_latency / total_samples if total_samples else 0
+            return jsonify({'total': total, 'online': online, 'offline': max(total-online, 0),
+                            'ping_targets': 17, 'health': round(online / total * 100, 1) if total else 0,
+                            'critical': critical, 'warning': warning, 'open_faults': active,
+                            'active_faults': active, 'avg_latency': round(avg or 0, 1),
+                            'last_updated': datetime.now().isoformat()})
+    except Exception as exc:
+        logger.exception('overview failed')
+        return jsonify({'error': str(exc)}), 500
 
 @app.route('/api/devices')
+@login_required
 def api_devices():
-    live_check_and_update()
     try:
+        vlan = request.args.get('vlan', '').strip()
+        search = request.args.get('search', '').strip()
+        sql = 'SELECT * FROM devices WHERE 1=1'
+        params = []
+        if vlan and vlan.isdigit():
+            sql += " AND (vlan_id=? OR device_type IN ('router','core_switch'))"; params.append(int(vlan))
+        if search:
+            sql += ' AND (device_name LIKE ? OR ip_address LIKE ?)'
+            params.extend([f'%{search}%', f'%{search}%'])
+        sql += ' ORDER BY device_id'
         with get_db() as conn:
-            cur = conn.cursor()
-            cur.execute("SELECT * FROM devices ORDER BY device_id")
-            rows = cur.fetchall()
-            out = []
-            for r in rows:
-                d = dict(r)
-                d['id'] = d.get('device_id')
-                d['name'] = d.get('device_name') or 'Device'
-                d['hostname'] = d.get('device_name') or 'Device'
-                d['ip'] = d.get('ip_address') or ''
-                s = str(d.get('status') or '').upper()
-                if s in ('UP','ONLINE','ON','1','TRUE'):
-                    d['status']='UP'; d['display_status']='ON'
-                elif s == 'DOWN':
-                    cur2 = conn.cursor()
-                    cur2.execute("SELECT COUNT(*) as c FROM faults WHERE device_id=? AND status IN ('open','acknowledged')", (d['id'],))
-                    has_fault = cur2.fetchone()['c'] > 0
-                    d['status']='DOWN'; d['display_status']='FAULT' if has_fault else 'OFF'
-                elif s == 'UNKNOWN':
-                    d['status']='UNKNOWN'; d['display_status']='OFF'
+            rows = conn.execute(sql, params).fetchall()
+            output = []
+            for row in rows:
+                d = dict(row)
+                d.update({'id': d['device_id'], 'name': d['device_name'], 'hostname': d['device_name'], 'ip': d['ip_address']})
+                status = str(d.get('status') or 'UNKNOWN').upper()
+                d['status'] = 'UP' if status in ('UP','ONLINE','ON') else ('DOWN' if status in ('DOWN','FAULT','OFF') else 'UNKNOWN')
+                if d['status'] == 'UP':
+                    d['display_status'] = 'ON'
+                elif d['status'] == 'DOWN':
+                    active = conn.execute("SELECT COUNT(*) FROM faults WHERE device_id=? AND status IN ('open','acknowledged')", (d['id'],)).fetchone()[0]
+                    d['display_status'] = 'FAULT' if active else 'OFF'
                 else:
-                    d['status']=s; d['display_status']=s
-                out.append(d)
-            return jsonify(out)
-    except Exception as e:
-        logger.error(f"/api/devices failed: {e}")
-        return jsonify({"error":"Failed to fetch devices","detail":str(e)}), 500
+                    d['display_status'] = 'OFF'
+                output.append(d)
+            return jsonify(output)
+    except Exception as exc:
+        logger.exception('devices failed')
+        return jsonify({'error': str(exc)}), 500
+
+@app.route('/api/topology')
+@login_required
+def api_topology():
+    with get_db() as conn:
+        rows = conn.execute('SELECT device_id,device_name,ip_address,device_type,vlan_id,status FROM devices ORDER BY device_id').fetchall()
+    return jsonify({'devices': [dict(r) for r in rows], 'vlans': [10,20,30,40], 'ping_targets': 17})
 
 @app.route('/api/faults')
+@login_required
 def api_faults():
     try:
         with get_db() as conn:
-            cur = conn.cursor()
-            cur.execute("""
-                SELECT f.fault_id as id, f.fault_id, f.device_id,
-                d.device_name as device, d.device_name as device_name,
-                d.ip_address as ip, f.rule_id, r.rule_name, r.severity,
-                r.probable_cause as description, r.probable_cause,
-                r.recommended_action, r.verification_step,
+            rows = conn.execute('''SELECT f.fault_id AS id, f.fault_id, f.device_id,
+                d.device_name AS device, d.device_name, d.ip_address AS ip, d.device_type,
+                f.rule_id, r.rule_name, r.severity, r.probable_cause AS description,
+                r.probable_cause, r.recommended_action, r.verification_step,
                 f.detected_at, f.resolved_at, f.status, f.evidence
                 FROM faults f JOIN devices d ON f.device_id=d.device_id
                 LEFT JOIN rules r ON f.rule_id=r.rule_id
-                WHERE f.status IN ('open','acknowledged') ORDER BY f.detected_at DESC
-            """)
-            return jsonify([dict(r) for r in cur.fetchall()])
-    except Exception as e:
-        return jsonify({"error":str(e)}), 500
+                WHERE f.status IN ('open','acknowledged') ORDER BY f.detected_at DESC''').fetchall()
+            result = []
+            for row in rows:
+                item = dict(row)
+                item['diagnosis'] = 'Probable cause: ' + str(item.get('probable_cause') or 'Insufficient evidence; inspect the device and link.')
+                result.append(item)
+            return jsonify(result)
+    except Exception as exc:
+        logger.exception('faults failed')
+        return jsonify({'error': str(exc)}), 500
+
+@app.route('/api/faults/<int:fault_id>')
+@login_required
+def api_fault_detail(fault_id):
+    with get_db() as conn:
+        row = conn.execute('''SELECT f.*,d.device_name,d.ip_address,d.device_type,r.rule_name,r.severity,
+            r.probable_cause,r.recommended_action,r.verification_step
+            FROM faults f JOIN devices d ON d.device_id=f.device_id LEFT JOIN rules r ON r.rule_id=f.rule_id
+            WHERE f.fault_id=?''', (fault_id,)).fetchone()
+    if not row:
+        return jsonify({'error':'Fault not found'}), 404
+    return jsonify(dict(row))
+
+@app.route('/fault/<int:fault_id>')
+@login_required
+def fault_detail_page(fault_id):
+    data = api_fault_detail(fault_id)
+    if isinstance(data, tuple):
+        return 'Fault not found', 404
+    payload = data.get_json()
+    return render_template_string('''<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Fault Detail</title><style>body{margin:0;background:#06132e;color:#eef7ff;font:16px Arial;padding:28px}.panel{max-width:900px;margin:auto;background:#0c2148;border:1px solid #087dca;border-radius:18px;padding:26px;box-shadow:0 0 30px #007bff33}h1{color:#ff6868}p{line-height:1.6}.label{color:#55dfff;font-weight:bold}a{color:#60dcff}</style></head><body><main class="panel"><a href="/">← Dashboard</a><h1>Explainable Fault Diagnosis</h1><h2>{{d.device_name}} — {{d.rule_id}}: {{d.rule_name}}</h2><p><span class="label">Status:</span> {{d.status}} | <span class="label">Severity:</span> {{d.severity}}</p><p><span class="label">IP:</span> {{d.ip_address}}</p><p><span class="label">Detected:</span> {{d.detected_at}}</p><p><span class="label">Evidence:</span> {{d.evidence}}</p><p><span class="label">Probable Cause:</span> {{d.probable_cause}}</p><p><span class="label">Recommended Action:</span> {{d.recommended_action}}</p><p><span class="label">How to Verify:</span> {{d.verification_step}}</p></main></body></html>''', d=payload)
 
 @app.route('/api/alerts')
+@login_required
 def api_alerts():
     try:
+        limit = min(max(request.args.get('limit', 10, type=int), 1), 200)
         with get_db() as conn:
-            cur = conn.cursor()
-            limit = min(max(request.args.get('limit',50,type=int),1),200)
-            cur.execute("""SELECT fh.alert_id as id, fh.alert_id, fh.device_id,
-                d.device_name as device, fh.severity, fh.message, fh.created_at, fh.read_status
-                FROM fault_history fh JOIN devices d ON fh.device_id=d.device_id
-                ORDER BY fh.created_at DESC LIMIT ?""", (limit,))
-            return jsonify([dict(r) for r in cur.fetchall()])
-    except Exception as e:
-        return jsonify({"error":str(e)}), 500
+            rows = conn.execute('''SELECT fh.alert_id AS id,fh.alert_id,fh.device_id,d.device_name AS device,
+                fh.severity,fh.message,fh.created_at,fh.read_status FROM fault_history fh
+                JOIN devices d ON d.device_id=fh.device_id ORDER BY fh.created_at DESC LIMIT ?''', (limit,)).fetchall()
+            return jsonify([dict(r) for r in rows])
+    except Exception as exc:
+        return jsonify({'error': str(exc)}), 500
 
 @app.route('/api/recommendation/<rule_id>')
+@login_required
 def api_recommendation(rule_id):
-    try:
-        with get_db() as conn:
-            cur = conn.cursor()
-            cur.execute("SELECT rule_id, rule_name, probable_cause, recommended_action, verification_step, severity, category FROM rules WHERE rule_id=?", (rule_id,))
-            row = cur.fetchone()
-            if row: return jsonify(dict(row))
-            return jsonify({"error":"Rule not found"}), 404
-    except Exception as e:
-        return jsonify({"error":str(e)}), 500
+    with get_db() as conn:
+        row = conn.execute('SELECT rule_id,rule_name,probable_cause,recommended_action,verification_step,severity,category FROM rules WHERE rule_id=?', (rule_id,)).fetchone()
+    return (jsonify(dict(row)), 200) if row else (jsonify({'error':'Rule not found'}), 404)
 
 @app.route('/api/history')
+@login_required
 def api_history():
     limit = min(max(request.args.get('limit',100,type=int),1),500)
-    try:
-        with get_db() as conn:
-            cur = conn.cursor()
-            cur.execute("SELECT m.*, d.device_name as device_name FROM metrics m JOIN devices d ON m.device_id=d.device_id ORDER BY m.timestamp DESC LIMIT ?", (limit,))
-            return jsonify([dict(r) for r in cur.fetchall()])
-    except Exception as e:
-        return jsonify({"error":str(e)}), 500
+    with get_db() as conn:
+        rows = conn.execute('SELECT m.*,d.device_name AS device_name FROM metrics m JOIN devices d ON m.device_id=d.device_id ORDER BY m.timestamp DESC LIMIT ?', (limit,)).fetchall()
+    return jsonify([dict(r) for r in rows])
 
 @app.route('/api/hourly')
+@login_required
 def api_hourly():
+    device_id = request.args.get('device_id', type=int)
+    with get_db() as conn:
+        if device_id:
+            rows = conn.execute('SELECT mh.*,d.device_name FROM metrics_hourly mh JOIN devices d ON d.device_id=mh.device_id WHERE mh.device_id=? ORDER BY mh.hour_start DESC LIMIT 168', (device_id,)).fetchall()
+        else:
+            rows = conn.execute('SELECT mh.*,d.device_name FROM metrics_hourly mh JOIN devices d ON d.device_id=mh.device_id ORDER BY mh.hour_start DESC LIMIT 500').fetchall()
+    return jsonify([dict(r) for r in rows])
+
+@app.route('/api/graph')
+@login_required
+def api_graph():
+    ranges = {'1h': 1, '6h': 6, '24h': 24, '7d': 168}
+    selected = request.args.get('range', '1h')
+    if selected not in ranges:
+        return jsonify({'error':'range must be 1h, 6h, 24h or 7d'}), 400
+    cutoff = (datetime.now() - timedelta(hours=ranges[selected])).isoformat(sep=' ')
+    with get_db() as conn:
+        detailed = conn.execute('''SELECT timestamp AS time, AVG(latency_ms) AS latency,
+            AVG(packet_loss_percent) AS packet_loss, AVG(icmp_status)*100 AS availability
+            FROM metrics WHERE timestamp>=? GROUP BY strftime('%Y-%m-%d %H:%M',timestamp) ORDER BY time''', (cutoff,)).fetchall()
+        hourly = conn.execute('''SELECT hour_start AS time, AVG(avg_latency_ms) AS latency,
+            MAX(max_packet_loss) AS packet_loss,
+            CASE WHEN SUM(COALESCE(up_count,0)+COALESCE(down_count,0))>0
+            THEN SUM(COALESCE(up_count,0))*100.0/SUM(COALESCE(up_count,0)+COALESCE(down_count,0)) ELSE NULL END AS availability
+            FROM metrics_hourly WHERE hour_start>=? GROUP BY hour_start ORDER BY hour_start''', (cutoff,)).fetchall()
+    points = [dict(r) for r in hourly] + [dict(r) for r in detailed]
+    points.sort(key=lambda p: p.get('time') or '')
+    return jsonify({'range':selected, 'points':points})
+
+@app.route('/api/service-checks')
+@login_required
+def api_service_checks():
     try:
         with get_db() as conn:
-            cur = conn.cursor()
-            device_id = request.args.get('device_id', type=int)
-            if device_id:
-                cur.execute("SELECT mh.*, d.device_name FROM metrics_hourly mh JOIN devices d ON mh.device_id=d.device_id WHERE mh.device_id=? ORDER BY mh.hour_start DESC LIMIT 24", (device_id,))
-            else:
-                cur.execute("SELECT mh.*, d.device_name FROM metrics_hourly mh JOIN devices d ON mh.device_id=d.device_id ORDER BY mh.hour_start DESC LIMIT 100")
-            return jsonify([dict(r) for r in cur.fetchall()])
-    except Exception as e:
-        return jsonify({"error":str(e)}), 500
+            if not table_exists(conn, 'service_checks'):
+                return jsonify([])
+            rows = conn.execute('SELECT check_type,target,status,latency_ms,details,checked_at FROM service_checks ORDER BY checked_at DESC,check_id DESC LIMIT 100').fetchall()
+        return jsonify([dict(row) for row in rows])
+    except sqlite3.Error:
+        logger.exception('service checks query failed')
+        return jsonify({'error':'Could not read service-check history'}), 500
+
 
 @app.route('/api/rules')
+@login_required
 def api_rules():
-    try:
-        with get_db() as conn:
-            cur = conn.cursor()
-            cur.execute("SELECT * FROM rules ORDER BY rule_id")
-            return jsonify([dict(r) for r in cur.fetchall()])
-    except Exception as e:
-        return jsonify({"error":str(e)}), 500
+    with get_db() as conn:
+        rows = conn.execute('SELECT * FROM rules ORDER BY rule_id').fetchall()
+    return jsonify([dict(r) for r in rows])
 
 @app.route('/api/fault/<int:fault_id>/acknowledge', methods=['POST'])
+@admin_required
 def api_acknowledge(fault_id):
-    try:
-        with get_db() as conn:
-            cur = conn.cursor()
-            cur.execute("UPDATE faults SET status='acknowledged' WHERE fault_id=? AND status='open'", (fault_id,))
-            if cur.rowcount == 0: return jsonify({"error":"Fault ID not found or already acknowledged"}), 404
-            return jsonify({"status":"acknowledged","id":fault_id})
-    except Exception as e:
-        return jsonify({"error":str(e)}), 500
+    with get_db() as conn:
+        cur = conn.execute("UPDATE faults SET status='acknowledged' WHERE fault_id=? AND status='open'", (fault_id,))
+        if cur.rowcount == 0:
+            return jsonify({'error':'Fault ID not found or already acknowledged'}), 404
+    return jsonify({'status':'acknowledged','id':fault_id})
 
 @app.route('/api/fault/<int:fault_id>/resolve', methods=['POST'])
+@admin_required
 def api_resolve(fault_id):
+    with get_db() as conn:
+        cur = conn.execute("UPDATE faults SET status='resolved',resolved_at=CURRENT_TIMESTAMP WHERE fault_id=? AND status IN ('open','acknowledged')", (fault_id,))
+        if cur.rowcount == 0:
+            return jsonify({'error':'Fault ID not found'}), 404
+        fault = conn.execute('SELECT device_id,rule_id,detected_at FROM faults WHERE fault_id=?', (fault_id,)).fetchone()
+        try:
+            detected = datetime.fromisoformat(str(fault['detected_at']).replace('Z',''))
+            seconds = max(0,int((datetime.now()-detected).total_seconds()))
+        except Exception:
+            seconds = 0
+        duration = f'{seconds // 60} min {seconds % 60} sec'
+        conn.execute("INSERT INTO fault_history(device_id,severity,message) VALUES (?,'Info',?)",
+                     (fault['device_id'], f"Manually resolved in {duration} - Fault {fault['rule_id']} (R10)"))
+    return jsonify({'status':'resolved','id':fault_id})
+
+@app.route('/api/scan', methods=['POST'])
+@admin_required
+def api_scan():
+    script = os.path.join(BASE_DIR, 'monitor_db.py')
+    env = os.environ.copy()
+    env['DB_PATH'] = app.config['DATABASE']
     try:
-        with get_db() as conn:
-            cur = conn.cursor()
-            cur.execute("UPDATE faults SET status='resolved', resolved_at=? WHERE fault_id=?", (datetime.now().isoformat(), fault_id))
-            if cur.rowcount == 0: return jsonify({"error":"Fault ID not found"}), 404
-            return jsonify({"status":"resolved","id":fault_id})
-    except Exception as e:
-        return jsonify({"error":str(e)}), 500
+        result = subprocess.run([sys.executable, script, '--once'], cwd=BASE_DIR,
+                                env=env, capture_output=True, text=True, timeout=60)
+        if result.returncode != 0:
+            return jsonify({'error':'Scan failed, try again'}), 500
+        return jsonify({'success': True, 'returncode': result.returncode,
+                        'stdout': result.stdout[-12000:]}), 200
+    except subprocess.TimeoutExpired:
+        return jsonify({'error':'Scan failed, try again'}), 504
+    except Exception:
+        logger.exception('scan failed')
+        return jsonify({'error':'Scan failed, try again'}), 500
+
+@app.route('/api/report.pdf')
+@login_required
+def report_pdf():
+    with get_db() as conn:
+        devices = conn.execute('SELECT device_name,ip_address,device_type,vlan_id,status FROM devices ORDER BY device_id').fetchall()
+        faults = conn.execute('''SELECT d.device_name,f.rule_id,f.status,f.detected_at,f.resolved_at,f.evidence
+            FROM faults f JOIN devices d ON d.device_id=f.device_id ORDER BY f.detected_at DESC LIMIT 40''').fetchall()
+        online = conn.execute("SELECT COUNT(*) FROM devices WHERE UPPER(status) IN ('UP','ONLINE','ON')").fetchone()[0]
+        total = conn.execute('SELECT COUNT(*) FROM devices').fetchone()[0]
+    lines = ['COLLEGE NETWORK MONITORING REPORT', f'Generated: {datetime.now().strftime("%Y-%m-%d %H:%M:%S")}',
+             f'Network Health: {online}/{total} x 100 = {(online/total*100 if total else 0):.1f}%', '', 'DEVICES']
+    lines += [f"{r['device_name']} | {r['ip_address']} | {r['device_type']} | VLAN {r['vlan_id']} | {r['status']}" for r in devices]
+    lines += ['', 'FAULT HISTORY']
+    lines += [f"{r['device_name']} | {r['rule_id']} | {r['status']} | {r['detected_at']} | {r['evidence'] or ''}" for r in faults]
+    def esc(s):
+        return str(s).replace('\\','\\\\').replace('(','\\(').replace(')','\\)').encode('latin-1','replace').decode('latin-1')
+    content = 'BT /F1 9 Tf 42 800 Td 13 TL ' + ' '.join(f'({esc(line[:150])}) Tj T*' for line in lines[:55]) + ' ET'
+    objects = [b'<< /Type /Catalog /Pages 2 0 R >>', b'<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+               b'<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 842] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>',
+               b'<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+               f'<< /Length {len(content.encode("latin-1"))} >>\nstream\n{content}\nendstream'.encode('latin-1')]
+    pdf = bytearray(b'%PDF-1.4\n')
+    offsets = [0]
+    for i, obj in enumerate(objects, 1):
+        offsets.append(len(pdf)); pdf.extend(f'{i} 0 obj\n'.encode()); pdf.extend(obj); pdf.extend(b'\nendobj\n')
+    xref = len(pdf); pdf.extend(f'xref\n0 {len(objects)+1}\n0000000000 65535 f \n'.encode())
+    for off in offsets[1:]: pdf.extend(f'{off:010d} 00000 n \n'.encode())
+    pdf.extend(f'trailer\n<< /Size {len(objects)+1} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF'.encode())
+    response = make_response(bytes(pdf)); response.headers['Content-Type'] = 'application/pdf'
+    response.headers['Content-Disposition'] = 'attachment; filename=college_network_report.pdf'
+    return response
+
+@app.route('/api/export.csv')
+@login_required
+def export_csv():
+    output = io.StringIO(); writer = csv.writer(output)
+    writer.writerow(['Device ID','Device Name','IP Address','Device Type','VLAN','Status'])
+    with get_db() as conn:
+        rows = conn.execute('SELECT device_id,device_name,ip_address,device_type,vlan_id,status FROM devices ORDER BY device_id').fetchall()
+        for row in rows: writer.writerow(list(row))
+    response = make_response('\ufeff' + output.getvalue())
+    response.headers['Content-Type'] = 'text/csv; charset=utf-8'
+    response.headers['Content-Disposition'] = 'attachment; filename=college_network_devices.csv'
+    return response
 
 @app.route('/api/stats')
+@login_required
 def api_stats():
     try:
         with get_db() as conn:
-            cur = conn.cursor()
-            cur.execute("SELECT outcome, COUNT(*) as c FROM test_results GROUP BY outcome")
-            outcomes = {r['outcome']: r['c'] for r in cur.fetchall()}
-            tp=outcomes.get('TP',0); fp=outcomes.get('FP',0); tn=outcomes.get('TN',0); fn=outcomes.get('FN',0)
-            precision = round(tp/(tp+fp)*100,2) if (tp+fp)>0 else 0
-            recall = round(tp/(tp+fn)*100,2) if (tp+fn)>0 else 0
-            f1 = round(2*precision*recall/(precision+recall),2) if (precision+recall)>0 else 0
-            cur.execute("SELECT result, COUNT(*) as c FROM rule_firings GROUP BY result")
-            firings = {r['result']: r['c'] for r in cur.fetchall()}
-            return jsonify({"TP":tp,"FP":fp,"TN":tn,"FN":fn,"precision":precision,"recall":recall,"f1":f1,"rule_firings":firings})
-    except Exception as e:
-        return jsonify({"error":str(e)}), 500
+            outcomes = {r['outcome']: r['c'] for r in conn.execute('SELECT outcome,COUNT(*) AS c FROM test_results GROUP BY outcome').fetchall()}
+            tp,fp,tn,fn = (outcomes.get(k,0) for k in ('TP','FP','TN','FN'))
+            precision = round(tp/(tp+fp)*100,2) if tp+fp else 0
+            recall = round(tp/(tp+fn)*100,2) if tp+fn else 0
+            f1 = round(2*precision*recall/(precision+recall),2) if precision+recall else 0
+            firings = {r['result']:r['c'] for r in conn.execute('SELECT result,COUNT(*) AS c FROM rule_firings GROUP BY result').fetchall()}
+            return jsonify({'TP':tp,'FP':fp,'TN':tn,'FN':fn,'precision':precision,'recall':recall,'f1':f1,'rule_firings':firings})
+    except Exception as exc:
+        return jsonify({'error':str(exc)}), 500
 
 @app.errorhandler(404)
-def not_found(e):
-    return jsonify({"error":"Endpoint not found"}), 404
+def not_found(error):
+    if request.path.startswith('/api/'):
+        return jsonify({'error':'Endpoint not found'}), 404
+    return 'Page not found', 404
 
 if __name__ == '__main__':
-    port = int(os.getenv('PORT', 5002))
-    app.run(host='0.0.0.0', port=port, debug=False)
+    app.run(host=os.getenv('HOST', '127.0.0.1'), port=int(os.getenv('PORT',5002)), debug=False)

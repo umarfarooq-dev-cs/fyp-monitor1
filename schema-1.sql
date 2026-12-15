@@ -23,8 +23,8 @@ CREATE TABLE rules (
     predicate TEXT NOT NULL,
     time_window_seconds INTEGER DEFAULT 60,
     persistence_count INTEGER DEFAULT 3,
-    severity VARCHAR(10) CHECK(severity IN ('Critical','Warning','Info')),
-    category VARCHAR(20) CHECK(category IN ('Connectivity','Service','Performance','Correlation')),
+    severity VARCHAR(10) CHECK(severity IN ('Critical','Major','Warning','Minor','Info')),
+    category VARCHAR(30) CHECK(category IN ('Connectivity','Routing','Performance','Correlation','Switching','Service','VLAN status','Stability','Addressing','Configuration','Security')),
     probable_cause TEXT NOT NULL,
     recommended_action TEXT NOT NULL,
     verification_step TEXT NOT NULL,
@@ -141,7 +141,7 @@ CREATE INDEX idx_exec_log_time ON rule_firings(executed_at DESC);
 CREATE TABLE fault_history (
     alert_id INTEGER PRIMARY KEY AUTOINCREMENT,
     device_id INTEGER NOT NULL,
-    severity VARCHAR(10) CHECK(severity IN ('Critical','Warning','Info')),
+    severity VARCHAR(10) CHECK(severity IN ('Critical','Major','Warning','Minor','Info')),
     message TEXT NOT NULL,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     read_status INTEGER DEFAULT 0 CHECK(read_status IN (0,1)),
@@ -149,3 +149,16 @@ CREATE TABLE fault_history (
 );
 CREATE INDEX idx_alerts_read ON fault_history(read_status);
 CREATE INDEX idx_alerts_time ON fault_history(created_at DESC);
+
+
+-- 10. SERVICE_CHECKS - Results from explicitly configured service probes
+CREATE TABLE service_checks (
+    check_id INTEGER PRIMARY KEY AUTOINCREMENT,
+    check_type VARCHAR(10) NOT NULL CHECK(check_type IN ('TCP','HTTP','DNS','DHCP','SNMP')),
+    target TEXT NOT NULL,
+    status VARCHAR(10) NOT NULL CHECK(status IN ('UP','DOWN','ERROR')),
+    latency_ms REAL,
+    details TEXT,
+    checked_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX idx_service_checks_time ON service_checks(checked_at DESC);

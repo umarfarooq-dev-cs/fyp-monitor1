@@ -1,0 +1,59 @@
+# FYP Network Fault Diagnosis System — Windows setup
+
+## 1. Important scope note
+The current prototype monitors the configured 17 ICMP targets across 12 logical devices. TCP, HTTP(S), DNS, DHCP and SNMP checks are optional add-ons and run only for targets explicitly entered in `.env`. The 25 database rules are seeded, but the monitor does not yet implement all 25 rule predicates. Do not describe every rule or every service check as operational until it has been configured and tested in your EVE-NG lab.
+
+## 2. Install and prepare
+1. Install Python 3.10 or newer.
+2. Extract this folder to a normal writable location, for example `C:\FYP\fyp_audit_project`.
+3. Open PowerShell in that folder.
+4. Create and activate a virtual environment:
+   ```powershell
+   py -m venv .venv
+   .\.venv\Scripts\Activate.ps1
+   ```
+5. Install packages:
+   ```powershell
+   python -m pip install --upgrade pip
+   pip install -r requirements.txt
+   ```
+6. Create your environment file:
+   ```powershell
+   Copy-Item .env.example .env
+   ```
+7. Edit `.env`; replace `SECRET_KEY` with a long random value. Keep `.env` private and do not upload it to GitHub.
+8. Initialize database and seed rules/devices (from the project folder):
+   ```powershell
+   Get-Content schema-1.sql | python -c "import sys,sqlite3; c=sqlite3.connect('network_monitor.db'); c.executescript(sys.stdin.read()); c.commit(); c.close()"
+   Get-Content seed-rules.sql | python -c "import sys,sqlite3; c=sqlite3.connect('network_monitor.db'); c.executescript(sys.stdin.read()); c.commit(); c.close()"
+   python insert.py
+   ```
+9. Start the web app in one PowerShell window:
+   ```powershell
+   python app.py
+   ```
+10. Start the monitor in a second PowerShell window:
+   ```powershell
+   .\.venv\Scripts\Activate.ps1
+   python monitor_db.py --once
+   ```
+   If the one-time check works, use `python monitor_db.py` for continuous polling.
+
+## 3. Optional service checks
+Configure only IPs, ports, URLs and servers that belong to your own authorized EVE-NG/lab network.
+- `TCP_CHECKS=SSH@192.0.2.10:22;WebPort@192.0.2.20:8080`
+- `HTTP_CHECKS=http://192.0.2.20:8080/health;https://lab.example.test/`
+- `DNS_SERVER=192.0.2.53` and `DNS_QUERY_NAME=lab.example.test`
+- `DHCP_SERVER=192.0.2.54` requires the `dhcping` utility. It performs DHCPINFORM; the project does not send DHCPDISCOVER or allocate leases.
+- `SNMP_TARGETS=Router@192.0.2.1` requires Net-SNMP `snmpget` and a read-only community in `SNMP_COMMUNITY`. Use SNMPv3 in a real deployment; v2c is only suitable for an isolated lab.
+
+After editing `.env`, restart the monitor. Results are stored in `service_checks` and can be read through the authenticated `/api/service-checks` endpoint.
+
+## 4. Important testing limits
+- ICMP may require Windows Firewall/network device rules to permit echo requests.
+- TCP and HTTP checks prove reachability/response, not full application correctness.
+- DNS checks query the configured DNS server directly.
+- DHCP check is unavailable unless `dhcping` is installed and the server supports DHCPINFORM.
+- SNMP check requires Net-SNMP and correctly configured read-only SNMP access.
+- The dashboard should be tested in a browser after the database is initialized.
+- The Flask app binds to localhost (`127.0.0.1`) by default. This is a lab prototype, not a hardened production deployment. Use HTTPS, secure cookies, a strong secret, SNMPv3, and restricted network access before any real deployment.
