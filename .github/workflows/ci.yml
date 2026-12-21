@@ -22,8 +22,10 @@ jobs:
           pip install -r requirements.txt
       - name: Compile every Python source and test file
         run: |
-          python -m py_compile app.py devices.py insert.py monitor_db.py rule_engine.py service_checks.py tests/test_rule_engine.py tests/test_app_smoke.py
+          python -m py_compile app.py devices.py insert.py monitor_db.py rule_engine.py service_checks.py tests/test_rule_engine.py tests/test_app_smoke.py tests/test_monitoring.py
       - name: Run R01-R25 synthetic assertions
         run: python tests/test_rule_engine.py
+      - name: Run ICMP parser and concurrency unit tests
+        run: python -m unittest discover -s tests -p "test_monitoring.py" -v
       - name: Run Flask, SQLite, route and export smoke tests
         run: python -m unittest discover -s tests -p "test_app_smoke.py" -v
