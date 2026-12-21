@@ -68,3 +68,24 @@ def test_non_web_tcp_failure_does_not_fire_r08():
 
 test_non_web_tcp_failure_does_not_fire_r08()
 
+def test_r16_detects_duplicate_mac_observations_across_polls():
+    c=sqlite3.connect(':memory:')
+    c.execute('PRAGMA foreign_keys=ON')
+    c.executescript(schema); c.executescript(seed)
+    for i,d in enumerate(DEVICES,1):
+        c.execute('insert into devices(device_id,device_name,ip_address,device_type,vlan_id,status) values(?,?,?,?,?,?)',
+                  (i,d.name,d.ip,d.type,d.vlan,'UNKNOWN'))
+    sample={'device_id':4,'name':'Admin-PC1','ip':'192.168.10.11','device_type':'pc',
+            'vlan':10,'up':True,'status':'UP','latency':10,'loss':0,
+            'gateway_up':True,'was_down':False,'assigned_ip':None}
+    state={}
+    gateways={'10':True,'20':True,'30':True,'40':True}
+    for macs in (['aa:aa:aa:aa:aa:aa'], ['bb:bb:bb:bb:bb:bb']):
+        evaluate_rules(c,[sample],gateways,state,arp_map={'192.168.10.11':macs})
+    count=c.execute("SELECT COUNT(*) FROM faults WHERE rule_id='R16'").fetchone()[0]
+    if count != 1:
+        raise AssertionError(f'R16 expected one cross-poll duplicate-IP fault, got {count}')
+    print('R16 cross-poll MAC case: PASS')
+
+test_r16_detects_duplicate_mac_observations_across_polls()
+
