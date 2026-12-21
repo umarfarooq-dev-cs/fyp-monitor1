@@ -183,8 +183,8 @@ def hourly(cursor, device_id, up, latency, packet_loss):
         avg_latency_ms=CASE
           WHEN excluded.avg_latency_ms IS NULL THEN metrics_hourly.avg_latency_ms
           WHEN COALESCE(metrics_hourly.avg_latency_ms,0)=0 THEN excluded.avg_latency_ms
-          ELSE ((metrics_hourly.avg_latency_ms*(COALESCE(metrics_hourly.up_count,0)+COALESCE(metrics_hourly.down_count,0)))+excluded.avg_latency_ms)/
-               (COALESCE(metrics_hourly.up_count,0)+COALESCE(metrics_hourly.down_count,0)+1) END,
+          ELSE ((metrics_hourly.avg_latency_ms*COALESCE(metrics_hourly.up_count,0))+excluded.avg_latency_ms)/
+               (COALESCE(metrics_hourly.up_count,0)+1) END,
         max_packet_loss=MAX(COALESCE(metrics_hourly.max_packet_loss,0),COALESCE(excluded.max_packet_loss,0)),
         up_count=COALESCE(metrics_hourly.up_count,0)+excluded.up_count,
         down_count=COALESCE(metrics_hourly.down_count,0)+excluded.down_count''',
