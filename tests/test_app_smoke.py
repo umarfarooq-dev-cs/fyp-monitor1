@@ -60,6 +60,10 @@ class FlaskSmokeTests(unittest.TestCase):
         })
         self.assertEqual(logged_in.status_code, 302)
 
+        dashboard = client.get("/")
+        self.assertEqual(dashboard.status_code, 200)
+        self.assertIn(b'id="healthValue"', dashboard.data)
+
         overview = client.get("/api/overview")
         self.assertEqual(overview.status_code, 200)
         self.assertEqual(overview.get_json()["total"], 12)
