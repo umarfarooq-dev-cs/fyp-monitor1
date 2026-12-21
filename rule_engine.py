@@ -6,6 +6,7 @@ reported as unavailable by the caller and is never interpreted as a healthy resu
 from collections import defaultdict
 from datetime import datetime, timedelta
 import ipaddress
+from urllib.parse import urlsplit
 
 RULES = {
 'R01':('Device Unreachable','Critical','Connectivity','Power or uplink failure','Check device power and cabling.','Ping the target again.'),
@@ -129,7 +130,21 @@ def evaluate_rules(conn, samples, gateways, state, service_results=(), arp_map=N
             _resolve(conn,'R07',2)
         # R08/R22 service checks tied to the endpoint by target string/IP
         if s['up']:
-            http_down=any((t in (s['ip'],s['name'],f"http://{s['ip']}") or t.startswith(s['ip']+':') or t.startswith(f"http://{s['ip']}")) and st in ('DOWN','ERROR') for typ,t,st,*_ in service_results if typ in ('HTTP','TCP'))
+            def matches_web_target(check_type, target):
+                try:
+                    if check_type == 'TCP':
+                        host, port = target.rsplit(':', 1)
+                        return host.strip('[]').lower() == str(s['ip']).lower() and int(port) == 80
+                    if check_type == 'HTTP':
+                        host = urlsplit(target).hostname
+                        return bool(host and host.lower() in {str(s['ip']).lower(), str(s['name']).lower()})
+                except (ValueError, TypeError):
+                    return False
+                return False
+            # Only failed HTTP checks or TCP/80 failures count. A failed SSH/other
+            # TCP port or a malformed configuration must not create an HTTP fault.
+            http_down=any(st == 'DOWN' and matches_web_target(typ, t)
+                          for typ,t,st,*_ in service_results if typ in ('HTTP','TCP'))
             if http_down:
                 p=state.setdefault('R08:'+s['ip'],{'count':0}); p['count']+=1
                 if p['count']>=2:
