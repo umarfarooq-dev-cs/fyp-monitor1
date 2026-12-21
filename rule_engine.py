@@ -158,13 +158,11 @@ def evaluate_rules(conn, samples, gateways, state, service_results=(), arp_map=N
     # only one current MAC per IP; a duplicate may appear as an alternating entry.
     for ip, macs in (arp_map or {}).items():
         observed = sorted({str(mac).lower() for mac in macs if mac})
-        p = state.setdefault('R16:'+ip, {'count': 0, 'history': []})
-        p['history'] = (p.get('history', []) + [observed])[-5:]
+        p = state.setdefault('R16:'+ip, {'history': []})
+        p['history'] = (p.get('history', []) + [observed])[-2:]
         all_macs = sorted({mac for poll in p['history'] for mac in poll})
-        duplicate_seen = len(all_macs) > 1
-        p['count'] = p.get('count', 0) + 1 if duplicate_seen else 0
-        if p['count'] >= 2:
-            _record(conn, 'R16', 1, f'Duplicate IP {ip} observed with MACs {all_macs} across recent polls', state)
+        if len(all_macs) > 1:
+            _record(conn, 'R16', 1, f'Duplicate IP {ip} observed with MACs {all_macs} in one or two consecutive polls', state)
     # R17 DNS failure: DNS configured check down while its target is reachable by IP.
     for typ,target,status,*_ in service_results:
         if typ=='DNS':
