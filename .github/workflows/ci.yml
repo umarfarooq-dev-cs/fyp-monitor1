@@ -4,7 +4,7 @@ on:
   push:
     branches: [V3-new-updated-version]
   pull_request:
-    branches: [version-3]
+    branches: [V2-new-updated-version]
 
 jobs:
   python-and-app-smoke:
