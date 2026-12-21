@@ -50,6 +50,11 @@ class FlaskSmokeTests(unittest.TestCase):
         })
         self.assertEqual(registered.status_code, 302)
 
+        anonymous_client = app.test_client()
+        blocked_registration = anonymous_client.get('/register')
+        self.assertEqual(blocked_registration.status_code, 302)
+        self.assertIn('/login', blocked_registration.headers.get('Location', ''))
+
         logged_in = client.post("/login", data={
             "username": "ciadmin", "password": "StrongPass123!"
         })
