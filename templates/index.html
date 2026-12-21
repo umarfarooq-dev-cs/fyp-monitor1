@@ -107,7 +107,7 @@
   </section>
   <section class="panel module" id="serviceMonitoring">
     <div class="panel-head"><h2><span class="accent">◉</span>Service Monitoring</h2><button class="small-btn" onclick="loadServiceChecks()">Refresh Checks</button></div>
-    <p style="font-size:11px;color:#a9c4e5;margin:0 0 10px">Configured TCP, HTTP, DNS and DHCP checks only. ICMP device reachability is shown in Device Status. SNMP is reserved for Phase 2.</p>
+    <p style="font-size:11px;color:#a9c4e5;margin:0 0 10px">Configured TCP, HTTP(S), DNS and DHCP checks are shown here. Optional SNMP checks appear only when configured. ICMP device reachability is shown in Device Status.</p>
     <div id="serviceCheckList" class="alerts"><div class="alert">Loading configured service-check history…</div></div>
   </section>
   <section class="panel module" id="settings" hidden><div class="panel-head"><h2>System Settings</h2></div><p style="color:#b4cce8;font-size:12px">Normal polling: 120 seconds · Dashboard refresh: 30 seconds · Fast diagnostic: manual scan. The system provides recommendations only; it does not auto-repair devices.</p></section>
@@ -150,7 +150,12 @@ async function loadServiceChecks(){
   }catch(e){target.innerHTML=`<div class="alert">Service-check history unavailable: ${safe(e.message)}</div>`;}
 }
 function renderDevices(){
-  const list=currentDevices.filter(d=>selectedVlan==='all'||Number(d.vlan_id)===Number(selectedVlan)||['router','core_switch'].includes(d.device_type));
+  const query=($('deviceSearch')?.value||'').trim().toLowerCase();
+  const list=currentDevices.filter(d=>{
+    const vlanMatch=selectedVlan==='all'||Number(d.vlan_id)===Number(selectedVlan)||['router','core_switch'].includes(d.device_type);
+    const searchMatch=!query||String(d.device_name||'').toLowerCase().includes(query)||String(d.ip_address||'').toLowerCase().includes(query);
+    return vlanMatch&&searchMatch;
+  });
   $('deviceList').innerHTML=list.map(d=>{const up=d.display_status==='ON',fault=d.display_status==='FAULT';const cls=up?'':' '+(fault?'down':'unknown');const state=up?'ONLINE':fault?'FAULT':'OFFLINE';return `<div class="device"><strong>${safe(d.device_name)}</strong><span class="status${cls}">● ${state}</span><small>${safe(d.ip_address)} · VLAN ${safe(d.vlan_id??'—')}</small></div>`;}).join('')||'<div class="alert">No devices match this filter.</div>';
 }
 function renderFaults(){
@@ -161,7 +166,7 @@ function renderAlerts(alerts){const markup=alerts.slice(0,5).map(a=>{const recov
 async function loadAlerts(){try{renderAlerts(await getJSON('/api/alerts?limit=10'));toast('Recent alerts refreshed.');}catch(e){toast(e.message);}}
 function renderVlans(){const vlans=[10,20,30,40];$('vlanStatus').innerHTML=vlans.map((v,i)=>{const group=currentDevices.filter(d=>Number(d.vlan_id)===v && !['router','core_switch'].includes(d.device_type));const online=group.filter(d=>d.display_status==='ON').length;const pct=group.length?online/group.length*100:0;return `<div class="vlan-ring" onclick="filterVlan(${v})"><div class="ring ${['','g','o','p'][i]}">${pct.toFixed(0)}%</div><strong>VLAN ${v}</strong><small>${online}/${group.length} online</small></div>`;}).join('');}
 function filterVlan(vlan){selectedVlan=vlan;document.querySelectorAll('[data-vlan]').forEach(b=>b.classList.toggle('active',String(b.dataset.vlan)===String(vlan)));renderDevices();$('deviceList').scrollIntoView({behavior:'smooth',block:'nearest'});}
-async function searchDevices(){const q=$('deviceSearch').value.trim();try{currentDevices=await getJSON('/api/devices?search='+encodeURIComponent(q)+(selectedVlan==='all'?'':'&vlan='+selectedVlan));renderDevices();}catch(e){toast(e.message);}}
+function searchDevices(){renderDevices();}
 async function changeRange(range,button){selectedRange=range;document.querySelectorAll('.range-btn').forEach(b=>b.classList.remove('active'));button.classList.add('active');await loadGraph(range);}
 async function loadGraph(range){try{const data=await getJSON('/api/graph?range='+encodeURIComponent(range));drawGraph(data.points||[]);}catch(e){drawGraph([]);}}
 function drawGraph(points){const canvas=$('performanceChart'),ctx=canvas.getContext('2d'),w=canvas.width,h=canvas.height;ctx.clearRect(0,0,w,h);ctx.font='11px Arial';ctx.strokeStyle='#23476e';ctx.fillStyle='#a9c5e3';for(let i=0;i<5;i++){const y=18+i*(h-42)/4;ctx.beginPath();ctx.moveTo(35,y);ctx.lineTo(w-8,y);ctx.stroke();ctx.fillText(String(100-i*25),4,y+4);}if(!points.length){ctx.fillText('No recorded graph samples for this time range yet.',55, h/2);return;}const series=[{key:'availability',color:'#08baff',scale:1},{key:'latency',color:'#ff9a19',scale:null},{key:'packet_loss',color:'#00e5a0',scale:1}];series.forEach(s=>{const vals=points.map(p=>Number(p[s.key])).filter(v=>Number.isFinite(v));if(!vals.length)return;const max=s.scale?100:Math.max(100,...vals);ctx.strokeStyle=s.color;ctx.lineWidth=2;ctx.beginPath();let started=false;points.forEach((p,i)=>{const v=Number(p[s.key]);if(!Number.isFinite(v))return;const x=35+i*(w-50)/Math.max(points.length-1,1),y=h-24-(Math.min(v,max)/max)*(h-48);if(!started){ctx.moveTo(x,y);started=true;}else ctx.lineTo(x,y);});ctx.stroke();});ctx.fillStyle='#b8d4f0';ctx.fillText(`${points.length} database sample(s) · ${selectedRange}`,40,h-5);}
@@ -173,7 +178,7 @@ async function showTopologyInfo(){try{const d=await getJSON('/api/topology');sho
 async function viewLogs(){try{const logs=await getJSON('/api/history?limit=100');showModal('Monitoring Logs',JSON.stringify(logs,null,2));}catch(e){toast(e.message);}}
 async function runScan(){if(!IS_ADMIN){toast('Administrator permission required.');return;}const button=$('scanButton');button.disabled=true;button.innerHTML='<span>◌</span>Scanning…';try{const result=await getJSON('/api/scan',{method:'POST'});showModal('Diagnostic Scan Result',`Exit code: ${result.returncode}\n\n${result.stdout||''}\n${result.stderr||''}`);toast('Immediate 17-target diagnostic completed.');await load();}catch(e){toast('Scan failed: '+e.message);}finally{button.disabled=false;button.innerHTML='<span>⊕</span>Run Ping Scan';}}
 function downloadReport(){location.href='/api/report.pdf';}function exportData(){location.href='/api/export.csv';}
-function activateView(view){document.querySelectorAll('.nav a[data-view]').forEach(a=>a.classList.toggle('active',a.dataset.view===view));if(view==='devices'){filterVlan('all');$('deviceSearch').focus();}else if(view==='faults')$('faults').scrollIntoView({behavior:'smooth'});else if(view==='topology')$('topology').scrollIntoView({behavior:'smooth'});else if(view==='analytics')$('analytics').scrollIntoView({behavior:'smooth'});else if(view==='reports')$('reports').scrollIntoView({behavior:'smooth'});else if(view==='settings')$('settings').hidden=false;else if(view==='services'){ $('serviceMonitoring').scrollIntoView({behavior:'smooth'});loadServiceChecks(); }else $('dashboard').scrollIntoView({behavior:'smooth'});}
+function activateView(view){document.querySelectorAll('.nav a[data-view]').forEach(a=>a.classList.toggle('active',a.dataset.view===view));if(view==='devices'){filterVlan('all');$('deviceSearch').focus();}else if(view==='faults')$('faults').scrollIntoView({behavior:'smooth'});else if(view==='topology')$('topology').scrollIntoView({behavior:'smooth'});else if(view==='analytics')$('analytics').scrollIntoView({behavior:'smooth'});else if(view==='reports')$('reports').scrollIntoView({behavior:'smooth'});else if(view==='settings'){$('settings').hidden=false;$('settings').scrollIntoView({behavior:'smooth',block:'start'});}else if(view==='services'){ $('serviceMonitoring').scrollIntoView({behavior:'smooth'});loadServiceChecks(); }else $('dashboard').scrollIntoView({behavior:'smooth'});}
 document.querySelectorAll('.nav a[data-view]').forEach(a=>a.addEventListener('click',e=>{e.preventDefault();activateView(a.dataset.view);}));
 if(!IS_ADMIN){$('scanButton').disabled=true;$('scanButton').title='Administrator permission required';}
 load();loadServiceChecks();setInterval(load,30000);setInterval(loadServiceChecks,120000);
