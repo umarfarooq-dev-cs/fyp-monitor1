@@ -260,8 +260,10 @@ def main():
     # Optional TCP/HTTP/DNS/DHCP/SNMP checks run only for targets explicitly configured in .env.
     service_results = run_configured_checks()
     for check_type, target, check_status, check_latency, check_details in service_results:
+        # SNMP_CPU is a CPU telemetry subtype; persist it under the schema-safe SNMP category.
+        stored_type = 'SNMP' if check_type == 'SNMP_CPU' else check_type
         cursor.execute('INSERT INTO service_checks(check_type,target,status,latency_ms,details) VALUES (?,?,?,?,?)',
-                       (check_type, target, check_status, check_latency, check_details))
+                       (stored_type, target, check_status, check_latency, check_details))
         print(f'{check_type} {target}: {check_status} ({check_details})', flush=True)
         if check_type == 'SNMP_CPU' and check_status == 'UP':
             cpu_match = re.search(r'CPU_PERCENT=(\d+(?:\.\d+)?)', check_details or '')
