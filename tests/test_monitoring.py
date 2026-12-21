@@ -25,6 +25,27 @@ class PingProbeTests(unittest.TestCase):
         self.assertEqual(command[command.index("-c") + 1], "5")
         self.assertGreaterEqual(run.call_args.kwargs["timeout"], 8)
 
+    def test_hourly_average_uses_successful_latency_samples_only(self):
+        import sqlite3
+        from pathlib import Path
+
+        connection = sqlite3.connect(":memory:")
+        schema = Path(__file__).resolve().parents[1] / "schema-1.sql"
+        connection.executescript(schema.read_text(encoding="utf-8"))
+        connection.execute(
+            "INSERT INTO devices(device_id,device_name,ip_address,device_type,vlan_id,status) "
+            "VALUES (1,'Test-PC','192.0.2.10','pc',10,'UP')"
+        )
+        cursor = connection.cursor()
+        monitor_db.hourly(cursor, 1, True, 10.0, 0.0)
+        monitor_db.hourly(cursor, 1, False, None, 100.0)
+        monitor_db.hourly(cursor, 1, True, 20.0, 0.0)
+        average = connection.execute(
+            "SELECT avg_latency_ms FROM metrics_hourly WHERE device_id=1"
+        ).fetchone()[0]
+        self.assertAlmostEqual(average, 15.0, places=2)
+        connection.close()
+
     def test_ping_many_deduplicates_targets_and_returns_each_result(self):
         def fake_ping(ip):
             return (1, 2.0, 0.0) if ip.endswith(".1") else (0, None, 100.0)
