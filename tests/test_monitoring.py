@@ -9,7 +9,7 @@ import monitor_db
 class PingProbeTests(unittest.TestCase):
     def test_ping_uses_five_packets_and_parses_partial_loss(self):
         output = (
-            "64 bytes from 192.0.2.10: icmp_seq=1 ttl=64 time=10.0 ms\\n"
+            "64 bytes from 192.0.2.10: icmp_seq=1 ttl=64 time=10.0 ms\n"
             "5 packets transmitted, 4 received, 20% packet loss"
         )
         with patch("monitor_db.platform.system", return_value="Linux"), patch(
