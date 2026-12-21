@@ -9,6 +9,7 @@ import sys
 import time
 import sqlite3
 import platform
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from devices import DEVICES, get_ping_targets, MONITOR_SELF_IP, normalize_legacy_device_rows
 from service_checks import run_configured_checks
@@ -16,7 +17,7 @@ from rule_engine import evaluate_rules
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 DB = os.getenv('DB_PATH', os.path.join(BASE_DIR, 'network_monitor.db'))
-PING_COUNT = 1
+PING_COUNT = 5
 PING_TIMEOUT = 1
 POLLING_INTERVAL = 120
 CHECK_INTERVAL = POLLING_INTERVAL
@@ -52,7 +53,7 @@ def ping_ip(ip):
             command = ['ping', '-n', str(PING_COUNT), '-w', str(PING_TIMEOUT * 1000), ip]
         else:
             command = ['ping', '-c', str(PING_COUNT), '-W', str(PING_TIMEOUT), ip]
-        result = subprocess.run(command, capture_output=True, text=True, timeout=5)
+        result = subprocess.run(command, capture_output=True, text=True, timeout=max(5, PING_COUNT * PING_TIMEOUT + 3))
         output = (result.stdout or '') + '\n' + (result.stderr or '')
         if result.returncode != 0:
             return 0, None, 100.0
@@ -73,6 +74,17 @@ def ping_ip(ip):
         return 1, latency, loss
     except (OSError, subprocess.SubprocessError):
         return 0, None, 100.0
+
+def ping_many(ips, max_workers=8):
+    """Probe unique targets concurrently so five-packet loss checks stay bounded."""
+    unique_ips = list(dict.fromkeys(ips))
+    if not unique_ips:
+        return {}
+    workers = min(max_workers, len(unique_ips))
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        results = list(pool.map(ping_ip, unique_ips))
+    return dict(zip(unique_ips, results))
+
 
 def get_arp():
     found = {}
@@ -171,8 +183,8 @@ def hourly(cursor, device_id, up, latency, packet_loss):
         avg_latency_ms=CASE
           WHEN excluded.avg_latency_ms IS NULL THEN metrics_hourly.avg_latency_ms
           WHEN COALESCE(metrics_hourly.avg_latency_ms,0)=0 THEN excluded.avg_latency_ms
-          ELSE ((metrics_hourly.avg_latency_ms*(COALESCE(metrics_hourly.up_count,0)+COALESCE(metrics_hourly.down_count,0)))+excluded.avg_latency_ms)/
-               (COALESCE(metrics_hourly.up_count,0)+COALESCE(metrics_hourly.down_count,0)+1) END,
+          ELSE ((metrics_hourly.avg_latency_ms*COALESCE(metrics_hourly.up_count,0))+excluded.avg_latency_ms)/
+               (COALESCE(metrics_hourly.up_count,0)+1) END,
         max_packet_loss=MAX(COALESCE(metrics_hourly.max_packet_loss,0),COALESCE(excluded.max_packet_loss,0)),
         up_count=COALESCE(metrics_hourly.up_count,0)+excluded.up_count,
         down_count=COALESCE(metrics_hourly.down_count,0)+excluded.down_count''',
@@ -202,9 +214,11 @@ def main():
     cursor.execute('''CREATE TABLE IF NOT EXISTS service_checks (check_id INTEGER PRIMARY KEY AUTOINCREMENT, check_type TEXT NOT NULL, target TEXT NOT NULL, status TEXT NOT NULL, latency_ms REAL, details TEXT, checked_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)''')
     connection.commit()
     state = load_state()
-    gateway_status = {vlan: ping_ip(ip)[0] for vlan,ip in GATEWAYS.items()}
+    probe_ips = [ip for _, _, ip, _, _ in LOCKED_TARGETS] + list(GATEWAYS.values())
+    probe_results = ping_many(probe_ips)
+    gateway_status = {vlan: probe_results[ip][0] for vlan, ip in GATEWAYS.items()}
 
-    print(f'\n--- Monitoring {len(LOCKED_TARGETS)} ping targets across {len(DEVICES)} devices (ICMP prototype) ---',flush=True)
+    print(f'\n--- Monitoring {len(LOCKED_TARGETS)} ping targets across {len(DEVICES)} devices (5-packet ICMP plus configured service checks) ---',flush=True)
     aggregate = {device_id: [] for device_id in range(1,13)}
     samples = []
     for device_id, name, ip, device_type, vlan in LOCKED_TARGETS:
@@ -213,10 +227,8 @@ def main():
             # A router interface can only be diagnosed as unreachable when at least
             # one of its other VLAN gateway interfaces remains reachable.
             gateway_up = any(state_up for other_vlan,state_up in gateway_status.items() if other_vlan != vlan)
-        up, latency, loss = ping_ip(ip)
+        up, latency, loss = probe_results[ip]
         status = 'UP' if up else 'DOWN'
-        # Proposal's current working prototype uses native ICMP only.
-        # TCP/HTTP, SNMP and Uptime Kuma remain Phase-2 extensions.
         print(f'{status} {name} [{ip}] latency={latency} loss={loss}%',flush=True)
         aggregate[device_id].append(up)
         key = f'{device_id}:{ip}'
@@ -248,8 +260,10 @@ def main():
     # Optional TCP/HTTP/DNS/DHCP/SNMP checks run only for targets explicitly configured in .env.
     service_results = run_configured_checks()
     for check_type, target, check_status, check_latency, check_details in service_results:
+        # SNMP_CPU is a CPU telemetry subtype; persist it under the schema-safe SNMP category.
+        stored_type = 'SNMP' if check_type == 'SNMP_CPU' else check_type
         cursor.execute('INSERT INTO service_checks(check_type,target,status,latency_ms,details) VALUES (?,?,?,?,?)',
-                       (check_type, target, check_status, check_latency, check_details))
+                       (stored_type, target, check_status, check_latency, check_details))
         print(f'{check_type} {target}: {check_status} ({check_details})', flush=True)
         if check_type == 'SNMP_CPU' and check_status == 'UP':
             cpu_match = re.search(r'CPU_PERCENT=(\d+(?:\.\d+)?)', check_details or '')

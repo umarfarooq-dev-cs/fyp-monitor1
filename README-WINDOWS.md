@@ -1,7 +1,7 @@
 # FYP Network Fault Diagnosis System — Windows setup
 
 ## 1. Important scope note
-The current prototype monitors the configured 17 ICMP targets across 12 logical devices. TCP, HTTP(S), DNS, DHCP and SNMP checks are optional add-ons and run only for targets explicitly entered in `.env`. The 25 database rules are seeded, but the monitor does not yet implement all 25 rule predicates. Do not describe every rule or every service check as operational until it has been configured and tested in your EVE-NG lab.
+The current prototype monitors 17 fixed ICMP targets across 12 logical devices. Each ICMP probe sends five echo requests so partial packet loss can be measured; probes run concurrently to keep a one-off diagnostic bounded. The R01–R25 rule predicates are implemented in `rule_engine.py` and have synthetic code-path tests; this does not prove live detection in EVE-NG. TCP, HTTP(S), DNS and DHCP checks run only when explicitly configured in `.env`. SNMP is an optional Phase 2 collector and is not part of the normal dashboard service-check scope. Rules requiring switch/router telemetry or client-side lease observations remain unavailable until those inputs are supplied. Do not describe every rule or service check as live-validated until it has been configured and tested in your EVE-NG lab.
 
 ## 2. Install and prepare
 1. Install Python 3.10 or newer.

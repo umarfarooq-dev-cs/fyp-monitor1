@@ -17,7 +17,7 @@ def run(rule):
  elif rule=='R06':
   samples=[dict(good,up=False,status='DOWN') for _ in range(4)]; gw={str(v):False for v in (10,20,30,40)}; evaluate_rules(c,samples,gw,st)
  elif rule=='R07': samples=[dict(good,device_id=2,name='Core-Switch',ip='192.168.10.2',device_type='core_switch',up=False,status='DOWN')]; [evaluate_rules(c,samples,gw,st) for _ in range(3)]
- elif rule=='R08': sv=[('HTTP','192.168.10.11','DOWN',1,'down')]; [evaluate_rules(c,samples,gw,st,sv) for _ in range(2)]
+ elif rule=='R08': sv=[('HTTP','http://192.168.10.11/health','DOWN',1,'down')]; [evaluate_rules(c,samples,gw,st,sv) for _ in range(2)]
  elif rule=='R09': samples=[dict(good,up=False,status='DOWN'),dict(good,device_id=2,ip='192.168.10.2',up=False,status='DOWN'),dict(good,device_id=5,ip='192.168.10.12',up=False,status='DOWN')]; evaluate_rules(c,samples,gw,st)
  elif rule=='R10': samples[0]['was_down']=True; evaluate_rules(c,samples,gw,st)
  elif rule in ('R11','R12'):
@@ -34,12 +34,58 @@ def run(rule):
  elif rule=='R20':
   for v in ['UP','DOWN','UP','DOWN','UP']: kw['interface_states']={'e0/0.10':v}; evaluate_rules(c,samples,gw,st,**kw)
  elif rule=='R21': kw['cross_vlan']={'reachable':True,'inter_latency':250,'intra_latency':10}; [evaluate_rules(c,samples,gw,st,**kw) for _ in range(3)]
- elif rule=='R22': samples=[dict(good,device_id=12,name='Server-PC',ip='192.168.40.11',device_type='server',vlan=40)]; sv=[('TCP','192.168.40.11','DOWN',1,'fail')]; [evaluate_rules(c,samples,gw,st,sv) for _ in range(2)]
+ elif rule=='R22': samples=[dict(good,device_id=12,name='Server-PC',ip='192.168.40.11',device_type='server',vlan=40)]; sv=[('TCP','192.168.40.11:80','DOWN',1,'fail')]; [evaluate_rules(c,samples,gw,st,sv) for _ in range(2)]
  elif rule=='R23': kw['broadcast']={10:{'percent':60,'latency_ms':250}}; [evaluate_rules(c,samples,gw,st,**kw) for _ in range(2)]
  elif rule=='R24': kw['switch_port_vlans']={'192.168.10.11':20}; evaluate_rules(c,samples,gw,st,**kw)
  elif rule=='R25': kw['login_failures']=[(1,'demo',6)]; evaluate_rules(c,samples,gw,st,**kw)
  count=c.execute('select count(*) from faults where rule_id=?',(rule,)).fetchone()[0]
  return count
 for i in range(1,26):
- r=f'R{i:02d}'; n=run(r); print(r,n)
+    rule_id = f'R{i:02d}'
+    count = run(rule_id)
+    print(rule_id, count)
+    if count != 1:
+        raise AssertionError(f'{rule_id} expected exactly one synthetic fault, got {count}')
+
+def test_non_web_tcp_failure_does_not_fire_r08():
+    c=sqlite3.connect(':memory:')
+    c.execute('PRAGMA foreign_keys=ON')
+    c.executescript(schema); c.executescript(seed)
+    for i,d in enumerate(DEVICES,1):
+        c.execute('insert into devices(device_id,device_name,ip_address,device_type,vlan_id,status) values(?,?,?,?,?,?)',
+                  (i,d.name,d.ip,d.type,d.vlan,'UNKNOWN'))
+    sample={'device_id':4,'name':'Admin-PC1','ip':'192.168.10.11','device_type':'pc',
+            'vlan':10,'up':True,'status':'UP','latency':10,'loss':0,
+            'gateway_up':True,'was_down':False,'assigned_ip':None}
+    state={}
+    for _ in range(3):
+        evaluate_rules(c,[sample],{'10':True,'20':True,'30':True,'40':True},state,
+                       [('TCP','192.168.10.11:22','DOWN',1,'SSH port unavailable')])
+    count=c.execute("SELECT COUNT(*) FROM faults WHERE rule_id='R08'").fetchone()[0]
+    if count:
+        raise AssertionError('R08 must not fire for a non-HTTP TCP port (example: SSH/22)')
+    print('R08 negative case: PASS (TCP/22 does not create an HTTP fault)')
+
+test_non_web_tcp_failure_does_not_fire_r08()
+
+def test_r16_detects_duplicate_mac_observations_across_polls():
+    c=sqlite3.connect(':memory:')
+    c.execute('PRAGMA foreign_keys=ON')
+    c.executescript(schema); c.executescript(seed)
+    for i,d in enumerate(DEVICES,1):
+        c.execute('insert into devices(device_id,device_name,ip_address,device_type,vlan_id,status) values(?,?,?,?,?,?)',
+                  (i,d.name,d.ip,d.type,d.vlan,'UNKNOWN'))
+    sample={'device_id':4,'name':'Admin-PC1','ip':'192.168.10.11','device_type':'pc',
+            'vlan':10,'up':True,'status':'UP','latency':10,'loss':0,
+            'gateway_up':True,'was_down':False,'assigned_ip':None}
+    state={}
+    gateways={'10':True,'20':True,'30':True,'40':True}
+    for macs in (['aa:aa:aa:aa:aa:aa'], ['bb:bb:bb:bb:bb:bb']):
+        evaluate_rules(c,[sample],gateways,state,arp_map={'192.168.10.11':macs})
+    count=c.execute("SELECT COUNT(*) FROM faults WHERE rule_id='R16'").fetchone()[0]
+    if count != 1:
+        raise AssertionError(f'R16 expected one cross-poll duplicate-IP fault, got {count}')
+    print('R16 cross-poll MAC case: PASS')
+
+test_r16_detects_duplicate_mac_observations_across_polls()
 

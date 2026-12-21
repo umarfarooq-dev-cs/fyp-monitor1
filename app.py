@@ -145,8 +145,9 @@ def register():
     count = user_count()
     first_user = count == 0
     signed_in_admin = bool(session.get('user_id') and session.get('role') == 'admin')
-    if count and session.get('user_id') and not signed_in_admin:
-        return redirect(url_for('index'))
+    if count and not signed_in_admin:
+        flash('Only an existing Administrator can create additional accounts. Please log in.', 'error')
+        return redirect(url_for('login'))
     if request.method == 'POST':
         username = request.form.get('username', '').strip()
         password = request.form.get('password', '')

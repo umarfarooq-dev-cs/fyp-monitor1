@@ -6,6 +6,7 @@ reported as unavailable by the caller and is never interpreted as a healthy resu
 from collections import defaultdict
 from datetime import datetime, timedelta
 import ipaddress
+from urllib.parse import urlsplit
 
 RULES = {
 'R01':('Device Unreachable','Critical','Connectivity','Power or uplink failure','Check device power and cabling.','Ping the target again.'),
@@ -129,7 +130,21 @@ def evaluate_rules(conn, samples, gateways, state, service_results=(), arp_map=N
             _resolve(conn,'R07',2)
         # R08/R22 service checks tied to the endpoint by target string/IP
         if s['up']:
-            http_down=any((t in (s['ip'],s['name'],f"http://{s['ip']}") or t.startswith(s['ip']+':') or t.startswith(f"http://{s['ip']}")) and st in ('DOWN','ERROR') for typ,t,st,*_ in service_results if typ in ('HTTP','TCP'))
+            def matches_web_target(check_type, target):
+                try:
+                    if check_type == 'TCP':
+                        host, port = target.rsplit(':', 1)
+                        return host.strip('[]').lower() == str(s['ip']).lower() and int(port) == 80
+                    if check_type == 'HTTP':
+                        host = urlsplit(target).hostname
+                        return bool(host and host.lower() in {str(s['ip']).lower(), str(s['name']).lower()})
+                except (ValueError, TypeError):
+                    return False
+                return False
+            # Only failed HTTP checks or TCP/80 failures count. A failed SSH/other
+            # TCP port or a malformed configuration must not create an HTTP fault.
+            http_down=any(st == 'DOWN' and matches_web_target(typ, t)
+                          for typ,t,st,*_ in service_results if typ in ('HTTP','TCP'))
             if http_down:
                 p=state.setdefault('R08:'+s['ip'],{'count':0}); p['count']+=1
                 if p['count']>=2:
@@ -139,10 +154,15 @@ def evaluate_rules(conn, samples, gateways, state, service_results=(), arp_map=N
     vlan_up=[any(x['up'] for x in by_vlan[v]) for v in sorted(by_vlan)]
     p=state.setdefault('R15_partial',{'count':0}); mixed=bool(vlan_up and any(vlan_up) and not all(vlan_up)); p['count']=p['count']+1 if mixed else 0
     if p['count']>=3: _record(conn,'R15',1,'Some VLANs are reachable while other VLANs are unreachable',state)
-    # R16 duplicate IP: caller passes IP -> list of observed MACs.
+    # R16: retain a short MAC history because a host ARP cache usually shows
+    # only one current MAC per IP; a duplicate may appear as an alternating entry.
     for ip, macs in (arp_map or {}).items():
-        p=state.setdefault('R16:'+ip,{'count':0}); p['count']=p['count']+1 if len(set(macs))>1 else 0
-        if p['count']>=2: _record(conn,'R16',1,f'Duplicate IP {ip} observed with MACs {sorted(set(macs))} in 2 polls',state)
+        observed = sorted({str(mac).lower() for mac in macs if mac})
+        p = state.setdefault('R16:'+ip, {'history': []})
+        p['history'] = (p.get('history', []) + [observed])[-2:]
+        all_macs = sorted({mac for poll in p['history'] for mac in poll})
+        if len(all_macs) > 1:
+            _record(conn, 'R16', 1, f'Duplicate IP {ip} observed with MACs {all_macs} in one or two consecutive polls', state)
     # R17 DNS failure: DNS configured check down while its target is reachable by IP.
     for typ,target,status,*_ in service_results:
         if typ=='DNS':
