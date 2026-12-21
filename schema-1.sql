@@ -154,7 +154,7 @@ CREATE INDEX idx_alerts_time ON fault_history(created_at DESC);
 -- 10. SERVICE_CHECKS - Results from explicitly configured service probes
 CREATE TABLE service_checks (
     check_id INTEGER PRIMARY KEY AUTOINCREMENT,
-    check_type VARCHAR(10) NOT NULL CHECK(check_type IN ('TCP','HTTP','DNS','DHCP','SNMP')),
+    check_type VARCHAR(10) NOT NULL CHECK(check_type IN ('TCP','HTTP','DNS','DHCP','SNMP','SNMP_CPU')),
     target TEXT NOT NULL,
     status VARCHAR(10) NOT NULL CHECK(status IN ('UP','DOWN','ERROR')),
     latency_ms REAL,
