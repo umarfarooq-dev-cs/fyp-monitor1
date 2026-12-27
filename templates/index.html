@@ -33,15 +33,25 @@
   <header class="topbar">
     <div class="project-title"><h1>Explainable Rule-Based Fault Diagnosis System</h1><p>College Network Monitoring Dashboard</p></div>
     <div class="top-right">
+      <button class="small-btn" id="refreshNowButton" onclick="refreshNow()">↻ Refresh Now</button>
       <div class="last-update"><span class="live-dot"></span>Last Updated: <span id="lastUpdated">Loading…</span> · Auto-refresh: 30s · <b>LIVE</b></div>
       <div class="user-chip"><span class="avatar">{{ (user.username[:1] if user and user.username else 'U')|upper }}</span><span><span class="user-name">{{ user.username if user else 'User' }}</span><br><span class="role">{{ user.role_label if user else '' }}</span></span></div>
       <a class="logout" href="/logout">Logout ↗</a>
     </div>
   </header>
 
+  <section class="panel" style="margin-top:12px">
+    <div class="panel-head"><h2><span class="accent">ϟ</span>Quick Actions</h2><span style="font-size:11px;color:#9fc5e6">Manual monitoring tools</span></div>
+    <div class="quick-actions">
+      <button class="action-btn" onclick="runScan()" id="scanButton"><span>⊕</span>Run Ping Scan</button>
+      <button class="action-btn" onclick="viewLogs()"><span>▤</span>View Logs</button>
+      <button class="action-btn" onclick="downloadReport()"><span>▧</span>Generate Report</button>
+      <button class="action-btn" onclick="exportData()"><span>⇩</span>Export Data</button>
+    </div>
+  </section>
   <section class="kpis">
     <div class="kpi health"><div class="label">Network Health</div><div class="value" id="healthValue">—%</div><div class="sub" id="healthFormula">Health = Online / Total × 100</div><span class="symbol">♥</span></div>
-    <div class="kpi"><div class="label">Total Devices</div><div class="value" id="deviceCount">12</div><div class="sub" id="targetCount">12 Devices · 17 Ping Targets</div><span class="symbol" style="color:#17d8ff">▤</span></div>
+    <div class="kpi"><div class="label">Total Devices</div><div class="value" id="deviceCount">11</div><div class="sub" id="targetCount">11 Devices · 17 Ping Targets</div><span class="symbol" style="color:#17d8ff">▤</span></div>
     <div class="kpi faults"><div class="label">Active Faults</div><div class="value" id="activeFaultCount">—</div><div class="sub" id="faultSub">Critical and warning incidents</div><span class="symbol" style="color:#ff9b26">⚠</span></div>
     <div class="kpi latency"><div class="label">Avg Latency</div><div class="value" id="avgLatency">— ms</div><div class="sub">From recorded monitoring metrics</div><span class="symbol" style="color:#bd74ff">◷</span></div>
   </section>
@@ -52,8 +62,7 @@
       <div class="topology">
         <div class="world"></div><div class="link l1"></div><div class="link l2"></div><div class="link l3"></div><div class="link l4"></div>
         <div class="topo-node router"><span class="node-icon">◉</span>Main Router<br><small>4 VLAN Gateways</small></div>
-        <div class="topo-node switch-left"><span class="node-icon">▣</span>Core Switch<br><small>VLAN 10 / 20</small></div>
-        <div class="topo-node switch-right"><span class="node-icon">▣</span>Core Switch<br><small>VLAN 30 / 40</small></div>
+        <div class="topo-node switch-left" style="left:calc(50% - 54px);top:112px"><span class="node-icon">▣</span>Core Switch<br><small>VLAN 10 / 20 / 30 / 40</small></div>
         <div class="topo-node vlan v10" onclick="filterVlan(10)"><span class="node-icon">▦</span>VLAN 10<br>Admin</div>
         <div class="topo-node vlan v20" onclick="filterVlan(20)"><span class="node-icon">▦</span>VLAN 20<br>Lab</div>
         <div class="topo-node vlan v30" onclick="filterVlan(30)"><span class="node-icon">▦</span>VLAN 30<br>Library</div>
@@ -85,22 +94,10 @@
       </div>
       <p style="font-size:10px;color:#9bbde0;margin:12px 2px 0">Select a VLAN to filter its devices.</p>
     </div>
-    <div class="panel last-panel" id="reports">
-      <div class="panel-head"><h2><span class="accent" style="color:#ff5a64">♧</span>Recent Alerts</h2><button class="small-btn" onclick="loadAlerts()">View All</button></div>
-      <div class="alerts" id="alertFeed"><div class="alert">No alert data yet.</div></div>
-    </div>
-    <div class="panel">
-      <div class="panel-head"><h2><span class="accent" style="color:#ffc329">ϟ</span>Quick Actions</h2></div>
-      <div class="quick-actions">
-        <button class="action-btn" onclick="runScan()" id="scanButton"><span>⊕</span>Run Ping Scan</button>
-        <button class="action-btn" onclick="viewLogs()"><span>▤</span>View Logs</button>
-        <button class="action-btn" onclick="downloadReport()"><span>▧</span>Generate Report</button>
-        <button class="action-btn" onclick="exportData()"><span>⇩</span>Export Data</button>
-      </div>
-    </div>
+
     <div class="panel">
       <div class="panel-head"><h2><span class="accent">ⓘ</span>System Overview</h2></div>
-      <div class="overview-stats"><div><b id="overviewDevices">12</b><small>Devices</small></div><div><b>4</b><small>VLANs</small></div><div><b>17</b><small>Ping Targets</small></div><div><b>120s</b><small>Poll Interval</small></div></div>
+      <div class="overview-stats"><div><b id="overviewDevices">11</b><small>Devices</small></div><div><b>4</b><small>VLANs</small></div><div><b>17</b><small>Ping Targets</small></div><div><b>120s</b><small>Poll Interval</small></div></div>
       <p style="color:#94b8dc;font-size:10px;margin:10px 0 0">Server-side monitoring continues independently of the browser. This dashboard refreshes every 30 seconds.</p>
     </div>
     <div class="health-banner"><span class="health-check">✓</span><div><strong id="healthMessage">Network status loading</strong><small id="healthSub">Health is calculated from live device records.</small></div></div>
@@ -160,9 +157,9 @@ function renderDevices(){
 }
 function renderFaults(){
   if(!currentFaults.length){$('faultList').innerHTML='<div class="alert" style="color:#61ffc0">✓ No active faults — no open incidents are recorded.</div>';return;}
-  $('faultList').innerHTML=currentFaults.map(f=>{const warning=(f.severity||'').toLowerCase()==='warning';return `<article class="fault-card ${warning?'warn-card':''}"><div class="fault-title"><span>FAULT: ${safe(f.device)} — ${safe(f.rule_name||'Device condition')}</span><span class="severity">${safe(f.severity||'Critical')}</span></div><div class="fault-row"><b>Device:</b><span>${safe(f.device)} (${safe(f.ip)})</span></div><div class="fault-row"><b>Rule:</b><span>${safe(f.rule_id)} — ${safe(f.rule_name)}</span></div><div class="fault-row"><b>Detected:</b><span>${safe(f.detected_at||'—')}</span></div><div class="fault-row"><b>Evidence:</b><span>${safe(f.evidence||'No evidence text recorded')}</span></div><div class="fault-row"><b>Probable Cause:</b><span>${safe(f.probable_cause||'Insufficient evidence; inspect device and link.')}</span></div><div class="fault-row"><b>Recommended Action:</b><span>${safe(f.recommended_action||'Inspect device, cable and switch port.')}</span></div><div class="fault-row"><b>How to Verify:</b><span>${safe(f.verification_step||'Repeat ping and verify link status.')}</span></div><div class="fault-actions"><button class="small-btn" onclick="location.href='/fault/${Number(f.id)}'">View Details</button>${IS_ADMIN?`<button class="small-btn" onclick="ackFault(${Number(f.id)},this)">Acknowledge</button><button class="small-btn" onclick="resolveFault(${Number(f.id)},this)">Resolve</button>`:''}</div></article>`;}).join('');
+  $('faultList').innerHTML=currentFaults.slice(0,4).map(f=>{const warning=(f.severity||'').toLowerCase()==='warning';return `<article class="fault-card ${warning?'warn-card':''}"><div class="fault-title"><span>FAULT: ${safe(f.device)} — ${safe(f.rule_name||'Device condition')}</span><span class="severity">${safe(f.severity||'Critical')}</span></div><div class="fault-row"><b>Device:</b><span>${safe(f.device)} (${safe(f.ip)})</span></div><div class="fault-row"><b>Rule:</b><span>${safe(f.rule_id)} — ${safe(f.rule_name)}</span></div><div class="fault-row"><b>Detected:</b><span>${safe(f.detected_at||'—')}</span></div><div class="fault-row"><b>Evidence:</b><span>${safe(f.evidence||'No evidence text recorded')}</span></div><div class="fault-row"><b>Probable Cause:</b><span>${safe(f.probable_cause||'Insufficient evidence; inspect device and link.')}</span></div><div class="fault-row"><b>Recommended Action:</b><span>${safe(f.recommended_action||'Inspect device, cable and switch port.')}</span></div><div class="fault-row"><b>How to Verify:</b><span>${safe(f.verification_step||'Repeat ping and verify link status.')}</span></div><div class="fault-actions"><button class="small-btn" onclick="location.href='/fault/${Number(f.id)}'">View Details</button>${IS_ADMIN?`<button class="small-btn" onclick="ackFault(${Number(f.id)},this)">Acknowledge</button><button class="small-btn" onclick="resolveFault(${Number(f.id)},this)">Resolve</button>`:''}</div></article>`;}).join('');
 }
-function renderAlerts(alerts){const markup=alerts.slice(0,5).map(a=>{const recovery=/R10|recovered|Resolved in/i.test(a.message||'');return `<div class="alert"><b>${safe(a.severity)} · ${safe(a.device)}</b> — ${safe(a.message)}<div class="time">${safe(a.created_at)} ${recovery?'· Recovery history':''}</div></div>`;}).join('')||'<div class="alert">No recent alerts.</div>';$('recentAlerts').innerHTML=markup;$('alertFeed').innerHTML=markup;}
+function renderAlerts(alerts){const markup=alerts.slice(0,5).map(a=>{const recovery=/R10|recovered|Resolved in/i.test(a.message||'');return `<div class="alert"><b>${safe(a.severity)} · ${safe(a.device)}</b> — ${safe(a.message)}<div class="time">${safe(a.created_at)} ${recovery?'· Recovery history':''}</div></div>`;}).join('')||'<div class="alert">No recent alerts.</div>';$('recentAlerts').innerHTML=markup;}
 async function loadAlerts(){try{renderAlerts(await getJSON('/api/alerts?limit=10'));toast('Recent alerts refreshed.');}catch(e){toast(e.message);}}
 function renderVlans(){const vlans=[10,20,30,40];$('vlanStatus').innerHTML=vlans.map((v,i)=>{const group=currentDevices.filter(d=>Number(d.vlan_id)===v && !['router','core_switch'].includes(d.device_type));const online=group.filter(d=>d.display_status==='ON').length;const pct=group.length?online/group.length*100:0;return `<div class="vlan-ring" onclick="filterVlan(${v})"><div class="ring ${['','g','o','p'][i]}">${pct.toFixed(0)}%</div><strong>VLAN ${v}</strong><small>${online}/${group.length} online</small></div>`;}).join('');}
 function filterVlan(vlan){selectedVlan=vlan;document.querySelectorAll('[data-vlan]').forEach(b=>b.classList.toggle('active',String(b.dataset.vlan)===String(vlan)));renderDevices();$('deviceList').scrollIntoView({behavior:'smooth',block:'nearest'});}
@@ -174,9 +171,10 @@ async function ackFault(id,button){try{await getJSON(`/api/fault/${id}/acknowled
 async function resolveFault(id,button){try{await getJSON(`/api/fault/${id}/resolve`,{method:'POST'});toast('Fault marked resolved.');await load();}catch(e){toast(e.message);}}
 function showModal(title,text){$('modalTitle').textContent=title;$('modalBody').textContent=text;$('modal').classList.add('open');}function closeModal(){$('modal').classList.remove('open');}
 async function showAllFaults(){showModal('All active faults',JSON.stringify(currentFaults,null,2));}
-async function showTopologyInfo(){try{const d=await getJSON('/api/topology');showModal('Topology — 12 Devices / 17 Ping Targets',JSON.stringify(d,null,2));}catch(e){toast(e.message);}}
+async function showTopologyInfo(){try{const d=await getJSON('/api/topology');showModal('Topology — 11 Devices / 17 Ping Targets',JSON.stringify(d,null,2));}catch(e){toast(e.message);}}
 async function viewLogs(){try{const logs=await getJSON('/api/history?limit=100');showModal('Monitoring Logs',JSON.stringify(logs,null,2));}catch(e){toast(e.message);}}
-async function runScan(){if(!IS_ADMIN){toast('Administrator permission required.');return;}const button=$('scanButton');button.disabled=true;button.innerHTML='<span>◌</span>Scanning…';try{const result=await getJSON('/api/scan',{method:'POST'});showModal('Diagnostic Scan Result',`Exit code: ${result.returncode}\n\n${result.stdout||''}\n${result.stderr||''}`);toast('Immediate 17-target diagnostic completed.');await load();}catch(e){toast('Scan failed: '+e.message);}finally{button.disabled=false;button.innerHTML='<span>⊕</span>Run Ping Scan';}}
+async function runScan(){if(!IS_ADMIN){toast('Administrator permission required.');return;}const button=$('scanButton');button.disabled=true;button.innerHTML='<span>◌</span>Scanning…';try{const result=await getJSON('/api/scan',{method:'POST'});showModal('Diagnostic Scan Result',`Exit code: ${result.returncode}\n\n${result.stdout||''}`);toast('Immediate 17-target diagnostic completed.');await load();}catch(e){toast('Scan failed: '+e.message);}finally{button.disabled=false;button.innerHTML='<span>⊕</span>Run Ping Scan';}}
+async function refreshNow(){if(!IS_ADMIN){toast('Administrator permission required for an immediate network scan.');return;}const button=$('refreshNowButton');button.disabled=true;button.textContent='Scanning…';try{await getJSON('/api/scan',{method:'POST'});await load();await loadServiceChecks();toast('Network refreshed from a new 17-target scan.');}catch(e){toast('Refresh failed: '+e.message);}finally{button.disabled=false;button.textContent='↻ Refresh Now';}}
 function downloadReport(){location.href='/api/report.pdf';}function exportData(){location.href='/api/export.csv';}
 function activateView(view){document.querySelectorAll('.nav a[data-view]').forEach(a=>a.classList.toggle('active',a.dataset.view===view));if(view==='devices'){filterVlan('all');$('deviceSearch').focus();}else if(view==='faults')$('faults').scrollIntoView({behavior:'smooth'});else if(view==='topology')$('topology').scrollIntoView({behavior:'smooth'});else if(view==='analytics')$('analytics').scrollIntoView({behavior:'smooth'});else if(view==='reports')$('reports').scrollIntoView({behavior:'smooth'});else if(view==='settings'){$('settings').hidden=false;$('settings').scrollIntoView({behavior:'smooth',block:'start'});}else if(view==='services'){ $('serviceMonitoring').scrollIntoView({behavior:'smooth'});loadServiceChecks(); }else $('dashboard').scrollIntoView({behavior:'smooth'});}
 document.querySelectorAll('.nav a[data-view]').forEach(a=>a.addEventListener('click',e=>{e.preventDefault();activateView(a.dataset.view);}));
