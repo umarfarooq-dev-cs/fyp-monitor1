@@ -6,8 +6,16 @@ No subnet discovery or broadcast scanning is performed.
 """
 import os, re, socket, struct, subprocess, time, urllib.request, urllib.error, shutil
 from urllib.parse import urlsplit
+from dotenv import load_dotenv
 
-TIMEOUT = float(os.getenv('SERVICE_CHECK_TIMEOUT', '3'))
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+# This module is imported before monitor_db initializes its own settings.
+# Load the same private .env here so SERVICE_CHECK_TIMEOUT is effective too.
+load_dotenv(os.path.join(BASE_DIR, '.env'))
+try:
+    TIMEOUT = min(30.0, max(0.5, float(os.getenv('SERVICE_CHECK_TIMEOUT', '3'))))
+except (TypeError, ValueError):
+    TIMEOUT = 3.0
 
 
 def _dns_query(server, name):
