@@ -126,6 +126,10 @@ class FlaskSmokeTests(unittest.TestCase):
         self.assertEqual(logs.status_code, 200)
         self.assertEqual(logs.get_json()["per_page"], 20)
         self.assertIn("items", logs.get_json())
+        self.assertEqual(
+            [column["key"] for column in logs.get_json()["columns"]],
+            ["timestamp", "device"],
+        )
         section_titles = {
             "/devices": b"Device Inventory",
             "/faults": b"Active Faults &amp; Diagnosis",
