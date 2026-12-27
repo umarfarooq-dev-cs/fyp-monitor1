@@ -112,10 +112,11 @@
 </main>
 </div>
 <div class="toast" id="toast"></div>
-<div class="modal" id="modal"><div class="modal-box"><div class="panel-head"><h2 id="modalTitle">Details</h2><button class="small-btn" onclick="closeModal()">Close ✕</button></div><pre id="modalBody"></pre></div></div>
+<div class="modal" id="modal"><div class="modal-box"><div class="panel-head"><h2 id="modalTitle">Details</h2><button class="small-btn" onclick="closeModal()">Close ✕</button></div><div id="modalBody"></div></div></div>
 <script>
 const IS_ADMIN = {{ 'true' if user and user.role == 'admin' else 'false' }};
 let selectedVlan='all', selectedRange='1h', currentDevices=[], currentFaults=[];
+let currentLogPage=1;
 const $=id=>document.getElementById(id);
 function safe(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 function toast(message){$('toast').textContent=message;$('toast').style.display='block';setTimeout(()=>$('toast').style.display='none',3500);}
@@ -172,7 +173,19 @@ async function resolveFault(id,button){try{await getJSON(`/api/fault/${id}/resol
 function showModal(title,text){$('modalTitle').textContent=title;$('modalBody').textContent=text;$('modal').classList.add('open');}function closeModal(){$('modal').classList.remove('open');}
 async function showAllFaults(){showModal('All active faults',JSON.stringify(currentFaults,null,2));}
 async function showTopologyInfo(){try{const d=await getJSON('/api/topology');showModal('Topology — 11 Devices / 17 Ping Targets',JSON.stringify(d,null,2));}catch(e){toast(e.message);}}
-async function viewLogs(){try{const logs=await getJSON('/api/history?limit=100');showModal('Monitoring Logs',JSON.stringify(logs,null,2));}catch(e){toast(e.message);}}
+async function viewLogs(page=1){
+  currentLogPage=Math.max(1,page);
+  const search=$('logSearch')?.value||'';
+  const date=$('logDate')?.value||'';
+  showModal('Monitoring Logs','Loading logs…');
+  try{
+    const query=new URLSearchParams({page:String(currentLogPage),search,date});
+    const data=await getJSON('/api/logs?'+query.toString());
+    const rows=data.items||[];
+    const table=rows.length?'<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:11px"><thead><tr><th style="text-align:left;padding:7px;border-bottom:1px solid #176b9d">Time</th><th style="text-align:left;padding:7px;border-bottom:1px solid #176b9d">Device</th><th style="text-align:left;padding:7px;border-bottom:1px solid #176b9d">IP</th><th style="text-align:left;padding:7px;border-bottom:1px solid #176b9d">ICMP</th><th style="text-align:left;padding:7px;border-bottom:1px solid #176b9d">Latency</th><th style="text-align:left;padding:7px;border-bottom:1px solid #176b9d">Packet Loss</th></tr></thead><tbody>'+rows.map(r=>'<tr>'+[r.timestamp,r.device,r.ip_address_assigned,r.icmp_status===null?'—':(r.icmp_status?'UP':'DOWN'),r.latency_ms===null?'—':safe(r.latency_ms)+' ms',r.packet_loss_percent===null?'—':safe(r.packet_loss_percent)+'%'].map(v=>'<td style="padding:7px;border-bottom:1px solid #123c63">'+safe(v??'—')+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>':'<div class="alert">No monitoring logs match this filter.</div>';
+    $('modalBody').innerHTML='<div style="display:flex;gap:7px;flex-wrap:wrap;margin-bottom:12px"><input class="searchbox" id="logSearch" placeholder="Search device…" value="'+safe(search)+'"><input class="searchbox" id="logDate" type="date" value="'+safe(date)+'"><button class="small-btn" onclick="viewLogs(1)">Filter</button></div>'+table+'<div style="display:flex;align-items:center;justify-content:space-between;margin-top:12px;font-size:11px;color:#a9c5e3"><span>'+data.total+' records · Page '+data.page+' of '+data.pages+' · 20 per page</span><span><button class="small-btn" '+(data.page<=1?'disabled':'')+' onclick="viewLogs('+Math.max(1,data.page-1)+')">← Previous</button> <button class="small-btn" '+(data.page>=data.pages?'disabled':'')+' onclick="viewLogs('+Math.min(data.pages,data.page+1)+')">Next →</button></span></div>';
+  }catch(e){$('modalBody').textContent='Could not load monitoring logs: '+e.message;}
+}
 async function runScan(){if(!IS_ADMIN){toast('Administrator permission required.');return;}const button=$('scanButton');button.disabled=true;button.innerHTML='<span>◌</span>Scanning…';try{const result=await getJSON('/api/scan',{method:'POST'});showModal('Diagnostic Scan Result',`Exit code: ${result.returncode}\n\n${result.stdout||''}`);toast('Immediate 17-target diagnostic completed.');await load();}catch(e){toast('Scan failed: '+e.message);}finally{button.disabled=false;button.innerHTML='<span>⊕</span>Run Ping Scan';}}
 async function refreshNow(){if(!IS_ADMIN){toast('Administrator permission required for an immediate network scan.');return;}const button=$('refreshNowButton');button.disabled=true;button.textContent='Scanning…';try{await getJSON('/api/scan',{method:'POST'});await load();await loadServiceChecks();toast('Network refreshed from a new 17-target scan.');}catch(e){toast('Refresh failed: '+e.message);}finally{button.disabled=false;button.textContent='↻ Refresh Now';}}
 function downloadReport(){location.href='/api/report.pdf';}function exportData(){location.href='/api/export.csv';}
