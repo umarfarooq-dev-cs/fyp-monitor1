@@ -224,3 +224,56 @@ def test_missing_cross_vlan_telemetry_does_not_clear_r03():
     print('R03 explicit telemetry recovery: PASS')
 
 test_missing_cross_vlan_telemetry_does_not_clear_r03()
+
+
+def test_http_faults_resolve_after_matching_web_check_recovers():
+    c=sqlite3.connect(':memory:')
+    c.execute('PRAGMA foreign_keys=ON')
+    c.executescript(schema); c.executescript(seed)
+    for i,d in enumerate(DEVICES,1):
+        c.execute('insert into devices(device_id,device_name,ip_address,device_type,vlan_id,status) values(?,?,?,?,?,?)',
+                  (i,d.name,d.ip,d.type,d.vlan,'UNKNOWN'))
+    sample={'device_id':3,'name':'Admin-PC1','ip':'192.168.10.11','device_type':'pc',
+            'vlan':10,'up':True,'status':'UP','latency':10,'loss':0,
+            'gateway_up':True,'was_down':False,'assigned_ip':None}
+    state={}
+    gateways={'10':True,'20':True,'30':True,'40':True}
+    for _ in range(2):
+        evaluate_rules(c,[sample],gateways,state,[('HTTP','http://192.168.10.11/health','DOWN',1,'503')])
+    active=c.execute("SELECT COUNT(*) FROM faults WHERE rule_id='R08' AND status IN ('open','acknowledged')").fetchone()[0]
+    if active != 1:
+        raise AssertionError('Expected an active R08 fault after two failed HTTP checks')
+    evaluate_rules(c,[sample],gateways,state,[('HTTP','http://192.168.10.11/health','UP',1,'200')])
+    active=c.execute("SELECT COUNT(*) FROM faults WHERE rule_id='R08' AND status IN ('open','acknowledged')").fetchone()[0]
+    if active:
+        raise AssertionError('R08 must resolve after its matching HTTP check succeeds')
+    print('R08 HTTP recovery: PASS')
+
+test_http_faults_resolve_after_matching_web_check_recovers()
+
+
+def test_latency_and_packet_loss_faults_resolve_after_measured_recovery():
+    c=sqlite3.connect(':memory:')
+    c.execute('PRAGMA foreign_keys=ON')
+    c.executescript(schema); c.executescript(seed)
+    for i,d in enumerate(DEVICES,1):
+        c.execute('insert into devices(device_id,device_name,ip_address,device_type,vlan_id,status) values(?,?,?,?,?,?)',
+                  (i,d.name,d.type,d.ip,d.vlan,'UNKNOWN'))
+    sample={'device_id':3,'name':'Admin-PC1','ip':'192.168.10.11','device_type':'pc',
+            'vlan':10,'up':True,'status':'UP','latency':250,'loss':10,
+            'gateway_up':True,'was_down':False,'assigned_ip':None}
+    state={}
+    gateways={'10':True,'20':True,'30':True,'40':True}
+    for _ in range(3):
+        evaluate_rules(c,[sample],gateways,state)
+    active=c.execute("SELECT COUNT(*) FROM faults WHERE rule_id IN ('R04','R05') AND status IN ('open','acknowledged')").fetchone()[0]
+    if active != 2:
+        raise AssertionError(f'Expected R04 and R05 faults, got {active}')
+    healthy=dict(sample,latency=20,loss=0)
+    evaluate_rules(c,[healthy],gateways,state)
+    active=c.execute("SELECT COUNT(*) FROM faults WHERE rule_id IN ('R04','R05') AND status IN ('open','acknowledged')").fetchone()[0]
+    if active:
+        raise AssertionError('R04 and R05 must resolve after measured healthy latency and loss')
+    print('R04/R05 performance recovery: PASS')
+
+test_latency_and_packet_loss_faults_resolve_after_measured_recovery()
