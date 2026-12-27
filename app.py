@@ -513,19 +513,63 @@ def api_scan():
 @app.route('/api/report.pdf')
 @login_required
 def report_pdf():
+    # Optional inclusive date range; reject malformed or reversed dates rather than
+    # silently generating a report for a different period.
+    start_date = request.args.get('start_date', '').strip()
+    end_date = request.args.get('end_date', '').strip()
+    try:
+        if start_date:
+            datetime.strptime(start_date, '%Y-%m-%d')
+        if end_date:
+            datetime.strptime(end_date, '%Y-%m-%d')
+    except ValueError:
+        return jsonify({'error': 'Dates must use YYYY-MM-DD format'}), 400
+    if start_date and end_date and start_date > end_date:
+        return jsonify({'error': 'Start date must be on or before end date'}), 400
+
+    date_clauses = []
+    date_params = []
+    if start_date:
+        date_clauses.append('date(f.detected_at) >= date(?)')
+        date_params.append(start_date)
+    if end_date:
+        date_clauses.append('date(f.detected_at) <= date(?)')
+        date_params.append(end_date)
+    fault_sql = '''SELECT d.device_name,f.rule_id,f.status,f.detected_at,f.resolved_at,f.evidence
+        FROM faults f JOIN devices d ON d.device_id=f.device_id'''
+    if date_clauses:
+        fault_sql += ' WHERE ' + ' AND '.join(date_clauses)
+    fault_sql += ' ORDER BY f.detected_at DESC LIMIT 40'
+
+    metric_clauses = []
+    metric_params = []
+    if start_date:
+        metric_clauses.append('date(ts) >= date(?)')
+        metric_params.append(start_date)
+    if end_date:
+        metric_clauses.append('date(ts) <= date(?)')
+        metric_params.append(end_date)
+    metric_sql = 'SELECT MIN(ts), MAX(ts) FROM (SELECT timestamp AS ts FROM metrics UNION ALL SELECT hour_start AS ts FROM metrics_hourly)'
+    if metric_clauses:
+        metric_sql += ' WHERE ' + ' AND '.join(metric_clauses)
+
     with get_db() as conn:
         devices = conn.execute('SELECT device_name,ip_address,device_type,vlan_id,status FROM devices ORDER BY device_id').fetchall()
-        faults = conn.execute('''SELECT d.device_name,f.rule_id,f.status,f.detected_at,f.resolved_at,f.evidence
-            FROM faults f JOIN devices d ON d.device_id=f.device_id ORDER BY f.detected_at DESC LIMIT 40''').fetchall()
+        faults = conn.execute(fault_sql, date_params).fetchall()
         online = conn.execute("SELECT COUNT(*) FROM devices WHERE UPPER(status) IN ('UP','ONLINE','ON')").fetchone()[0]
         total = conn.execute('SELECT COUNT(*) FROM devices').fetchone()[0]
         offline = max(total - online, 0)
         active_faults = conn.execute("SELECT COUNT(*) FROM faults WHERE status IN ('open','acknowledged')").fetchone()[0]
-        date_range = conn.execute('SELECT MIN(ts), MAX(ts) FROM (SELECT timestamp AS ts FROM metrics UNION ALL SELECT hour_start AS ts FROM metrics_hourly)').fetchone()
-    period_start = date_range[0] or 'No metric history recorded'
-    period_end = date_range[1] or 'No metric history recorded'
+        date_range = conn.execute(metric_sql, metric_params).fetchone()
+    period_start = date_range[0] or (start_date or 'No metric history recorded')
+    period_end = date_range[1] or (end_date or 'No metric history recorded')
+    if start_date or end_date:
+        requested_period = f"{start_date or 'Beginning'} to {end_date or 'Present'}"
+    else:
+        requested_period = f"{period_start} to {period_end}"
     lines = ['COLLEGE NETWORK MONITORING REPORT', f'Generated: {datetime.now().strftime("%Y-%m-%d %H:%M:%S")}',
-             f'Report Period: {period_start} to {period_end}',
+             f'Report Period: {requested_period}',
+             f'Metric History: {period_start} to {period_end}',
              f'Device Summary: {online} Online | {offline} Offline | {total} Total',
              f'Active Fault Summary: {active_faults} Open/Acknowledged',
              f'Network Health: {online}/{total} x 100 = {(online/total*100 if total else 0):.1f}%', '', 'DEVICES']
