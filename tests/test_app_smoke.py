@@ -38,7 +38,7 @@ class FlaskSmokeTests(unittest.TestCase):
         _TEMP.cleanup()
 
     def test_topology_and_http_routes(self):
-        self.assertEqual(len(DEVICES), 12)
+        self.assertEqual(len(DEVICES), 11)
         self.assertEqual(len(get_ping_targets()), 17)
         client = app.test_client()
 
@@ -66,7 +66,7 @@ class FlaskSmokeTests(unittest.TestCase):
 
         overview = client.get("/api/overview")
         self.assertEqual(overview.status_code, 200)
-        self.assertEqual(overview.get_json()["total"], 12)
+        self.assertEqual(overview.get_json()["total"], 11)
 
         self.assertEqual(client.get("/api/devices").status_code, 200)
         self.assertEqual(client.get("/api/faults").status_code, 200)
