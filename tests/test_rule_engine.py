@@ -108,5 +108,33 @@ def test_r16_detects_duplicate_mac_observations_across_polls():
         raise AssertionError(f'R16 expected one cross-poll duplicate-IP fault, got {count}')
     print('R16 cross-poll MAC case: PASS')
 
+
 test_r16_detects_duplicate_mac_observations_across_polls()
+
+def test_r02_gateway_fault_survives_other_vlan_recovery():
+    c=sqlite3.connect(':memory:')
+    c.execute('PRAGMA foreign_keys=ON')
+    c.executescript(schema); c.executescript(seed)
+    for i,d in enumerate(DEVICES,1):
+        c.execute('insert into devices(device_id,device_name,ip_address,device_type,vlan_id,status) values(?,?,?,?,?,?)',
+                  (i,d.name,d.ip,d.type,d.vlan,'UNKNOWN'))
+    sample={'device_id':3,'name':'Admin-PC1','ip':'192.168.10.11','device_type':'pc',
+            'vlan':10,'up':True,'status':'UP','latency':10,'loss':0,
+            'gateway_up':True,'was_down':False,'assigned_ip':None}
+    state={}
+    mixed_gateways={'10':False,'20':True,'30':True,'40':True}
+    for _ in range(3):
+        evaluate_rules(c,[sample],mixed_gateways,state)
+    active=c.execute("SELECT COUNT(*) FROM faults WHERE rule_id='R02' AND status IN ('open','acknowledged')").fetchone()[0]
+    evidence=c.execute("SELECT evidence FROM faults WHERE rule_id='R02' AND status IN ('open','acknowledged')").fetchone()
+    if active != 1 or not evidence or '10' not in evidence[0]:
+        raise AssertionError('R02 for VLAN 10 must remain active while other VLAN gateways are healthy')
+    all_recovered={'10':True,'20':True,'30':True,'40':True}
+    evaluate_rules(c,[sample],all_recovered,state)
+    active=c.execute("SELECT COUNT(*) FROM faults WHERE rule_id='R02' AND status IN ('open','acknowledged')").fetchone()[0]
+    if active:
+        raise AssertionError('R02 must resolve after all VLAN gateways recover')
+    print('R02 multi-VLAN gateway recovery regression: PASS')
+
+test_r02_gateway_fault_survives_other_vlan_recovery()
 
