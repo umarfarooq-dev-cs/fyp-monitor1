@@ -59,6 +59,12 @@ def _resolve(conn, rule_id, device_id, evidence='Condition returned to normal'):
     cur.execute("UPDATE faults SET status='resolved',resolved_at=CURRENT_TIMESTAMP WHERE device_id=? AND rule_id=? AND status IN ('open','acknowledged')",(device_id,rule_id))
     if cur.rowcount:
         cur.execute('INSERT INTO rule_firings(rule_id,device_id,result,details) VALUES (?,?,?,?)',(rule_id,device_id,'not_fired',evidence))
+        if rule_id == 'R01':
+            # R10 is the single recovery event paired with an actual R01 transition.
+            cur.execute('INSERT INTO fault_history(device_id,severity,message) VALUES (?,\'Info\',?)',
+                        (device_id, f'Device recovered - {evidence} (R10)'))
+            cur.execute('INSERT INTO rule_firings(rule_id,device_id,result,details) VALUES (?,?,?,?)',
+                        ('R10',device_id,'fired',f'Device recovered after R01: {evidence}'))
 
 
 def evaluate_rules(conn, samples, gateways, state, service_results=(), arp_map=None,
@@ -247,7 +253,7 @@ def evaluate_rules(conn, samples, gateways, state, service_results=(), arp_map=N
     apipa=[s for s in samples if str(s.get('assigned_ip') or '').startswith('169.254.')]
     p=state.setdefault('R18',{'count':0}); p['count']=p['count']+1 if (dhcp_down or apipa) else 0
     if p['count']>=2: _record(conn,'R18',1,'DHCP check failed or client received APIPA address for 2 polls',state)
-    elif dhcp_checks and all(x[2]=='UP' for x in dhcp_checks) and not apipa:
+    elif dhcp_checks and endpoint_coverage and all(x[2]=='UP' for x in dhcp_checks) and not apipa:
         _resolve(conn,'R18',1)
     # R19 CPU and R20 router/switch interface state history require SNMP/configured telemetry.
     router_cpu_samples=[s for s in samples if s['device_type']=='router' and s.get('snmp_cpu') is not None]
@@ -270,7 +276,7 @@ def evaluate_rules(conn, samples, gateways, state, service_results=(), arp_map=N
         interface_history[iface]=(len(p['history'])==5 and changes>3)
         if interface_history[iface]: _record(conn,'R20',1,f'Router/switch interface {iface} changed state {changes} times in 5 polls',state)
     known_interfaces={key[4:] for key in state if key.startswith('R20:')}
-    if interface_history and known_interfaces.issubset(interface_history) and not any(interface_history.values()) and all(len(state['R20:'+iface]['history'])==5 for iface in interface_history):
+    if len(known_interfaces)>=4 and interface_history and known_interfaces.issubset(interface_history) and not any(interface_history.values()) and all(len(state['R20:'+iface]['history'])==5 for iface in interface_history):
         _resolve(conn,'R20',1)
     # R23 broadcast traffic and latency evidence must both be present.
     broadcast_data=broadcast or {}
