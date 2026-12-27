@@ -67,6 +67,9 @@ class DashboardTemplateTests(unittest.TestCase):
         self.assertIn("showTopologyDevice", source)
         self.assertIn("Main Router Details", source)
         self.assertIn("Core Switch Details", source)
+        section_source = SECTION_TEMPLATE.read_text(encoding="utf-8")
+        self.assertIn("sectionServerPoll", section_source)
+        self.assertIn("loadSectionSettings", section_source)
 
 
 if __name__ == "__main__":
