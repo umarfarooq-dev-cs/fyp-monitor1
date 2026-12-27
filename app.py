@@ -198,6 +198,26 @@ def logout():
 def index():
     return render_template('index.html', user=current_user())
 
+@app.route('/devices')
+@login_required
+def devices_page():
+    return redirect(url_for('index') + '#topology')
+
+@app.route('/faults')
+@login_required
+def faults_page():
+    return redirect(url_for('index') + '#faults')
+
+@app.route('/reports')
+@login_required
+def reports_page():
+    return redirect(url_for('index') + '#reports')
+
+@app.route('/logs')
+@login_required
+def logs_page():
+    return redirect(url_for('index') + '#serviceMonitoring')
+
 @app.route('/health')
 def health():
     # Do not disclose filesystem paths through a public health endpoint.
