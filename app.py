@@ -201,22 +201,26 @@ def index():
 @app.route('/devices')
 @login_required
 def devices_page():
-    return redirect(url_for('index') + '#topology')
+    return render_template('section.html', page='devices',
+                           page_title='Device Inventory', user=current_user())
 
 @app.route('/faults')
 @login_required
 def faults_page():
-    return redirect(url_for('index') + '#faults')
+    return render_template('section.html', page='faults',
+                           page_title='Active Faults & Diagnosis', user=current_user())
 
 @app.route('/reports')
 @login_required
 def reports_page():
-    return redirect(url_for('index') + '#reports')
+    return render_template('section.html', page='reports',
+                           page_title='Network Reports & Analytics', user=current_user())
 
 @app.route('/logs')
 @login_required
 def logs_page():
-    return redirect(url_for('index') + '#serviceMonitoring')
+    return render_template('section.html', page='logs',
+                           page_title='Monitoring Logs', user=current_user())
 
 @app.route('/health')
 def health():
