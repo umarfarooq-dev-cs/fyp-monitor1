@@ -499,7 +499,7 @@ def report_pdf():
         total = conn.execute('SELECT COUNT(*) FROM devices').fetchone()[0]
         offline = max(total - online, 0)
         active_faults = conn.execute("SELECT COUNT(*) FROM faults WHERE status IN ('open','acknowledged')").fetchone()[0]
-        date_range = conn.execute('SELECT MIN(timestamp), MAX(timestamp) FROM metrics').fetchone()
+        date_range = conn.execute('SELECT MIN(ts), MAX(ts) FROM (SELECT timestamp AS ts FROM metrics UNION ALL SELECT hour_start AS ts FROM metrics_hourly)').fetchone()
     period_start = date_range[0] or 'No metric history recorded'
     period_end = date_range[1] or 'No metric history recorded'
     lines = ['COLLEGE NETWORK MONITORING REPORT', f'Generated: {datetime.now().strftime("%Y-%m-%d %H:%M:%S")}',
