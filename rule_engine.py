@@ -211,7 +211,8 @@ def evaluate_rules(conn, samples, gateways, state, service_results=(), arp_map=N
         if len(all_macs) > 1:
             duplicate_ips.append(ip)
             _record(conn, 'R16', 1, f'Duplicate IP {ip} observed with MACs {all_macs} in one or two consecutive polls', state)
-    if arp_observations and not duplicate_ips:
+    known_arp_ips={key[4:] for key in state if key.startswith('R16:')}
+    if arp_observations and known_arp_ips.issubset(arp_observations) and not duplicate_ips:
         _resolve(conn,'R16',1)
     # R17 DNS failure: resolve only when DNS checks are configured and all report UP.
     dns_checks=[x for x in service_results if x[0]=='DNS']
@@ -241,7 +242,8 @@ def evaluate_rules(conn, samples, gateways, state, service_results=(), arp_map=N
         changes=sum(a!=b for a,b in zip(p['history'],p['history'][1:]))
         interface_history[iface]=(len(p['history'])==5 and changes>3)
         if interface_history[iface]: _record(conn,'R20',1,f'Router/switch interface {iface} changed state {changes} times in 5 polls',state)
-    if interface_history and not any(interface_history.values()) and all(len(state['R20:'+iface]['history'])==5 for iface in interface_history):
+    known_interfaces={key[4:] for key in state if key.startswith('R20:')}
+    if interface_history and known_interfaces.issubset(interface_history) and not any(interface_history.values()) and all(len(state['R20:'+iface]['history'])==5 for iface in interface_history):
         _resolve(conn,'R20',1)
     # R23 broadcast traffic and latency evidence must both be present.
     broadcast_data=broadcast or {}
@@ -249,9 +251,11 @@ def evaluate_rules(conn, samples, gateways, state, service_results=(), arp_map=N
         if info.get('percent',0)>50 and info.get('latency_ms',0)>200:
             p=state.setdefault('R23:'+str(vlan),{'count':0}); p['count']+=1
             if p['count']>=2: _record(conn,'R23',1,f"VLAN {vlan}: broadcast traffic {info['percent']}% and latency {info['latency_ms']} ms for 2 polls",state)
-    if broadcast_data and all(info.get('percent') is not None and info.get('latency_ms') is not None and
-                              (info.get('percent',0)<=50 or info.get('latency_ms',0)<=200)
-                              for info in broadcast_data.values()):
+    known_broadcast_vlans={key[4:] for key in state if key.startswith('R23:')}
+    if broadcast_data and known_broadcast_vlans.issubset({str(v) for v in broadcast_data}) and all(
+            info.get('percent') is not None and info.get('latency_ms') is not None and
+            (info.get('percent',0)<=50 or info.get('latency_ms',0)<=200)
+            for info in broadcast_data.values()):
         _resolve(conn,'R23',1)
     # R24 compares subnet-derived VLAN with actual switch port VLAN telemetry.
     if switch_port_vlans is not None:
