@@ -362,6 +362,33 @@ def api_history():
         rows = conn.execute('SELECT m.*,d.device_name AS device_name FROM metrics m JOIN devices d ON m.device_id=d.device_id ORDER BY m.timestamp DESC LIMIT ?', (limit,)).fetchall()
     return jsonify([dict(r) for r in rows])
 
+@app.route('/api/logs')
+@login_required
+def api_logs():
+    page = max(request.args.get('page', 1, type=int), 1)
+    per_page = 20
+    search = request.args.get('search', '').strip()
+    date_filter = request.args.get('date', '').strip()
+    where = []
+    params = []
+    if search:
+        where.append('d.device_name LIKE ?')
+        params.append(f'%{search}%')
+    if date_filter:
+        where.append('date(m.timestamp)=?')
+        params.append(date_filter)
+    clause = (' WHERE ' + ' AND '.join(where)) if where else ''
+    with get_db() as conn:
+        total = conn.execute('SELECT COUNT(*) FROM metrics m JOIN devices d ON d.device_id=m.device_id' + clause, params).fetchone()[0]
+        rows = conn.execute('''SELECT m.metric_id,m.timestamp,d.device_name AS device,m.ip_address_assigned,
+            m.icmp_status,m.latency_ms,m.packet_loss_percent,m.http_status,m.dns_status
+            FROM metrics m JOIN devices d ON d.device_id=m.device_id''' + clause +
+            ' ORDER BY m.timestamp DESC,m.metric_id DESC LIMIT ? OFFSET ?',
+            params + [per_page, (page-1)*per_page]).fetchall()
+    pages = max((total + per_page - 1)//per_page, 1)
+    return jsonify({'items':[dict(row) for row in rows], 'total':total,
+                    'page':page, 'per_page':per_page, 'pages':pages})
+
 @app.route('/api/hourly')
 @login_required
 def api_hourly():
