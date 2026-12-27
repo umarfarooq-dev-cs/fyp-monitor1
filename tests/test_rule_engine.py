@@ -16,18 +16,47 @@ def run(rule):
  elif rule=='R04': samples[0]['latency']=250; [evaluate_rules(c,samples,gw,st) for _ in range(3)]
  elif rule=='R05': samples[0]['loss']=10; [evaluate_rules(c,samples,gw,st) for _ in range(2)]
  elif rule=='R06':
-  samples=[dict(good,up=False,status='DOWN') for _ in range(4)]; gw={str(v):False for v in (10,20,30,40)}; evaluate_rules(c,samples,gw,st)
+  endpoint_ips=[('Admin-PC1','192.168.10.11',10,3),('Admin-PC2','192.168.10.12',10,4),
+                ('Lab-PC1','192.168.20.15',20,5),('Lab-PC2','192.168.20.12',20,6),
+                ('Lab-PC3','192.168.20.13',20,7),('Lab-PC4','192.168.20.14',20,8),
+                ('Library-PC1','192.168.30.11',30,9),('Library-PC2','192.168.30.12',30,10),
+                ('Server-PC','192.168.40.11',40,11)]
+  samples=[dict(good,name=n,ip=ip,vlan=v,device_id=d,device_type='server' if v==40 else 'pc',up=False,status='DOWN',gateway_up=False) for n,ip,v,d in endpoint_ips]
+  gw={str(v):False for v in (10,20,30,40)}; evaluate_rules(c,samples,gw,st)
  elif rule=='R07': samples=[dict(good,device_id=2,name='Core-Switch',ip='192.168.10.2',device_type='core_switch',up=False,status='DOWN')]; [evaluate_rules(c,samples,gw,st) for _ in range(3)]
  elif rule=='R08': sv=[('HTTP','http://192.168.10.11/health','DOWN',1,'down')]; [evaluate_rules(c,samples,gw,st,sv) for _ in range(2)]
- elif rule=='R09': samples=[dict(good,up=False,status='DOWN'),dict(good,device_id=2,ip='192.168.10.2',up=False,status='DOWN'),dict(good,device_id=4,ip='192.168.10.12',up=False,status='DOWN')]; evaluate_rules(c,samples,gw,st)
+ elif rule=='R09':
+  samples=[dict(good,device_id=1,name='Main-Router',ip='192.168.10.1',device_type='router',up=False,status='DOWN'),
+           dict(good,device_id=2,name='Core-Switch-SW1',ip='192.168.10.2',device_type='core_switch',up=False,status='DOWN'),
+           dict(good,device_id=3,name='Admin-PC1',ip='192.168.10.11',up=False,status='DOWN'),
+           dict(good,device_id=4,name='Admin-PC2',ip='192.168.10.12',up=False,status='DOWN')]
+  evaluate_rules(c,samples,gw,st)
  elif rule=='R10': samples[0]['was_down']=True; evaluate_rules(c,samples,gw,st)
  elif rule in ('R11','R12'):
-  v=20 if rule=='R11' else 30; samples=[dict(good,vlan=v,up=False,status='DOWN',ip=f'192.168.{v}.11'),dict(good,vlan=v,up=False,status='DOWN',ip=f'192.168.{v}.12'),dict(good,vlan=v,up=False,status='DOWN',ip=f'192.168.{v}.1')]; [evaluate_rules(c,samples,gw,st) for _ in range(3)]
+  v=20 if rule=='R11' else 30
+  target_ips={20:['192.168.20.1','192.168.20.2','192.168.20.15','192.168.20.12','192.168.20.13','192.168.20.14'],
+              30:['192.168.30.1','192.168.30.2','192.168.30.11','192.168.30.12']}[v]
+  samples=[dict(good,device_id=1 if i==0 else 2 if i==1 else (5+i-2 if v==20 else 9+i-2),
+                name=f'Target-{i}',device_type='router' if i==0 else 'core_switch' if i==1 else 'pc',
+                vlan=v,up=False,status='DOWN',ip=ip) for i,ip in enumerate(target_ips)]
+  [evaluate_rules(c,samples,gw,st) for _ in range(3)]
  elif rule=='R13': samples=[dict(good,vlan=40,up=False,status='DOWN',ip=ip) for ip in ('192.168.40.1','192.168.40.2','192.168.40.11')]; gw['40']=False; evaluate_rules(c,samples,gw,st)
  elif rule=='R14':
   for x in ['DOWN','UP','DOWN','UP','DOWN']:
    samples[0].update(status=x,up=x=='UP'); evaluate_rules(c,samples,gw,st)
- elif rule=='R15': samples=[dict(good,vlan=10,up=True),dict(good,vlan=20,up=False)]; [evaluate_rules(c,samples,gw,st) for _ in range(3)]
+ elif rule=='R15':
+  target_ips={10:['192.168.10.1','192.168.10.2','192.168.10.11','192.168.10.12'],
+              20:['192.168.20.1','192.168.20.2','192.168.20.15','192.168.20.12','192.168.20.13','192.168.20.14'],
+              30:['192.168.30.1','192.168.30.2','192.168.30.11','192.168.30.12'],
+              40:['192.168.40.1','192.168.40.2','192.168.40.11']}
+  samples=[]
+  for v,ips in target_ips.items():
+   for i,ip in enumerate(ips):
+    dtype='router' if i==0 else 'core_switch' if i==1 else 'server' if v==40 else 'pc'
+    did=1 if i==0 else 2 if i==1 else ({10:[3,4],20:[5,6,7,8],30:[9,10],40:[11]}[v][i-2])
+    up=v==10 or v in (30,40)
+    samples.append(dict(good,device_id=did,name=f'Target-{v}-{i}',ip=ip,vlan=v,device_type=dtype,up=up,status='UP' if up else 'DOWN'))
+  [evaluate_rules(c,samples,gw,st) for _ in range(3)]
  elif rule=='R16': kw['arp_map']={'192.168.10.11':['aa:aa:aa:aa:aa:aa','bb:bb:bb:bb:bb:bb']}; [evaluate_rules(c,samples,gw,st,**kw) for _ in range(2)]
  elif rule=='R17': sv=[('DNS','dns -> test.local','DOWN',1,'fail')]; [evaluate_rules(c,samples,gw,st,sv) for _ in range(2)]
  elif rule=='R18': sv=[('DHCP','dhcp','DOWN',1,'fail')]; [evaluate_rules(c,samples,gw,st,sv) for _ in range(2)]
@@ -315,6 +344,7 @@ def test_r09_vlan_wide_fault_needs_all_targets_recovered():
         {'device_id':1,'name':'Main-Router','ip':'192.168.10.1','device_type':'router','vlan':10,'up':False,'status':'DOWN','latency':None,'loss':100},
         {'device_id':2,'name':'Core-Switch-SW1','ip':'192.168.10.2','device_type':'core_switch','vlan':10,'up':False,'status':'DOWN','latency':None,'loss':100},
         {'device_id':3,'name':'Admin-PC1','ip':'192.168.10.11','device_type':'pc','vlan':10,'up':False,'status':'DOWN','latency':None,'loss':100},
+        {'device_id':4,'name':'Admin-PC2','ip':'192.168.10.12','device_type':'pc','vlan':10,'up':False,'status':'DOWN','latency':None,'loss':100},
     ]
     state={}; gateways={'10':True,'20':True,'30':True,'40':True}
     evaluate_rules(c,samples,gateways,state)
