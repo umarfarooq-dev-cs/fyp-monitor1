@@ -26,7 +26,10 @@ app = Flask(__name__)
 csrf = CSRFProtect(app)
 # Set SECRET_KEY in .env for a stable session key. A temporary key is used for local testing.
 app.config['SECRET_KEY'] = os.getenv('SECRET_KEY') or secrets.token_hex(32)
-app.config['DATABASE'] = os.getenv('DB_PATH', os.path.join(BASE_DIR, 'network_monitor.db'))
+_db_path = os.path.expanduser(os.getenv('DB_PATH', 'network_monitor.db'))
+if not os.path.isabs(_db_path):
+    _db_path = os.path.join(BASE_DIR, _db_path)
+app.config['DATABASE'] = os.path.abspath(_db_path)
 app.config['PERMANENT_SESSION_LIFETIME'] = timedelta(hours=8)
 app.config['SESSION_COOKIE_HTTPONLY'] = True
 app.config['SESSION_COOKIE_SAMESITE'] = 'Lax'
