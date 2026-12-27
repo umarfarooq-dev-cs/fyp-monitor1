@@ -107,7 +107,11 @@ def evaluate_rules(conn, samples, gateways, state, service_results=(), arp_map=N
             if vlan==30:
                 p=state.setdefault('R12',{'count':0}); p['count']+=1
                 if p['count']>=3: _record(conn,'R12',9,'All configured Library VLAN 30 targets are down for 3 polls',state)
-            if vlan==40 and all(not x['up'] for x in targets if x['ip'] in ('192.168.40.1','192.168.40.2','192.168.40.11')): _record(conn,'R13',11,'Server-room gateway, core-switch interface and server are down',state)
+            if vlan==40:
+                required={'192.168.40.1','192.168.40.2','192.168.40.11'}
+                observed={x['ip']:x for x in targets}
+                if required.issubset(observed) and all(not observed[ip]['up'] for ip in required):
+                    _record(conn,'R13',observed['192.168.40.11']['device_id'],'Server-room gateway, core-switch interface and server are down',state)
             if len(targets)>=3: _record(conn,'R09',targets[0]['device_id'],f'All {len(targets)} configured endpoints in VLAN {vlan} are down',state)
         else:
             if vlan==20: state.setdefault('R11',{'count':0})['count']=0; _resolve(conn,'R11',5)
@@ -177,13 +181,17 @@ def evaluate_rules(conn, samples, gateways, state, service_results=(), arp_map=N
                 return False
             # Only failed HTTP checks or TCP/80 failures count. A failed SSH/other
             # TCP port or a malformed configuration must not create an HTTP fault.
-            http_down=any(st == 'DOWN' and matches_web_target(typ, t)
-                          for typ,t,st,*_ in service_results if typ in ('HTTP','TCP'))
+            matching_web_checks=[(typ,t,st) for typ,t,st,*_ in service_results
+                                 if typ in ('HTTP','TCP') and matches_web_target(typ,t)]
+            http_down=any(st == 'DOWN' for _,_,st in matching_web_checks)
             if http_down:
                 p=state.setdefault('R08:'+s['ip'],{'count':0}); p['count']+=1
                 if p['count']>=2:
                     _record(conn,'R08',s['device_id'],f"Configured HTTP/TCP port 80 check failed for reachable host {s['ip']}",state)
                     if s['device_type']=='server': _record(conn,'R22',s['device_id'],f"ICMP succeeds for server {s['ip']} but TCP port 80 fails",state)
+            elif matching_web_checks and all(st == 'UP' for _,_,st in matching_web_checks):
+                _resolve(conn,'R08',s['device_id'])
+                if s['device_type']=='server': _resolve(conn,'R22',s['device_id'])
     if core_targets and all(x['up'] for x in core_targets):
         _resolve(conn,'R07',2)
     # R15 partial VLAN reachability after three polls
@@ -193,13 +201,18 @@ def evaluate_rules(conn, samples, gateways, state, service_results=(), arp_map=N
     elif vlan_up: _resolve(conn,'R15',1)
     # R16: retain a short MAC history because a host ARP cache usually shows
     # only one current MAC per IP; a duplicate may appear as an alternating entry.
-    for ip, macs in (arp_map or {}).items():
+    arp_observations=arp_map or {}
+    duplicate_ips=[]
+    for ip, macs in arp_observations.items():
         observed = sorted({str(mac).lower() for mac in macs if mac})
         p = state.setdefault('R16:'+ip, {'history': []})
         p['history'] = (p.get('history', []) + [observed])[-2:]
         all_macs = sorted({mac for poll in p['history'] for mac in poll})
         if len(all_macs) > 1:
+            duplicate_ips.append(ip)
             _record(conn, 'R16', 1, f'Duplicate IP {ip} observed with MACs {all_macs} in one or two consecutive polls', state)
+    if arp_observations and not duplicate_ips:
+        _resolve(conn,'R16',1)
     # R17 DNS failure: resolve only when DNS checks are configured and all report UP.
     dns_checks=[x for x in service_results if x[0]=='DNS']
     for typ,target,status,*_ in dns_checks:
@@ -218,27 +231,51 @@ def evaluate_rules(conn, samples, gateways, state, service_results=(), arp_map=N
     # R19 CPU and R20 router/switch interface state history require SNMP/configured telemetry.
     for s in samples:
         cpu=s.get('snmp_cpu')
-        if s['device_type']=='router':
-            p=state.setdefault('R19:'+s['ip'],{'count':0}); p['count']=p['count']+1 if cpu is not None and cpu>80 else 0
+        if s['device_type']=='router' and cpu is not None:
+            p=state.setdefault('R19:'+s['ip'],{'count':0}); p['count']=p['count']+1 if cpu>80 else 0
             if p['count']>=3: _record(conn,'R19',s['device_id'],f'Router CPU {cpu}% exceeds 80% for 3 polls',state)
+            elif cpu<=80: _resolve(conn,'R19',s['device_id'])
+    interface_history={}
     for iface,status in (interface_states or {}).items():
         p=state.setdefault('R20:'+iface,{'history':[]}); p['history']=(p.get('history',[])+[status])[-5:]
         changes=sum(a!=b for a,b in zip(p['history'],p['history'][1:]))
-        if len(p['history'])==5 and changes>3: _record(conn,'R20',1,f'Router/switch interface {iface} changed state {changes} times in 5 polls',state)
+        interface_history[iface]=(len(p['history'])==5 and changes>3)
+        if interface_history[iface]: _record(conn,'R20',1,f'Router/switch interface {iface} changed state {changes} times in 5 polls',state)
+    if interface_history and not any(interface_history.values()) and all(len(state['R20:'+iface]['history'])==5 for iface in interface_history):
+        _resolve(conn,'R20',1)
     # R23 broadcast traffic and latency evidence must both be present.
-    for vlan, info in (broadcast or {}).items():
+    broadcast_data=broadcast or {}
+    for vlan, info in broadcast_data.items():
         if info.get('percent',0)>50 and info.get('latency_ms',0)>200:
             p=state.setdefault('R23:'+str(vlan),{'count':0}); p['count']+=1
             if p['count']>=2: _record(conn,'R23',1,f"VLAN {vlan}: broadcast traffic {info['percent']}% and latency {info['latency_ms']} ms for 2 polls",state)
+    if broadcast_data and all(info.get('percent') is not None and info.get('latency_ms') is not None and
+                              (info.get('percent',0)<=50 or info.get('latency_ms',0)<=200)
+                              for info in broadcast_data.values()):
+        _resolve(conn,'R23',1)
     # R24 compares subnet-derived VLAN with actual switch port VLAN telemetry.
-    for s in samples:
-        configured=(switch_port_vlans or {}).get(s['ip'])
-        try: subnet_vlan=int(str(ipaddress.ip_address(s['ip'])).split('.')[2])
-        except Exception: subnet_vlan=None
-        expected={10:10,20:20,30:30,40:40}.get(subnet_vlan)
-        if configured is not None and expected is not None and int(configured)!=expected:
-            _record(conn,'R24',s['device_id'],f"{s['ip']} belongs to VLAN {expected} subnet but switch port is configured for VLAN {configured}",state)
+    if switch_port_vlans is not None:
+        mismatches_by_device={}
+        configured_by_device={}
+        for s in samples:
+            configured=switch_port_vlans.get(s['ip'])
+            try: subnet_vlan=int(str(ipaddress.ip_address(s['ip'])).split('.')[2])
+            except Exception: subnet_vlan=None
+            expected={10:10,20:20,30:30,40:40}.get(subnet_vlan)
+            if configured is not None and expected is not None:
+                device_id=s['device_id']
+                configured_by_device.setdefault(device_id,0)
+                configured_by_device[device_id]+=1
+                if int(configured)!=expected:
+                    mismatches_by_device.setdefault(device_id,[]).append((s,expected,configured))
+                    _record(conn,'R24',device_id,f"{s['ip']} belongs to VLAN {expected} subnet but switch port is configured for VLAN {configured}",state)
+        for device_id,count in configured_by_device.items():
+            if device_id not in mismatches_by_device and count:
+                _resolve(conn,'R24',device_id)
     # R25 is based on actual dashboard authentication failure counters from the last 10 minutes.
-    for user_id, username, failures in (login_failures or []):
-        if int(failures)>5: _record(conn,'R25',1,f'User {username} has {failures} failed login attempts in the last 10 minutes',state)
+    if login_failures is not None:
+        failing_users=[x for x in login_failures if int(x[2])>5]
+        for user_id, username, failures in failing_users:
+            _record(conn,'R25',1,f'User {username} has {failures} failed login attempts in the last 10 minutes',state)
+        if not failing_users: _resolve(conn,'R25',1)
     conn.commit()
