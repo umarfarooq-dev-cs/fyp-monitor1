@@ -163,7 +163,7 @@ def resolve_all(cursor, device_id):
     independent recovery conditions and must not be cleared merely because
     the device's ping targets respond again.
     """
-    icmp_rules = ('R01', 'R04', 'R05', 'R14')
+    icmp_rules = ('R01',)
     placeholders = ','.join('?' for _ in icmp_rules)
     cursor.execute(
         f"SELECT fault_id,rule_id,detected_at FROM faults "
