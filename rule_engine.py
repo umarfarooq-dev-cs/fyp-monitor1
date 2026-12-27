@@ -280,15 +280,20 @@ def evaluate_rules(conn, samples, gateways, state, service_results=(), arp_map=N
         _resolve(conn,'R20',1)
     # R23 broadcast traffic and latency evidence must both be present.
     broadcast_data=broadcast or {}
+    normalized_broadcast={}
     for vlan, info in broadcast_data.items():
-        if info.get('percent',0)>50 and info.get('latency_ms',0)>200:
+        try:
+            percent=float(info['percent']); latency=float(info['latency_ms'])
+        except (KeyError,TypeError,ValueError):
+            continue
+        normalized_broadcast[str(vlan)]={'percent':percent,'latency_ms':latency}
+        if percent>50 and latency>200:
             p=state.setdefault('R23:'+str(vlan),{'count':0}); p['count']+=1
-            if p['count']>=2: _record(conn,'R23',1,f"VLAN {vlan}: broadcast traffic {info['percent']}% and latency {info['latency_ms']} ms for 2 polls",state)
+            if p['count']>=2: _record(conn,'R23',1,f"VLAN {vlan}: broadcast traffic {percent}% and latency {latency} ms for 2 polls",state)
     known_broadcast_vlans={key[4:] for key in state if key.startswith('R23:')}
-    if broadcast_data and known_broadcast_vlans.issubset({str(v) for v in broadcast_data}) and all(
-            info.get('percent') is not None and info.get('latency_ms') is not None and
-            (info.get('percent',0)<=50 or info.get('latency_ms',0)<=200)
-            for info in broadcast_data.values()):
+    if normalized_broadcast and known_broadcast_vlans.issubset(normalized_broadcast) and all(
+            info['percent']<=50 or info['latency_ms']<=200
+            for info in normalized_broadcast.values()):
         _resolve(conn,'R23',1)
     # R24 compares subnet-derived VLAN with actual switch port VLAN telemetry.
     if switch_port_vlans is not None:
@@ -300,12 +305,16 @@ def evaluate_rules(conn, samples, gateways, state, service_results=(), arp_map=N
             except Exception: subnet_vlan=None
             expected={10:10,20:20,30:30,40:40}.get(subnet_vlan)
             if configured is not None and expected is not None:
+                try:
+                    configured_vlan=int(configured)
+                except (TypeError,ValueError):
+                    continue
                 device_id=s['device_id']
                 configured_by_device.setdefault(device_id,0)
                 configured_by_device[device_id]+=1
-                if int(configured)!=expected:
-                    mismatches_by_device.setdefault(device_id,[]).append((s,expected,configured))
-                    _record(conn,'R24',device_id,f"{s['ip']} belongs to VLAN {expected} subnet but switch port is configured for VLAN {configured}",state)
+                if configured_vlan!=expected:
+                    mismatches_by_device.setdefault(device_id,[]).append((s,expected,configured_vlan))
+                    _record(conn,'R24',device_id,f"{s['ip']} belongs to VLAN {expected} subnet but switch port is configured for VLAN {configured_vlan}",state)
         for device_id,count in configured_by_device.items():
             expected_count=4 if any(x['device_id']==device_id and x['device_type'] in ('router','core_switch') for x in samples) else 1
             if device_id not in mismatches_by_device and count==expected_count:
