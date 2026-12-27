@@ -129,7 +129,7 @@
       <div class="alert">
         <b>Manual Diagnostic</b>
         <p style="font-size:11px;color:#b4cce8">Run Ping Scan / Refresh Now performs an immediate scan of the configured 17 ping targets. Administrator access is required.</p>
-        <button class="small-btn" onclick="refreshNow()" ${IS_ADMIN ? "" : "disabled"}>Run Diagnostic Scan</button>
+        <button class="small-btn" onclick="refreshNow()" {{ '' if user and user.role == 'admin' else 'disabled' }}>Run Diagnostic Scan</button>
       </div>
     </div>
     <p style="color:#b4cce8;font-size:11px;margin:12px 0 0">The system provides explainable recommendations only; it does not automatically repair devices. Browser refresh preferences do not change server polling or service-check execution.</p>
