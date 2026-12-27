@@ -157,18 +157,40 @@ def mk_fault(cursor, device_id, rule_id, evidence, message, severity='Critical')
     return True
 
 def resolve_all(cursor, device_id):
-    cursor.execute("SELECT fault_id,rule_id,detected_at FROM faults WHERE device_id=? AND status IN ('open','acknowledged')",(device_id,))
+    """Resolve only faults whose evidence is cleared by successful ICMP recovery.
+
+    Service, VLAN-gateway, telemetry, security and configuration faults have
+    independent recovery conditions and must not be cleared merely because
+    the device's ping targets respond again.
+    """
+    icmp_rules = ('R01', 'R04', 'R05', 'R14')
+    placeholders = ','.join('?' for _ in icmp_rules)
+    cursor.execute(
+        f"SELECT fault_id,rule_id,detected_at FROM faults "
+        f"WHERE device_id=? AND rule_id IN ({placeholders}) "
+        "AND status IN ('open','acknowledged')",
+        (device_id, *icmp_rules)
+    )
     for fault_id, rule_id, detected_at in cursor.fetchall():
-        cursor.execute("UPDATE faults SET status='resolved',resolved_at=CURRENT_TIMESTAMP WHERE fault_id=?",(fault_id,))
+        cursor.execute(
+            "UPDATE faults SET status='resolved',resolved_at=CURRENT_TIMESTAMP "
+            "WHERE fault_id=? AND status IN ('open','acknowledged')",
+            (fault_id,)
+        )
+        if cursor.rowcount != 1:
+            continue
         try:
             started = datetime.fromisoformat(str(detected_at).replace('Z',''))
             elapsed = max(0, int((datetime.now() - started).total_seconds()))
         except Exception:
             elapsed = 0
         duration = f'{elapsed // 60} min {elapsed % 60} sec'
-        cursor.execute('INSERT INTO fault_history(device_id,severity,message) VALUES (?,\'Info\',?)',
-                       (device_id,f'Device recovered - Resolved in {duration} - Fault {rule_id} (R10)'))
-        log(cursor,'R10',device_id,'fired',f'Device recovered in {duration}; prior fault {rule_id}')
+        cursor.execute(
+            "INSERT INTO fault_history(device_id,severity,message) VALUES (?, 'Info', ?)",
+            (device_id, f'Device recovered - Resolved in {duration} - Fault {rule_id} (R10)')
+        )
+        log(cursor,'R10',device_id,'fired',
+            f'Device recovered in {duration}; prior fault {rule_id}')
 
 def resolve_one(cursor, device_id, rule_id):
     cursor.execute("SELECT fault_id,detected_at FROM faults WHERE device_id=? AND rule_id=? AND status IN ('open','acknowledged')",
