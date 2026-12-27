@@ -12,6 +12,7 @@ _TEMP = tempfile.TemporaryDirectory(prefix="fyp-smoke-")
 DB_PATH = str(Path(_TEMP.name) / "smoke.sqlite3")
 os.environ["DB_PATH"] = DB_PATH
 os.environ["SECRET_KEY"] = "ci-only-test-secret-not-for-deployment"
+os.environ["MONITOR_POLL_INTERVAL"] = "90"
 
 from devices import DEVICES, get_ping_targets
 from app import app
@@ -114,7 +115,7 @@ class FlaskSmokeTests(unittest.TestCase):
 
         settings = client.get("/api/settings")
         self.assertEqual(settings.status_code, 200)
-        self.assertGreaterEqual(settings.get_json()["server_poll_interval"], 30)
+        self.assertEqual(settings.get_json()["server_poll_interval"], 90)
         self.assertEqual(settings.get_json()["browser_refresh_options"], [15, 30, 60, 120])
         self.assertIn(b'id="browserRefresh"', dashboard.data)
         self.assertIn(b'id="serverPollValue"', dashboard.data)
