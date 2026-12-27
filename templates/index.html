@@ -95,7 +95,7 @@
       <p style="font-size:10px;color:#9bbde0;margin:12px 2px 0">Select a VLAN to filter its devices.</p>
     </div>
 
-    <div class="panel">
+    <div class="panel" id="reports">
       <div class="panel-head"><h2><span class="accent">ⓘ</span>System Overview</h2></div>
       <div class="overview-stats"><div><b id="overviewDevices">11</b><small>Devices</small></div><div><b>4</b><small>VLANs</small></div><div><b>17</b><small>Ping Targets</small></div><div><b>120s</b><small>Poll Interval</small></div></div>
       <p style="color:#94b8dc;font-size:10px;margin:10px 0 0">Server-side monitoring continues independently of the browser. This dashboard refreshes every 30 seconds.</p>
@@ -178,7 +178,7 @@ async function refreshNow(){if(!IS_ADMIN){toast('Administrator permission requir
 function downloadReport(){location.href='/api/report.pdf';}function exportData(){location.href='/api/export.csv';}
 function activateView(view){document.querySelectorAll('.nav a[data-view]').forEach(a=>a.classList.toggle('active',a.dataset.view===view));if(view==='devices'){filterVlan('all');$('deviceSearch').focus();}else if(view==='faults')$('faults').scrollIntoView({behavior:'smooth'});else if(view==='topology')$('topology').scrollIntoView({behavior:'smooth'});else if(view==='analytics')$('analytics').scrollIntoView({behavior:'smooth'});else if(view==='reports')$('reports').scrollIntoView({behavior:'smooth'});else if(view==='settings'){$('settings').hidden=false;$('settings').scrollIntoView({behavior:'smooth',block:'start'});}else if(view==='services'){ $('serviceMonitoring').scrollIntoView({behavior:'smooth'});loadServiceChecks(); }else $('dashboard').scrollIntoView({behavior:'smooth'});}
 document.querySelectorAll('.nav a[data-view]').forEach(a=>a.addEventListener('click',e=>{e.preventDefault();activateView(a.dataset.view);}));
-if(!IS_ADMIN){$('scanButton').disabled=true;$('scanButton').title='Administrator permission required';}
+if(!IS_ADMIN){$('scanButton').disabled=true;$('scanButton').title='Administrator permission required';$('refreshNowButton').disabled=true;$('refreshNowButton').title='Administrator permission required';}
 load();loadServiceChecks();setInterval(load,30000);setInterval(loadServiceChecks,120000);
 </script>
 </body>
