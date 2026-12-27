@@ -19,7 +19,10 @@ BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 DB = os.getenv('DB_PATH', os.path.join(BASE_DIR, 'network_monitor.db'))
 PING_COUNT = 5
 PING_TIMEOUT = 1
-POLLING_INTERVAL = 120
+try:
+    POLLING_INTERVAL = max(30, int(os.getenv('MONITOR_POLL_INTERVAL', '120')))
+except (TypeError, ValueError):
+    POLLING_INTERVAL = 120
 CHECK_INTERVAL = POLLING_INTERVAL
 GATEWAYS = {'10':'192.168.10.1','20':'192.168.20.1','30':'192.168.30.1','40':'192.168.40.1'}
 STATE_FILE = os.path.join(BASE_DIR, 'monitor_state.json')
