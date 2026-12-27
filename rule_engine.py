@@ -91,8 +91,6 @@ def evaluate_rules(conn, samples, gateways, state, service_results=(), arp_map=N
     for vlan, up in gateways.items():
         vlan=int(vlan); targets=by_vlan.get(vlan,[])
         key=f'gateway:{vlan}'; p=state.setdefault(key,{'down':0}); p['down']=p.get('down',0)+1 if not up else 0
-        if p['down']>=3: _record(conn,'R02',1,f'VLAN {vlan} gateway unreachable for 3 polls',state)
-        else: _resolve(conn,'R02',1)
         if targets and all(not x['up'] for x in targets):
             if vlan==20:
                 p=state.setdefault('R11',{'count':0}); p['count']+=1
@@ -105,6 +103,19 @@ def evaluate_rules(conn, samples, gateways, state, service_results=(), arp_map=N
         else:
             if vlan==20: state.setdefault('R11',{'count':0})['count']=0; _resolve(conn,'R11',5)
             if vlan==30: state.setdefault('R12',{'count':0})['count']=0; _resolve(conn,'R12',9)
+    # R02 represents the shared router device. Resolve it only when every
+    # VLAN gateway has recovered; a healthy VLAN must not clear another VLAN's
+    # still-active gateway fault.
+    down_vlans = [
+        str(vlan) for vlan, up in gateways.items()
+        if not up and state.get(f'gateway:{vlan}', {}).get('down', 0) >= 3
+    ]
+    if down_vlans:
+        _record(conn, 'R02', 1,
+                'VLAN gateway(s) unreachable for 3 polls: ' + ', '.join(sorted(down_vlans)),
+                state)
+    else:
+        _resolve(conn, 'R02', 1)
     if cross_vlan:
         if cross_vlan.get('reachable') is False:
             p=state.setdefault('R03',{'count':0}); p['count']+=1
