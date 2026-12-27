@@ -120,11 +120,16 @@ def evaluate_rules(conn, samples, gateways, state, service_results=(), arp_map=N
         if cross_vlan.get('reachable') is False:
             p=state.setdefault('R03',{'count':0}); p['count']+=1
             if p['count']>=3: _record(conn,'R03',1,'Gateways respond but cross-VLAN probe fails for 3 polls',state)
-        else: state.setdefault('R03',{})['count']=0; _resolve(conn,'R03',1)
-        if cross_vlan.get('inter_latency') is not None and cross_vlan.get('intra_latency') is not None and cross_vlan['inter_latency']>200 and cross_vlan['intra_latency']<20:
-            p=state.setdefault('R21',{'count':0}); p['count']+=1
-            if p['count']>=3: _record(conn,'R21',1,f"Inter-VLAN {cross_vlan['inter_latency']} ms; intra-VLAN {cross_vlan['intra_latency']} ms",state)
-        else: state.setdefault('R21',{})['count']=0; _resolve(conn,'R21',1)
+        elif cross_vlan.get('reachable') is True:
+            state.setdefault('R03',{})['count']=0
+            _resolve(conn,'R03',1)
+        if cross_vlan.get('inter_latency') is not None and cross_vlan.get('intra_latency') is not None:
+            if cross_vlan['inter_latency']>200 and cross_vlan['intra_latency']<20:
+                p=state.setdefault('R21',{'count':0}); p['count']+=1
+                if p['count']>=3: _record(conn,'R21',1,f"Inter-VLAN {cross_vlan['inter_latency']} ms; intra-VLAN {cross_vlan['intra_latency']} ms",state)
+            else:
+                state.setdefault('R21',{})['count']=0
+                _resolve(conn,'R21',1)
     # R06 root uplink: router interfaces and all VLAN endpoints unavailable.
     router_down=all(not gateways.get(str(v),False) for v in (10,20,30,40))
     endpoints_down=all(not s['up'] for s in samples if s['device_type'] not in ('router','core_switch'))
@@ -172,16 +177,21 @@ def evaluate_rules(conn, samples, gateways, state, service_results=(), arp_map=N
         all_macs = sorted({mac for poll in p['history'] for mac in poll})
         if len(all_macs) > 1:
             _record(conn, 'R16', 1, f'Duplicate IP {ip} observed with MACs {all_macs} in one or two consecutive polls', state)
-    # R17 DNS failure: DNS configured check down while its target is reachable by IP.
-    for typ,target,status,*_ in service_results:
-        if typ=='DNS':
-            p=state.setdefault('R17:'+target,{'count':0}); p['count']=p['count']+1 if status=='DOWN' else 0
-            if p['count']>=2: _record(conn,'R17',1,f'DNS lookup failed for {target} for 2 polls',state)
+    # R17 DNS failure: resolve only when DNS checks are configured and all report UP.
+    dns_checks=[x for x in service_results if x[0]=='DNS']
+    for typ,target,status,*_ in dns_checks:
+        p=state.setdefault('R17:'+target,{'count':0}); p['count']=p['count']+1 if status=='DOWN' else 0
+        if p['count']>=2: _record(conn,'R17',1,f'DNS lookup failed for {target} for 2 polls',state)
+    if dns_checks and all(x[2]=='UP' for x in dns_checks):
+        _resolve(conn,'R17',1)
     # R18 DHCP: explicit DHCP check fails or observed APIPA address.
-    dhcp_down=any(t=='DHCP' and st=='DOWN' for t,_,st,*_ in service_results)
+    dhcp_checks=[x for x in service_results if x[0]=='DHCP']
+    dhcp_down=any(x[2]=='DOWN' for x in dhcp_checks)
     apipa=[s for s in samples if str(s.get('assigned_ip') or '').startswith('169.254.')]
     p=state.setdefault('R18',{'count':0}); p['count']=p['count']+1 if (dhcp_down or apipa) else 0
     if p['count']>=2: _record(conn,'R18',1,'DHCP check failed or client received APIPA address for 2 polls',state)
+    elif dhcp_checks and all(x[2]=='UP' for x in dhcp_checks) and not apipa:
+        _resolve(conn,'R18',1)
     # R19 CPU and R20 router/switch interface state history require SNMP/configured telemetry.
     for s in samples:
         cpu=s.get('snmp_cpu')
