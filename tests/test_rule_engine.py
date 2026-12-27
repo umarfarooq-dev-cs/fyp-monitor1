@@ -352,3 +352,50 @@ def test_r13_server_room_fault_needs_all_infrastructure_targets_up():
 test_r06_root_uplink_requires_full_recovery_before_resolution()
 test_r09_vlan_wide_fault_needs_all_targets_recovered()
 test_r13_server_room_fault_needs_all_infrastructure_targets_up()
+
+
+def test_core_switch_r01_waits_for_all_four_interface_targets():
+    c=sqlite3.connect(':memory:'); c.execute('PRAGMA foreign_keys=ON')
+    c.executescript(schema); c.executescript(seed); _insert_rule_test_devices(c)
+    c.execute("INSERT INTO faults(device_id,rule_id,status,evidence) VALUES (2,'R01','open','Core switch unreachable')")
+    ips=['192.168.10.2','192.168.20.2','192.168.30.2','192.168.40.2']
+    samples=[{'device_id':2,'name':'Core-Switch-SW1','ip':ip,'device_type':'core_switch',
+              'vlan':10*(i+1) if i==0 else [10,20,30,40][i],
+              'up':i==0,'status':'UP' if i==0 else 'DOWN',
+              'latency':10 if i==0 else None,'loss':0 if i==0 else 100,
+              'gateway_up':True} for i,ip in enumerate(ips)]
+    state={}; gateways={'10':True,'20':True,'30':True,'40':True}
+    evaluate_rules(c,samples,gateways,state)
+    active=c.execute("SELECT COUNT(*) FROM faults WHERE rule_id='R01' AND device_id=2 AND status IN ('open','acknowledged')").fetchone()[0]
+    if active!=1: raise AssertionError('One healthy switch interface must not clear R01 while other interfaces remain down')
+    healthy=[dict(x,up=True,status='UP',latency=10,loss=0) for x in samples]
+    evaluate_rules(c,healthy,gateways,state)
+    active=c.execute("SELECT COUNT(*) FROM faults WHERE rule_id='R01' AND device_id=2 AND status IN ('open','acknowledged')").fetchone()[0]
+    if active: raise AssertionError('R01 should clear after all four core-switch interfaces are UP')
+    print('Core-switch R01 complete recovery: PASS')
+
+
+def test_r19_router_cpu_uses_all_interfaces_before_recovery():
+    c=sqlite3.connect(':memory:'); c.execute('PRAGMA foreign_keys=ON')
+    c.executescript(schema); c.executescript(seed); _insert_rule_test_devices(c)
+    ips=['192.168.10.1','192.168.20.1','192.168.30.1','192.168.40.1']
+    gateways={'10':True,'20':True,'30':True,'40':True}; state={}
+    samples=[{'device_id':1,'name':'Main-Router','ip':ip,'device_type':'router',
+              'vlan':[10,20,30,40][i],'up':True,'status':'UP','latency':10,'loss':0,
+              'gateway_up':True,'snmp_cpu':90} for i,ip in enumerate(ips)]
+    for _ in range(3): evaluate_rules(c,samples,gateways,state)
+    active=c.execute("SELECT COUNT(*) FROM faults WHERE rule_id='R19' AND status IN ('open','acknowledged')").fetchone()[0]
+    if active!=1: raise AssertionError('R19 should fire after sustained high CPU telemetry')
+    mixed=[dict(x,snmp_cpu=20 if i==0 else 90) for i,x in enumerate(samples)]
+    evaluate_rules(c,mixed,gateways,state)
+    active=c.execute("SELECT COUNT(*) FROM faults WHERE rule_id='R19' AND status IN ('open','acknowledged')").fetchone()[0]
+    if active!=1: raise AssertionError('One healthy router interface must not clear shared R19 while other interfaces remain high')
+    healthy=[dict(x,snmp_cpu=20) for x in samples]
+    evaluate_rules(c,healthy,gateways,state)
+    active=c.execute("SELECT COUNT(*) FROM faults WHERE rule_id='R19' AND status IN ('open','acknowledged')").fetchone()[0]
+    if active: raise AssertionError('R19 should clear only when all four router CPU samples are healthy')
+    print('R19 aggregate CPU recovery: PASS')
+
+
+test_core_switch_r01_waits_for_all_four_interface_targets()
+test_r19_router_cpu_uses_all_interfaces_before_recovery()
