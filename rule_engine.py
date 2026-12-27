@@ -161,7 +161,8 @@ def evaluate_rules(conn, samples, gateways, state, service_results=(), arp_map=N
             if p['count']>=3: _record(conn,'R07',2,f"Core-switch {s['ip']} down while VLAN gateway is UP",state)
         elif s['up']:
             state.setdefault('R07:'+str(s['vlan']),{'count':0})['count']=0
-        # R08/R22 service checks tied to the endpoint by target string/IP
+    # R08/R22 service checks tied to each reachable endpoint by target string/IP.
+    for s in samples:
         if s['up']:
             def matches_web_target(check_type, target):
                 try:
