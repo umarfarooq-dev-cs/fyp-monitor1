@@ -7,7 +7,7 @@ schema=pathlib.Path('schema-1.sql').read_text(); seed=pathlib.Path('seed-rules.s
 def run(rule):
  c=sqlite3.connect(':memory:'); c.execute('PRAGMA foreign_keys=ON'); c.executescript(schema); c.executescript(seed)
  for i,d in enumerate(DEVICES,1): c.execute('insert into devices(device_id,device_name,ip_address,device_type,vlan_id,status) values(?,?,?,?,?,?)',(i,d.name,d.ip,d.type,d.vlan,'UNKNOWN'))
- st={}; good={'device_id':4,'name':'Admin-PC1','ip':'192.168.10.11','device_type':'pc','vlan':10,'up':True,'status':'UP','latency':10,'loss':0,'gateway_up':True,'was_down':False,'assigned_ip':None}
+ st={}; good={'device_id':3,'name':'Admin-PC1','ip':'192.168.10.11','device_type':'pc','vlan':10,'up':True,'status':'UP','latency':10,'loss':0,'gateway_up':True,'was_down':False,'assigned_ip':None}
  samples=[good.copy()]; gw={'10':True,'20':True,'30':True,'40':True}; sv=[]; kw={}
  if rule=='R01': samples[0].update(up=False,status='DOWN',loss=100); [evaluate_rules(c,samples,gw,st) for _ in range(3)]
  elif rule=='R02': gw['10']=False; [evaluate_rules(c,samples,gw,st) for _ in range(3)]
@@ -18,7 +18,7 @@ def run(rule):
   samples=[dict(good,up=False,status='DOWN') for _ in range(4)]; gw={str(v):False for v in (10,20,30,40)}; evaluate_rules(c,samples,gw,st)
  elif rule=='R07': samples=[dict(good,device_id=2,name='Core-Switch',ip='192.168.10.2',device_type='core_switch',up=False,status='DOWN')]; [evaluate_rules(c,samples,gw,st) for _ in range(3)]
  elif rule=='R08': sv=[('HTTP','http://192.168.10.11/health','DOWN',1,'down')]; [evaluate_rules(c,samples,gw,st,sv) for _ in range(2)]
- elif rule=='R09': samples=[dict(good,up=False,status='DOWN'),dict(good,device_id=2,ip='192.168.10.2',up=False,status='DOWN'),dict(good,device_id=5,ip='192.168.10.12',up=False,status='DOWN')]; evaluate_rules(c,samples,gw,st)
+ elif rule=='R09': samples=[dict(good,up=False,status='DOWN'),dict(good,device_id=2,ip='192.168.10.2',up=False,status='DOWN'),dict(good,device_id=4,ip='192.168.10.12',up=False,status='DOWN')]; evaluate_rules(c,samples,gw,st)
  elif rule=='R10': samples[0]['was_down']=True; evaluate_rules(c,samples,gw,st)
  elif rule in ('R11','R12'):
   v=20 if rule=='R11' else 30; samples=[dict(good,vlan=v,up=False,status='DOWN',ip=f'192.168.{v}.11'),dict(good,vlan=v,up=False,status='DOWN',ip=f'192.168.{v}.12'),dict(good,vlan=v,up=False,status='DOWN',ip=f'192.168.{v}.1')]; [evaluate_rules(c,samples,gw,st) for _ in range(3)]
