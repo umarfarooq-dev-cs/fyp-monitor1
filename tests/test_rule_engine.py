@@ -147,9 +147,12 @@ def test_ping_recovery_does_not_clear_independent_service_faults():
     c.execute("INSERT INTO faults(device_id,rule_id,status,evidence) VALUES (3,'R01','open','ICMP outage')")
     c.execute("INSERT INTO faults(device_id,rule_id,status,evidence) VALUES (3,'R08','open','HTTP service down')")
     c.execute("INSERT INTO faults(device_id,rule_id,status,evidence) VALUES (3,'R17','acknowledged','DNS failure')")
+    c.execute("INSERT INTO faults(device_id,rule_id,status,evidence) VALUES (3,'R04','open','High latency')")
+    c.execute("INSERT INTO faults(device_id,rule_id,status,evidence) VALUES (3,'R05','open','Packet loss')")
+    c.execute("INSERT INTO faults(device_id,rule_id,status,evidence) VALUES (3,'R14','open','Link flapping')")
     resolve_all(c.cursor(),3)
     statuses=dict(c.execute("SELECT rule_id,status FROM faults WHERE device_id=3").fetchall())
-    if statuses != {'R01':'resolved','R08':'open','R17':'acknowledged'}:
+    if statuses != {'R01':'resolved','R08':'open','R17':'acknowledged','R04':'open','R05':'open','R14':'open'}:
         raise AssertionError(f'ICMP recovery must not clear service faults: {statuses}')
     history=c.execute("SELECT COUNT(*) FROM fault_history WHERE device_id=3 AND message LIKE '%Device recovered%'").fetchone()[0]
     firings=c.execute("SELECT COUNT(*) FROM rule_firings WHERE device_id=3 AND rule_id='R10'").fetchone()[0]
