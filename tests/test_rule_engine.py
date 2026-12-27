@@ -137,4 +137,28 @@ def test_r02_gateway_fault_survives_other_vlan_recovery():
     print('R02 multi-VLAN gateway recovery regression: PASS')
 
 test_r02_gateway_fault_survives_other_vlan_recovery()
+def test_ping_recovery_does_not_clear_independent_service_faults():
+    c=sqlite3.connect(':memory:')
+    c.execute('PRAGMA foreign_keys=ON')
+    c.executescript(schema); c.executescript(seed)
+    for i,d in enumerate(DEVICES,1):
+        c.execute('insert into devices(device_id,device_name,ip_address,device_type,vlan_id,status) values(?,?,?,?,?,?)',
+                  (i,d.name,d.ip,d.type,d.vlan,'UNKNOWN'))
+    c.execute("INSERT INTO faults(device_id,rule_id,status,evidence) VALUES (3,'R01','open','ICMP outage')")
+    c.execute("INSERT INTO faults(device_id,rule_id,status,evidence) VALUES (3,'R08','open','HTTP service down')")
+    c.execute("INSERT INTO faults(device_id,rule_id,status,evidence) VALUES (3,'R17','acknowledged','DNS failure')")
+    resolve_all(c.cursor(),3)
+    statuses=dict(c.execute("SELECT rule_id,status FROM faults WHERE device_id=3").fetchall())
+    if statuses != {'R01':'resolved','R08':'open','R17':'acknowledged'}:
+        raise AssertionError(f'ICMP recovery must not clear service faults: {statuses}')
+    history=c.execute("SELECT COUNT(*) FROM fault_history WHERE device_id=3 AND message LIKE '%Device recovered%'").fetchone()[0]
+    firings=c.execute("SELECT COUNT(*) FROM rule_firings WHERE device_id=3 AND rule_id='R10'").fetchone()[0]
+    if (history,firings)!=(1,1):
+        raise AssertionError(f'Expected one recovery event for the ICMP fault; got {(history,firings)}')
+    resolve_all(c.cursor(),3)
+    history_again=c.execute("SELECT COUNT(*) FROM fault_history WHERE device_id=3 AND message LIKE '%Device recovered%'").fetchone()[0]
+    if history_again != 1:
+        raise AssertionError('Repeated monitor cycle must not duplicate the same recovery event')
+    print('ICMP recovery isolation/idempotency: PASS')
 
+test_ping_recovery_does_not_clear_independent_service_faults()
