@@ -37,6 +37,49 @@ class FlaskSmokeTests(unittest.TestCase):
     def tearDownClass(cls):
         _TEMP.cleanup()
 
+    def test_legacy_monitor_removal_preserves_history_and_foreign_keys(self):
+        from devices import normalize_legacy_device_rows
+        legacy = sqlite3.connect(":memory:")
+        legacy.execute("PRAGMA foreign_keys=ON")
+        legacy.executescript((ROOT / "schema-1.sql").read_text(encoding="utf-8"))
+        legacy.executescript((ROOT / "seed-rules.sql").read_text(encoding="utf-8"))
+        old_names = [
+            ("Main-Router","router","192.168.10.1",10),
+            ("Core-Switch","core_switch","192.168.10.2",10),
+            ("Monitoring-Node","monitor","127.0.0.1",20),
+            ("Admin-PC1","pc","192.168.10.11",10),
+            ("Admin-PC2","pc","192.168.10.12",10),
+            ("Lab-PC1","pc","192.168.20.15",20),
+            ("Lab-PC2","pc","192.168.20.12",20),
+            ("Lab-PC3","pc","192.168.20.13",20),
+            ("Lab-PC4","pc","192.168.20.14",20),
+            ("Library-PC1","pc","192.168.30.11",30),
+            ("Library-PC2","pc","192.168.30.12",30),
+            ("Server-PC","server","192.168.40.11",40),
+        ]
+        for device_id, row in enumerate(old_names, 1):
+            legacy.execute(
+                "INSERT INTO devices(device_id,device_name,device_type,ip_address,vlan_id,status) VALUES (?,?,?,?,?,?)",
+                (device_id,row[0],row[1],row[2],row[3],"UNKNOWN"),
+            )
+        legacy.execute("INSERT INTO metrics(device_id,icmp_status) VALUES (4,1)")
+        legacy.execute("INSERT INTO faults(device_id,rule_id,status,evidence) VALUES (4,'R01','open','legacy test')")
+        legacy.execute("INSERT INTO fault_history(device_id,severity,message) VALUES (4,'Critical','legacy alert')")
+        legacy.execute("INSERT INTO rule_firings(rule_id,device_id,result,details) VALUES ('R01',4,'fired','legacy')")
+        legacy.execute("INSERT INTO metrics_hourly(device_id,hour_start,up_count,down_count) VALUES (4,'2026-12-27 01:00:00',1,0)")
+        legacy.execute("INSERT INTO test_scenarios(scenario_name,injected_device_id,expected_rule_id) VALUES ('legacy scenario',3,'R01')")
+        scenario_id = legacy.execute("SELECT scenario_id FROM test_scenarios").fetchone()[0]
+        legacy.execute("INSERT INTO test_results(scenario_id,run_number,ground_truth,outcome) VALUES (?,1,'fault','TP')",(scenario_id,))
+        normalize_legacy_device_rows(legacy.cursor())
+        self.assertEqual(legacy.execute("SELECT COUNT(*) FROM devices").fetchone()[0],11)
+        self.assertEqual(legacy.execute("SELECT COUNT(*) FROM devices WHERE device_name='Monitoring-Node'").fetchone()[0],0)
+        self.assertEqual(legacy.execute("SELECT device_name FROM devices WHERE device_id=3").fetchone()[0],"Admin-PC1")
+        self.assertEqual(legacy.execute("SELECT device_id FROM faults WHERE evidence='legacy test'").fetchone()[0],3)
+        self.assertIsNone(legacy.execute("SELECT injected_device_id FROM test_scenarios WHERE scenario_name='legacy scenario'").fetchone()[0])
+        self.assertEqual(legacy.execute("SELECT COUNT(*) FROM test_results").fetchone()[0],1)
+        self.assertEqual(legacy.execute("PRAGMA foreign_key_check").fetchall(),[])
+        legacy.close()
+
     def test_topology_and_http_routes(self):
         self.assertEqual(len(DEVICES), 11)
         self.assertNotIn("Monitoring-Node", [device.name for device in DEVICES])
