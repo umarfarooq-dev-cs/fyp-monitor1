@@ -3,7 +3,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from devices import DEVICES
 from rule_engine import evaluate_rules
-from monitor_db import resolve_all
+from monitor_db import get_recent_login_failures, resolve_all
 schema=pathlib.Path('schema-1.sql').read_text(); seed=pathlib.Path('seed-rules.sql').read_text()
 def run(rule):
  c=sqlite3.connect(':memory:'); c.execute('PRAGMA foreign_keys=ON'); c.executescript(schema); c.executescript(seed)
@@ -466,3 +466,21 @@ def test_rule_engine_emits_one_r10_event_on_real_r01_recovery():
 
 
 test_rule_engine_emits_one_r10_event_on_real_r01_recovery()
+
+
+def test_r25_login_failure_window_is_exactly_ten_minutes():
+    c=sqlite3.connect(':memory:')
+    c.execute('CREATE TABLE users(user_id INTEGER, username TEXT, login_fail_count INTEGER, last_fail_at TEXT)')
+    c.execute("INSERT INTO users VALUES (1,'recent',7,datetime('now','-5 minutes'))")
+    c.execute("INSERT INTO users VALUES (2,'old',9,datetime('now','-15 minutes'))")
+    c.execute("INSERT INTO users VALUES (3,'future',10,datetime('now','+2 minutes'))")
+    result=get_recent_login_failures(c.cursor())
+    if result != [(1,'recent',7)]:
+        raise AssertionError(f'R25 must include only failures in the last 10 minutes; got {result}')
+    missing=sqlite3.connect(':memory:')
+    if get_recent_login_failures(missing.cursor()) is not None:
+        raise AssertionError('Unavailable auth telemetry must remain unavailable, not look like zero failures')
+    print('R25 ten-minute time window/telemetry availability: PASS')
+
+
+test_r25_login_failure_window_is_exactly_ten_minutes()
