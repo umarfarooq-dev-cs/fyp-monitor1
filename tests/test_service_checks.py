@@ -1,0 +1,60 @@
+"""Offline unit tests for explicitly configured service checks."""
+import importlib
+import os
+import unittest
+from unittest.mock import patch
+from urllib.error import HTTPError
+
+import service_checks
+
+
+class ServiceCheckTests(unittest.TestCase):
+    def test_tcp_check_records_success(self):
+        with patch.dict(os.environ, {"TCP_CHECKS": "Web@192.0.2.10:8080"}, clear=True):
+            with patch("service_checks.socket.create_connection") as connect:
+                results = service_checks.run_configured_checks()
+        self.assertEqual(len(results), 1)
+        self.assertEqual(results[0][0:3], ("TCP", "192.0.2.10:8080", "UP"))
+        connect.assert_called_once()
+
+    def test_http_server_error_is_down(self):
+        error = HTTPError("http://192.0.2.20/health", 503, "Unavailable", {}, None)
+        with patch.dict(os.environ, {"HTTP_CHECKS": "http://192.0.2.20/health"}, clear=True):
+            with patch("service_checks.urllib.request.urlopen", side_effect=error):
+                results = service_checks.run_configured_checks()
+        self.assertEqual(results[0][0:3], ("HTTP", "http://192.0.2.20/health", "DOWN"))
+        self.assertIn("503", results[0][4])
+
+    def test_dns_check_uses_configured_server_and_name(self):
+        with patch.dict(os.environ, {
+            "DNS_SERVER": "192.0.2.53",
+            "DNS_QUERY_NAME": "lab.example.test",
+        }, clear=True):
+            with patch("service_checks._dns_query", return_value="DNS response received") as query:
+                results = service_checks.run_configured_checks()
+        query.assert_called_once_with("192.0.2.53", "lab.example.test")
+        self.assertEqual(results[0][0:3], ("DNS", "192.0.2.53 -> lab.example.test", "UP"))
+
+    def test_dhcp_missing_optional_utility_is_reported(self):
+        with patch.dict(os.environ, {"DHCP_SERVER": "192.0.2.54"}, clear=True):
+            with patch("service_checks.shutil.which", return_value=None):
+                results = service_checks.run_configured_checks()
+        self.assertEqual(results[0][0:3], ("DHCP", "192.0.2.54", "DOWN"))
+        self.assertIn("dhcping", results[0][4])
+
+    def test_service_timeout_reads_environment_and_is_bounded(self):
+        original = service_checks.TIMEOUT
+        try:
+            with patch.dict(os.environ, {"SERVICE_CHECK_TIMEOUT": "5.5"}, clear=True):
+                importlib.reload(service_checks)
+                self.assertEqual(service_checks.TIMEOUT, 5.5)
+            with patch.dict(os.environ, {"SERVICE_CHECK_TIMEOUT": "999"}, clear=True):
+                importlib.reload(service_checks)
+                self.assertEqual(service_checks.TIMEOUT, 30.0)
+        finally:
+            with patch.dict(os.environ, {"SERVICE_CHECK_TIMEOUT": str(original)}, clear=True):
+                importlib.reload(service_checks)
+
+
+if __name__ == "__main__":
+    unittest.main()
