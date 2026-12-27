@@ -98,15 +98,15 @@ def evaluate_rules(conn, samples, gateways, state, service_results=(), arp_map=N
         if targets and all(not x['up'] for x in targets):
             if vlan==20:
                 p=state.setdefault('R11',{'count':0}); p['count']+=1
-                if p['count']>=3: _record(conn,'R11',6,'All configured Lab VLAN 20 targets are down for 3 polls',state)
+                if p['count']>=3: _record(conn,'R11',5,'All configured Lab VLAN 20 targets are down for 3 polls',state)
             if vlan==30:
                 p=state.setdefault('R12',{'count':0}); p['count']+=1
-                if p['count']>=3: _record(conn,'R12',10,'All configured Library VLAN 30 targets are down for 3 polls',state)
-            if vlan==40 and all(not x['up'] for x in targets if x['ip'] in ('192.168.40.1','192.168.40.2','192.168.40.11')): _record(conn,'R13',12,'Server-room gateway, core-switch interface and server are down',state)
+                if p['count']>=3: _record(conn,'R12',9,'All configured Library VLAN 30 targets are down for 3 polls',state)
+            if vlan==40 and all(not x['up'] for x in targets if x['ip'] in ('192.168.40.1','192.168.40.2','192.168.40.11')): _record(conn,'R13',11,'Server-room gateway, core-switch interface and server are down',state)
             if len(targets)>=3: _record(conn,'R09',targets[0]['device_id'],f'All {len(targets)} configured endpoints in VLAN {vlan} are down',state)
         else:
-            if vlan==20: state.setdefault('R11',{'count':0})['count']=0; _resolve(conn,'R11',6)
-            if vlan==30: state.setdefault('R12',{'count':0})['count']=0; _resolve(conn,'R12',10)
+            if vlan==20: state.setdefault('R11',{'count':0})['count']=0; _resolve(conn,'R11',5)
+            if vlan==30: state.setdefault('R12',{'count':0})['count']=0; _resolve(conn,'R12',9)
     if cross_vlan:
         if cross_vlan.get('reachable') is False:
             p=state.setdefault('R03',{'count':0}); p['count']+=1
