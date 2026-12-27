@@ -89,12 +89,14 @@ def evaluate_rules(conn, samples, gateways, state, service_results=(), arp_map=N
         if s.get('up'): _resolve(conn,'R01',s['device_id'])
     # Resolve performance/stability faults only from complete, measured healthy samples.
     for device_id, device_samples in by_device.items():
-        if device_samples and all(x.get('latency') is not None and x['latency'] <= 200 for x in device_samples):
+        expected_count=4 if device_samples[0]['device_type'] in ('router','core_switch') else 1
+        complete=len({x['ip'] for x in device_samples})==expected_count
+        if complete and all(x.get('latency') is not None and x['latency'] <= 200 for x in device_samples):
             _resolve(conn,'R04',device_id)
-        if device_samples and all(x.get('loss') is not None and x['loss'] <= 5 for x in device_samples):
+        if complete and all(x.get('loss') is not None and x['loss'] <= 5 for x in device_samples):
             _resolve(conn,'R05',device_id)
         histories=[state.get('target:'+x['ip'],{}) for x in device_samples]
-        if histories and all(len(p.get('history',[]))==5 and p.get('flaps',0)<=3 for p in histories):
+        if complete and histories and all(len(p.get('history',[]))==5 and p.get('flaps',0)<=3 for p in histories):
             _resolve(conn,'R14',device_id)
     # Gateway, VLAN and routing rules
     for vlan, up in gateways.items():
@@ -114,13 +116,17 @@ def evaluate_rules(conn, samples, gateways, state, service_results=(), arp_map=N
                     _record(conn,'R13',observed['192.168.40.11']['device_id'],'Server-room gateway, core-switch interface and server are down',state)
             if len(targets)>=3: _record(conn,'R09',targets[0]['device_id'],f'All {len(targets)} configured endpoints in VLAN {vlan} are down',state)
         else:
-            if vlan==20: state.setdefault('R11',{'count':0})['count']=0; _resolve(conn,'R11',5)
-            if vlan==30: state.setdefault('R12',{'count':0})['count']=0; _resolve(conn,'R12',9)
-            if targets: _resolve(conn,'R09',targets[0]['device_id'])
+            all_targets_up=bool(targets) and all(x['up'] for x in targets)
+            if vlan==20 and all_targets_up:
+                state.setdefault('R11',{'count':0})['count']=0; _resolve(conn,'R11',5)
+            if vlan==30 and all_targets_up:
+                state.setdefault('R12',{'count':0})['count']=0; _resolve(conn,'R12',9)
+            if all_targets_up:
+                _resolve(conn,'R09',targets[0]['device_id'])
             if vlan==40:
                 required={'192.168.40.1','192.168.40.2','192.168.40.11'}
                 observed={x['ip']:x for x in targets}
-                if required.issubset(observed) and any(observed[ip]['up'] for ip in required):
+                if required.issubset(observed) and all(observed[ip]['up'] for ip in required):
                     _resolve(conn,'R13',observed['192.168.40.11']['device_id'])
     # R02 represents the shared router device. Resolve it only when every
     # VLAN gateway has recovered; a healthy VLAN must not clear another VLAN's
@@ -155,7 +161,8 @@ def evaluate_rules(conn, samples, gateways, state, service_results=(), arp_map=N
     router_down=gateway_data_complete and all(not gateways.get(str(v),False) for v in (10,20,30,40))
     endpoints_down=bool(endpoint_samples) and all(not x['up'] for x in endpoint_samples)
     if router_down and endpoints_down: _record(conn,'R06',1,'All router VLAN interfaces and all monitored endpoints are down',state)
-    elif gateway_data_complete and endpoint_samples: _resolve(conn,'R06',1)
+    elif gateway_data_complete and endpoint_samples and all(gateways.get(str(v)) is True for v in (10,20,30,40)) and all(x['up'] for x in endpoint_samples):
+        _resolve(conn,'R06',1)
     # R07 core-switch fault is shared across VLAN interfaces; do not clear it
     # until every monitored core-switch interface target has recovered.
     core_targets=[x for x in samples if x['device_type']=='core_switch' and x['ip'].endswith('.2')]
@@ -192,13 +199,15 @@ def evaluate_rules(conn, samples, gateways, state, service_results=(), arp_map=N
             elif matching_web_checks and all(st == 'UP' for _,_,st in matching_web_checks):
                 _resolve(conn,'R08',s['device_id'])
                 if s['device_type']=='server': _resolve(conn,'R22',s['device_id'])
-    if core_targets and all(x['up'] for x in core_targets):
+    core_vlan_coverage={int(x['vlan']) for x in core_targets}
+    if len(core_targets)==4 and core_vlan_coverage=={10,20,30,40} and all(x['up'] for x in core_targets):
         _resolve(conn,'R07',2)
     # R15 partial VLAN reachability after three polls
+    observed_vlans={int(v) for v in by_vlan}
     vlan_up=[any(x['up'] for x in by_vlan[v]) for v in sorted(by_vlan)]
     p=state.setdefault('R15_partial',{'count':0}); mixed=bool(vlan_up and any(vlan_up) and not all(vlan_up)); p['count']=p['count']+1 if mixed else 0
     if p['count']>=3: _record(conn,'R15',1,'Some VLANs are reachable while other VLANs are unreachable',state)
-    elif vlan_up: _resolve(conn,'R15',1)
+    elif observed_vlans=={10,20,30,40} and vlan_up and all(vlan_up): _resolve(conn,'R15',1)
     # R16: retain a short MAC history because a host ARP cache usually shows
     # only one current MAC per IP; a duplicate may appear as an alternating entry.
     arp_observations=arp_map or {}
