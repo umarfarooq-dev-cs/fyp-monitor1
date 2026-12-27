@@ -334,12 +334,8 @@ def _insert_rule_test_devices(conn):
 def test_r06_root_uplink_requires_full_recovery_before_resolution():
     c=sqlite3.connect(':memory:'); c.execute('PRAGMA foreign_keys=ON')
     c.executescript(schema); c.executescript(seed); _insert_rule_test_devices(c)
-    endpoints=[
-        {'device_id':3,'name':'Admin-PC1','ip':'192.168.10.11','device_type':'pc','vlan':10,'up':False,'status':'DOWN','latency':None,'loss':100,'gateway_up':False},
-        {'device_id':5,'name':'Lab-PC1','ip':'192.168.20.15','device_type':'pc','vlan':20,'up':False,'status':'DOWN','latency':None,'loss':100,'gateway_up':False},
-        {'device_id':9,'name':'Library-PC1','ip':'192.168.30.11','device_type':'pc','vlan':30,'up':False,'status':'DOWN','latency':None,'loss':100,'gateway_up':False},
-        {'device_id':11,'name':'Server-PC','ip':'192.168.40.11','device_type':'server','vlan':40,'up':False,'status':'DOWN','latency':None,'loss':100,'gateway_up':False},
-    ]
+    endpoints=[dict(x,up=False,status='DOWN',latency=None,loss=100,gateway_up=False)
+               for x in _canonical_endpoint_samples()]
     state={}; down={'10':False,'20':False,'30':False,'40':False}
     evaluate_rules(c,endpoints,down,state)
     def active():
