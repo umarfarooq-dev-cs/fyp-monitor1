@@ -228,6 +228,21 @@ def health():
     return jsonify({'status': 'ok', 'db_exists': os.path.exists(app.config['DATABASE']),
                     'time': datetime.now().isoformat()})
 
+@app.route('/api/settings')
+@login_required
+def api_settings():
+    """Expose safe runtime timing settings; never return environment secrets."""
+    try:
+        from monitor_db import POLLING_INTERVAL
+        return jsonify({
+            'server_poll_interval': int(POLLING_INTERVAL),
+            'browser_refresh_options': [15, 30, 60, 120],
+            'server_poll_configurable': True,
+        })
+    except Exception:
+        logger.exception('settings status unavailable')
+        return jsonify({'error': 'Settings status unavailable'}), 500
+
 @app.route('/api/overview')
 @login_required
 def api_overview():
