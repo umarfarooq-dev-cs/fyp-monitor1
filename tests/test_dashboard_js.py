@@ -57,8 +57,8 @@ class DashboardTemplateTests(unittest.TestCase):
 
     def test_standalone_section_static_element_references_exist(self):
         source = SECTION_TEMPLATE.read_text(encoding="utf-8")
-        declared_ids = set(re.findall(r'\\bid="([^"]+)"', source))
-        referenced_ids = set(re.findall(r"document\\.getElementById\\('([^']+)'\\)", source))
+        declared_ids = set(re.findall(r'\bid="([^"]+)"', source))
+        referenced_ids = set(re.findall(r"document\.getElementById\('([^']+)'\\)", source))
         missing = sorted(referenced_ids - declared_ids)
         self.assertEqual(missing, [], f"Standalone page references missing element IDs: {missing}")
 
