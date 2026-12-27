@@ -34,7 +34,7 @@ def run(rule):
  elif rule=='R20':
   for v in ['UP','DOWN','UP','DOWN','UP']: kw['interface_states']={'e0/0.10':v}; evaluate_rules(c,samples,gw,st,**kw)
  elif rule=='R21': kw['cross_vlan']={'reachable':True,'inter_latency':250,'intra_latency':10}; [evaluate_rules(c,samples,gw,st,**kw) for _ in range(3)]
- elif rule=='R22': samples=[dict(good,device_id=12,name='Server-PC',ip='192.168.40.11',device_type='server',vlan=40)]; sv=[('TCP','192.168.40.11:80','DOWN',1,'fail')]; [evaluate_rules(c,samples,gw,st,sv) for _ in range(2)]
+ elif rule=='R22': samples=[dict(good,device_id=11,name='Server-PC',ip='192.168.40.11',device_type='server',vlan=40)]; sv=[('TCP','192.168.40.11:80','DOWN',1,'fail')]; [evaluate_rules(c,samples,gw,st,sv) for _ in range(2)]
  elif rule=='R23': kw['broadcast']={10:{'percent':60,'latency_ms':250}}; [evaluate_rules(c,samples,gw,st,**kw) for _ in range(2)]
  elif rule=='R24': kw['switch_port_vlans']={'192.168.10.11':20}; evaluate_rules(c,samples,gw,st,**kw)
  elif rule=='R25': kw['login_failures']=[(1,'demo',6)]; evaluate_rules(c,samples,gw,st,**kw)
