@@ -310,7 +310,7 @@ def main():
             print(f'Ignoring invalid {name} JSON configuration',flush=True); return {}
     login_failures=None
     try:
-        rows=cursor.execute("SELECT user_id,username,login_fail_count,last_fail_at FROM users WHERE last_fail_at IS NOT NULL AND julianday('now')-julianday(last_fail_at) <= 600").fetchall()
+        rows=cursor.execute("SELECT user_id,username,login_fail_count,last_fail_at FROM users WHERE last_fail_at IS NOT NULL AND (julianday('now')-julianday(last_fail_at))*86400 BETWEEN 0 AND 600").fetchall()
         login_failures=[(r[0],r[1],r[2]) for r in rows]
     except sqlite3.Error:
         # Missing authentication telemetry must not be interpreted as recovery.
