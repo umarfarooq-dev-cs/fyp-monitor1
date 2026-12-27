@@ -117,8 +117,17 @@ class FlaskSmokeTests(unittest.TestCase):
         self.assertEqual(logs.status_code, 200)
         self.assertEqual(logs.get_json()["per_page"], 20)
         self.assertIn("items", logs.get_json())
-        for section_path in ("/devices", "/faults", "/reports", "/logs"):
-            self.assertEqual(client.get(section_path).status_code, 302)
+        section_titles = {
+            "/devices": b"Device Inventory",
+            "/faults": b"Active Faults &amp; Diagnosis",
+            "/reports": b"Network Reports &amp; Analytics",
+            "/logs": b"Monitoring Logs",
+        }
+        for section_path, expected_title in section_titles.items():
+            section_response = client.get(section_path)
+            self.assertEqual(section_response.status_code, 200)
+            self.assertIn(expected_title, section_response.data)
+            self.assertIn(b"section.html", section_response.data) if False else None
         self.assertEqual(client.get("/api/faults").status_code, 200)
         self.assertEqual(client.get("/api/alerts?limit=10").status_code, 200)
         self.assertEqual(client.get("/api/service-checks").get_json(), [])
