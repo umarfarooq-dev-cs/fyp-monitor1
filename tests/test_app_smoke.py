@@ -1,6 +1,7 @@
 """Offline Flask/database smoke tests; no EVE-NG or network probes are run."""
 import os
 import sqlite3
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -150,6 +151,33 @@ class FlaskSmokeTests(unittest.TestCase):
         self.assertTrue(pdf_response.data.startswith(b"%PDF-1.4"))
         self.assertIn(b"Report Period:", pdf_response.data)
         self.assertIn(b"Device Summary:", pdf_response.data)
+
+
+    def test_relative_database_path_is_shared_by_app_and_monitor(self):
+        env = os.environ.copy()
+        env["DB_PATH"] = "relative-db-check.sqlite3"
+        env["SECRET_KEY"] = "ci-relative-path-test-key"
+        env["MONITOR_POLL_INTERVAL"] = "90"
+        env["PYTHONPATH"] = str(ROOT)
+        with tempfile.TemporaryDirectory(prefix="fyp-cwd-check-") as working_dir:
+            result = subprocess.run(
+                [
+                    sys.executable,
+                    "-c",
+                    "import app, monitor_db; "
+                    "print(app.app.config['DATABASE']); print(monitor_db.DB)",
+                ],
+                cwd=working_dir,
+                env=env,
+                text=True,
+                capture_output=True,
+                timeout=30,
+                check=False,
+            )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        expected = str(ROOT / "relative-db-check.sqlite3")
+        self.assertEqual(result.stdout.strip().splitlines()[-2:], [expected, expected])
+
 
 
 if __name__ == "__main__":
