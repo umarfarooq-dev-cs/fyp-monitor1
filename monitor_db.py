@@ -156,6 +156,19 @@ def mk_fault(cursor, device_id, rule_id, evidence, message, severity='Critical')
                    (device_id,severity,message))
     return True
 
+def get_recent_login_failures(cursor):
+    """Return login failures from the last ten minutes; None means telemetry unavailable."""
+    try:
+        rows=cursor.execute(
+            "SELECT user_id,username,login_fail_count,last_fail_at FROM users "
+            "WHERE last_fail_at IS NOT NULL "
+            "AND (julianday('now')-julianday(last_fail_at))*86400 BETWEEN 0 AND 600"
+        ).fetchall()
+        return [(row[0],row[1],row[2]) for row in rows]
+    except sqlite3.Error:
+        return None
+
+
 def resolve_all(cursor, device_id):
     """Resolve only faults whose evidence is cleared by successful ICMP recovery.
 
@@ -308,13 +321,8 @@ def main():
         try: return json.loads(raw)
         except Exception:
             print(f'Ignoring invalid {name} JSON configuration',flush=True); return {}
-    login_failures=None
-    try:
-        rows=cursor.execute("SELECT user_id,username,login_fail_count,last_fail_at FROM users WHERE last_fail_at IS NOT NULL AND (julianday('now')-julianday(last_fail_at))*86400 BETWEEN 0 AND 600").fetchall()
-        login_failures=[(r[0],r[1],r[2]) for r in rows]
-    except sqlite3.Error:
-        # Missing authentication telemetry must not be interpreted as recovery.
-        pass
+    # Missing authentication telemetry must not be interpreted as recovery.
+    login_failures=get_recent_login_failures(cursor)
     cross_vlan=json_setting('CROSS_VLAN_TELEMETRY')
     if not cross_vlan and os.getenv('INTER_VLAN_PROBE') and os.getenv('INTRA_VLAN_PROBE'):
         inter_up, inter_ms, _ = ping_ip(os.getenv('INTER_VLAN_PROBE').strip())
