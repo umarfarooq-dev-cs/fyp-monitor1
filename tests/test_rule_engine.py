@@ -258,7 +258,7 @@ def test_latency_and_packet_loss_faults_resolve_after_measured_recovery():
     c.executescript(schema); c.executescript(seed)
     for i,d in enumerate(DEVICES,1):
         c.execute('insert into devices(device_id,device_name,ip_address,device_type,vlan_id,status) values(?,?,?,?,?,?)',
-                  (i,d.name,d.type,d.ip,d.vlan,'UNKNOWN'))
+                  (i,d.name,d.ip,d.type,d.vlan,'UNKNOWN'))
     sample={'device_id':3,'name':'Admin-PC1','ip':'192.168.10.11','device_type':'pc',
             'vlan':10,'up':True,'status':'UP','latency':250,'loss':10,
             'gateway_up':True,'was_down':False,'assigned_ip':None}
