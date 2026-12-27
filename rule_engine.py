@@ -86,11 +86,14 @@ def evaluate_rules(conn, samples, gateways, state, service_results=(), arp_map=N
         if prev['latency_streak']>=3: _record(conn,'R04',s['device_id'],f"Latency {s['latency']} ms > 200 ms for 3 polls",state)
         if prev['loss_streak']>=2: _record(conn,'R05',s['device_id'],f"Packet loss {s['loss']}% for 2 polls",state)
         if len(prev['history'])==5 and prev['flaps']>3: _record(conn,'R14',s['device_id'],f"{s['ip']} changed UP/DOWN more than 3 times in 5 polls",state)
-        if s.get('up'): _resolve(conn,'R01',s['device_id'])
+    # Resolve device-unreachable faults only after every configured target for
+    # that device is present and UP (important for four-interface core switches).
     # Resolve performance/stability faults only from complete, measured healthy samples.
     for device_id, device_samples in by_device.items():
         expected_count=4 if device_samples[0]['device_type'] in ('router','core_switch') else 1
         complete=len({x['ip'] for x in device_samples})==expected_count
+        if complete and all(x['up'] for x in device_samples):
+            _resolve(conn,'R01',device_id)
         if complete and all(x.get('latency') is not None and x['latency'] <= 200 for x in device_samples):
             _resolve(conn,'R04',device_id)
         if complete and all(x.get('loss') is not None and x['loss'] <= 5 for x in device_samples):
