@@ -470,7 +470,15 @@ def report_pdf():
             FROM faults f JOIN devices d ON d.device_id=f.device_id ORDER BY f.detected_at DESC LIMIT 40''').fetchall()
         online = conn.execute("SELECT COUNT(*) FROM devices WHERE UPPER(status) IN ('UP','ONLINE','ON')").fetchone()[0]
         total = conn.execute('SELECT COUNT(*) FROM devices').fetchone()[0]
+        offline = max(total - online, 0)
+        active_faults = conn.execute("SELECT COUNT(*) FROM faults WHERE status IN ('open','acknowledged')").fetchone()[0]
+        date_range = conn.execute('SELECT MIN(timestamp), MAX(timestamp) FROM metrics').fetchone()
+    period_start = date_range[0] or 'No metric history recorded'
+    period_end = date_range[1] or 'No metric history recorded'
     lines = ['COLLEGE NETWORK MONITORING REPORT', f'Generated: {datetime.now().strftime("%Y-%m-%d %H:%M:%S")}',
+             f'Report Period: {period_start} to {period_end}',
+             f'Device Summary: {online} Online | {offline} Offline | {total} Total',
+             f'Active Fault Summary: {active_faults} Open/Acknowledged',
              f'Network Health: {online}/{total} x 100 = {(online/total*100 if total else 0):.1f}%', '', 'DEVICES']
     lines += [f"{r['device_name']} | {r['ip_address']} | {r['device_type']} | VLAN {r['vlan_id']} | {r['status']}" for r in devices]
     lines += ['', 'FAULT HISTORY']
