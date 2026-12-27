@@ -81,8 +81,6 @@ def evaluate_rules(conn, samples, gateways, state, service_results=(), arp_map=N
         prev['latency_streak']=prev.get('latency_streak',0)+1 if s.get('latency') is not None and s['latency']>200 else 0
         prev['loss_streak']=prev.get('loss_streak',0)+1 if 5 < (s.get('loss') or 0) < 100 else 0
         prev['last']=s['status']
-        if s.get('was_down') and s['up']:
-            _record(conn,'R10',s['device_id'],f"{s['name']} recovered at {s['ip']}",state)
         if not s['up'] and s.get('gateway_up') and prev['down_streak']>=3 and s['device_type'] not in ('router',):
             _record(conn,'R01',s['device_id'],f"{s['ip']} down for {prev['down_streak']} polls while gateway is UP",state)
         if prev['latency_streak']>=3: _record(conn,'R04',s['device_id'],f"Latency {s['latency']} ms > 200 ms for 3 polls",state)
