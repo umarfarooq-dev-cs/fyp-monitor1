@@ -112,6 +112,13 @@ class FlaskSmokeTests(unittest.TestCase):
         self.assertEqual(overview.status_code, 200)
         self.assertEqual(overview.get_json()["total"], 11)
 
+        settings = client.get("/api/settings")
+        self.assertEqual(settings.status_code, 200)
+        self.assertGreaterEqual(settings.get_json()["server_poll_interval"], 30)
+        self.assertEqual(settings.get_json()["browser_refresh_options"], [15, 30, 60, 120])
+        self.assertIn(b'id="browserRefresh"', dashboard.data)
+        self.assertIn(b'id="serverPollValue"', dashboard.data)
+
         self.assertEqual(client.get("/api/devices").status_code, 200)
         logs = client.get("/api/logs?page=1&search=Lab&date=2026-12-27")
         self.assertEqual(logs.status_code, 200)
