@@ -196,6 +196,24 @@ def test_ping_recovery_does_not_clear_independent_service_faults():
 test_ping_recovery_does_not_clear_independent_service_faults()
 
 
+
+
+def _canonical_endpoint_samples():
+    rows=[
+        (3,'Admin-PC1','192.168.10.11',10,'pc'),
+        (4,'Admin-PC2','192.168.10.12',10,'pc'),
+        (5,'Lab-PC1','192.168.20.15',20,'pc'),
+        (6,'Lab-PC2','192.168.20.12',20,'pc'),
+        (7,'Lab-PC3','192.168.20.13',20,'pc'),
+        (8,'Lab-PC4','192.168.20.14',20,'pc'),
+        (9,'Library-PC1','192.168.30.11',30,'pc'),
+        (10,'Library-PC2','192.168.30.12',30,'pc'),
+        (11,'Server-PC','192.168.40.11',40,'server'),
+    ]
+    return [{'device_id':i,'name':name,'ip':ip,'vlan':vlan,'device_type':kind,
+             'up':True,'status':'UP','latency':10,'loss':0,'gateway_up':True,
+             'was_down':False,'assigned_ip':None} for i,name,ip,vlan,kind in rows]
+
 def test_dns_and_dhcp_faults_resolve_only_after_service_recovers():
     c=sqlite3.connect(':memory:')
     c.execute('PRAGMA foreign_keys=ON')
@@ -312,23 +330,6 @@ def _insert_rule_test_devices(conn):
                      (i,d.name,d.ip,d.type,d.vlan,'UNKNOWN'))
 
 
-
-
-def _canonical_endpoint_samples():
-    rows=[
-        (3,'Admin-PC1','192.168.10.11',10,'pc'),
-        (4,'Admin-PC2','192.168.10.12',10,'pc'),
-        (5,'Lab-PC1','192.168.20.15',20,'pc'),
-        (6,'Lab-PC2','192.168.20.12',20,'pc'),
-        (7,'Lab-PC3','192.168.20.13',20,'pc'),
-        (8,'Lab-PC4','192.168.20.14',20,'pc'),
-        (9,'Library-PC1','192.168.30.11',30,'pc'),
-        (10,'Library-PC2','192.168.30.12',30,'pc'),
-        (11,'Server-PC','192.168.40.11',40,'server'),
-    ]
-    return [{'device_id':i,'name':name,'ip':ip,'vlan':vlan,'device_type':kind,
-             'up':True,'status':'UP','latency':10,'loss':0,'gateway_up':True,
-             'was_down':False,'assigned_ip':None} for i,name,ip,vlan,kind in rows]
 
 def test_r06_root_uplink_requires_full_recovery_before_resolution():
     c=sqlite3.connect(':memory:'); c.execute('PRAGMA foreign_keys=ON')
