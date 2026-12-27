@@ -62,13 +62,12 @@ class DashboardTemplateTests(unittest.TestCase):
         missing = sorted(referenced_ids - declared_ids)
         self.assertEqual(missing, [], f"Standalone page references missing element IDs: {missing}")
 
+    def test_topology_device_detail_interaction_is_present(self):
+        source = TEMPLATE.read_text(encoding="utf-8")
+        self.assertIn("showTopologyDevice", source)
+        self.assertIn("Main Router Details", source)
+        self.assertIn("Core Switch Details", source)
+
 
 if __name__ == "__main__":
     unittest.main()
-
-
-def test_topology_device_detail_interaction_is_present():
-    source = (ROOT / "templates" / "index.html").read_text(encoding="utf-8")
-    assert "showTopologyDevice" in source
-    assert "Main Router Details" in source
-    assert "Core Switch Details" in source
