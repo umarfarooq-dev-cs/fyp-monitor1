@@ -11,7 +11,7 @@ import sqlite3
 import platform
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
-from devices import DEVICES, get_ping_targets, MONITOR_SELF_IP, normalize_legacy_device_rows
+from devices import DEVICES, get_ping_targets, normalize_legacy_device_rows
 from service_checks import run_configured_checks
 from rule_engine import evaluate_rules
 
@@ -34,15 +34,15 @@ LOCKED_TARGETS = [
     (2,'Core-Switch-VLAN20','192.168.20.2','core_switch','20'),
     (2,'Core-Switch-VLAN30','192.168.30.2','core_switch','30'),
     (2,'Core-Switch-VLAN40','192.168.40.2','core_switch','40'),
-    (4,'Admin-PC1','192.168.10.11','pc','10'),
-    (5,'Admin-PC2','192.168.10.12','pc','10'),
-    (12,'Server-PC','192.168.40.11','server','40'),
-    (6,'Lab-PC1','192.168.20.15','pc','20'),
-    (7,'Lab-PC2','192.168.20.12','pc','20'),
-    (8,'Lab-PC3','192.168.20.13','pc','20'),
-    (9,'Lab-PC4','192.168.20.14','pc','20'),
-    (10,'Library-PC1','192.168.30.11','pc','30'),
-    (11,'Library-PC2','192.168.30.12','pc','30'),
+    (3,'Admin-PC1','192.168.10.11','pc','10'),
+    (4,'Admin-PC2','192.168.10.12','pc','10'),
+    (11,'Server-PC','192.168.40.11','server','40'),
+    (5,'Lab-PC1','192.168.20.15','pc','20'),
+    (6,'Lab-PC2','192.168.20.12','pc','20'),
+    (7,'Lab-PC3','192.168.20.13','pc','20'),
+    (8,'Lab-PC4','192.168.20.14','pc','20'),
+    (9,'Library-PC1','192.168.30.11','pc','30'),
+    (10,'Library-PC2','192.168.30.12','pc','30'),
 ]
 
 def ping_ip(ip):
@@ -205,8 +205,8 @@ def warn(cursor, device_id, rule_id, evidence, message):
         log(cursor,rule_id,device_id,'fired',evidence)
 
 def main():
-    if len(LOCKED_TARGETS) != 17 or len(DEVICES) != 12:
-        raise RuntimeError('Proposal topology mismatch: expected 12 devices and 17 ping targets')
+    if len(LOCKED_TARGETS) != 17 or len(DEVICES) != 11:
+        raise RuntimeError('Proposal topology mismatch: expected 11 devices and 17 ping targets')
     connection = sqlite3.connect(DB, timeout=20)
     connection.execute('PRAGMA foreign_keys=ON')
     cursor = connection.cursor()
@@ -219,7 +219,7 @@ def main():
     gateway_status = {vlan: probe_results[ip][0] for vlan, ip in GATEWAYS.items()}
 
     print(f'\n--- Monitoring {len(LOCKED_TARGETS)} ping targets across {len(DEVICES)} devices (5-packet ICMP plus configured service checks) ---',flush=True)
-    aggregate = {device_id: [] for device_id in range(1,13)}
+    aggregate = {device_id: [] for device_id in range(1,12)}
     samples = []
     for device_id, name, ip, device_type, vlan in LOCKED_TARGETS:
         gateway_up = gateway_status.get(vlan,1)
@@ -256,7 +256,6 @@ def main():
             cursor.execute('UPDATE devices SET status=? WHERE device_id=?',('UP' if all_up else 'DOWN',device_id))
             if all_up:
                 resolve_all(cursor,device_id)
-    cursor.execute("UPDATE devices SET status='UP' WHERE device_type='monitor'")
     # Optional TCP/HTTP/DNS/DHCP/SNMP checks run only for targets explicitly configured in .env.
     service_results = run_configured_checks()
     for check_type, target, check_status, check_latency, check_details in service_results:
