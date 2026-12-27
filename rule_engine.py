@@ -228,7 +228,9 @@ def evaluate_rules(conn, samples, gateways, state, service_results=(), arp_map=N
     for typ,target,status,*_ in dns_checks:
         p=state.setdefault('R17:'+target,{'count':0}); p['count']=p['count']+1 if status=='DOWN' else 0
         if p['count']>=2: _record(conn,'R17',1,f'DNS lookup failed for {target} for 2 polls',state)
-    if dns_checks and all(x[2]=='UP' for x in dns_checks):
+    known_dns_targets={key[4:] for key in state if key.startswith('R17:')}
+    current_dns_targets={x[1] for x in dns_checks}
+    if dns_checks and known_dns_targets.issubset(current_dns_targets) and all(x[2]=='UP' for x in dns_checks):
         _resolve(conn,'R17',1)
     # R18 DHCP: explicit DHCP check fails or observed APIPA address.
     dhcp_checks=[x for x in service_results if x[0]=='DHCP']
@@ -239,12 +241,19 @@ def evaluate_rules(conn, samples, gateways, state, service_results=(), arp_map=N
     elif dhcp_checks and all(x[2]=='UP' for x in dhcp_checks) and not apipa:
         _resolve(conn,'R18',1)
     # R19 CPU and R20 router/switch interface state history require SNMP/configured telemetry.
-    for s in samples:
-        cpu=s.get('snmp_cpu')
-        if s['device_type']=='router' and cpu is not None:
-            p=state.setdefault('R19:'+s['ip'],{'count':0}); p['count']=p['count']+1 if cpu>80 else 0
-            if p['count']>=3: _record(conn,'R19',s['device_id'],f'Router CPU {cpu}% exceeds 80% for 3 polls',state)
-            elif cpu<=80: _resolve(conn,'R19',s['device_id'])
+    router_cpu_samples=[s for s in samples if s['device_type']=='router' and s.get('snmp_cpu') is not None]
+    high_cpu=[]
+    for s in router_cpu_samples:
+        cpu=s['snmp_cpu']
+        p=state.setdefault('R19:'+s['ip'],{'count':0})
+        p['count']=p['count']+1 if cpu>80 else 0
+        if p['count']>=3: high_cpu.append((s,cpu))
+    router_cpu_complete=len({s['ip'] for s in router_cpu_samples})==4
+    if high_cpu:
+        sample,cpu=high_cpu[0]
+        _record(conn,'R19',sample['device_id'],f'Router CPU {cpu}% exceeds 80% for 3 polls',state)
+    elif router_cpu_complete and all(s['snmp_cpu']<=80 for s in router_cpu_samples):
+        _resolve(conn,'R19',router_cpu_samples[0]['device_id'])
     interface_history={}
     for iface,status in (interface_states or {}).items():
         p=state.setdefault('R20:'+iface,{'history':[]}); p['history']=(p.get('history',[])+[status])[-5:]
@@ -283,7 +292,8 @@ def evaluate_rules(conn, samples, gateways, state, service_results=(), arp_map=N
                     mismatches_by_device.setdefault(device_id,[]).append((s,expected,configured))
                     _record(conn,'R24',device_id,f"{s['ip']} belongs to VLAN {expected} subnet but switch port is configured for VLAN {configured}",state)
         for device_id,count in configured_by_device.items():
-            if device_id not in mismatches_by_device and count:
+            expected_count=4 if any(x['device_id']==device_id and x['device_type'] in ('router','core_switch') for x in samples) else 1
+            if device_id not in mismatches_by_device and count==expected_count:
                 _resolve(conn,'R24',device_id)
     # R25 is based on actual dashboard authentication failure counters from the last 10 minutes.
     if login_failures is not None:
