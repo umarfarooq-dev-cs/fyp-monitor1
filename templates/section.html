@@ -21,7 +21,7 @@
   <a href="{{ url_for('reports_page') }}" class="{{ 'active' if page == 'reports' else '' }}"><span>▤</span> Reports</a>
   <a href="{{ url_for('logs_page') }}" class="{{ 'active' if page == 'logs' else '' }}"><span>◷</span> Logs</a>
  </nav>
- <div class="side-bottom"><span class="live"></span>Monitoring service<br><small>Server polling: 120 seconds</small></div>
+ <div class="side-bottom"><span class="live"></span>Monitoring service<br><small>Server polling: <span id="sectionServerPoll">Loading…</span> seconds</small></div>
 </aside>
 <main class="main">
 <header class="topbar">
@@ -70,6 +70,8 @@ if(PAGE==='devices'){['deviceSearch','vlanFilter','statusFilter'].forEach(id=>do
 if(PAGE==='faults')loadFaults();
 if(PAGE==='reports'){loadReport();loadGraph('1h');document.querySelectorAll('.range').forEach(b=>b.addEventListener('click',()=>loadGraph(b.dataset.range)));}
 if(PAGE==='logs')loadLogs(1);
+async function loadSectionSettings(){try{const d=await api('/api/settings');document.getElementById('sectionServerPoll').textContent=d.server_poll_interval;}catch(e){document.getElementById('sectionServerPoll').textContent='Unavailable';}}
+loadSectionSettings();
 </script>
 </body>
 </html>
