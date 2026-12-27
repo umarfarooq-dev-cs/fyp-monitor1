@@ -26,11 +26,13 @@ jobs:
           node-version: "20"
       - name: Compile every Python source and test file
         run: |
-          python -m py_compile app.py devices.py insert.py monitor_db.py rule_engine.py service_checks.py tests/test_rule_engine.py tests/test_app_smoke.py tests/test_monitoring.py tests/test_dashboard_js.py
+          python -m py_compile app.py devices.py insert.py monitor_db.py rule_engine.py service_checks.py tests/test_rule_engine.py tests/test_app_smoke.py tests/test_monitoring.py tests/test_service_checks.py tests/test_dashboard_js.py
       - name: Run R01-R25 synthetic assertions
         run: python tests/test_rule_engine.py
       - name: Run ICMP parser and concurrency unit tests
         run: python -m unittest discover -s tests -p "test_monitoring.py" -v
+      - name: Run configured service-check unit tests
+        run: python -m unittest discover -s tests -p "test_service_checks.py" -v
       - name: Run dashboard JavaScript and element-reference tests
         run: python -m unittest discover -s tests -p "test_dashboard_js.py" -v
       - name: Run Flask, SQLite, route and export smoke tests
