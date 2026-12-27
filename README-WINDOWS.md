@@ -40,8 +40,10 @@ The current prototype monitors 17 fixed ICMP targets across 11 logical devices (
    If the one-time check works, use `python monitor_db.py` for continuous polling.
 
 ## 3. Runtime and dashboard timing
-- The monitor polls on the server every 120 seconds by default.
-- The browser dashboard refreshes its displayed data every 30 seconds; this does not start a new network scan every 30 seconds.
+- The background monitor polls on the server every 120 seconds by default. Set `MONITOR_POLL_INTERVAL=120` in the private server `.env` file to choose another interval (minimum 30 seconds); restart `fyp-monitor.service` after changing it.
+- The authenticated `/api/settings` endpoint reports the effective server polling interval without exposing secrets.
+- The dashboard Settings panel lets each browser choose a display refresh of 15, 30, 60 or 120 seconds. That preference is saved in that browser only. It refreshes displayed data; it does not start a new network scan.
+- Service-check history is refreshed in the browser every 120 seconds, independently of the dashboard display refresh.
 - The Flask app defaults to `HOST=0.0.0.0` and `PORT=5002` so it can be reached from another machine on the authorized lab network. Restrict access with your VM/network firewall; do not expose this prototype directly to the public internet.
 
 ## 4. Optional service checks
