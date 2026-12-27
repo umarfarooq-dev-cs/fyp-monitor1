@@ -1,7 +1,7 @@
 # FYP Network Fault Diagnosis System — Windows setup
 
 ## 1. Important scope note
-The current prototype monitors 17 fixed ICMP targets across 12 logical devices. Each ICMP probe sends five echo requests so partial packet loss can be measured; probes run concurrently to keep a one-off diagnostic bounded. The R01–R25 rule predicates are implemented in `rule_engine.py` and have synthetic code-path tests; this does not prove live detection in EVE-NG. TCP, HTTP(S), DNS and DHCP checks run only when explicitly configured in `.env`. SNMP is an optional Phase 2 collector and is not part of the normal dashboard service-check scope. Rules requiring switch/router telemetry or client-side lease observations remain unavailable until those inputs are supplied. Do not describe every rule or service check as live-validated until it has been configured and tested in your EVE-NG lab.
+The current prototype monitors 17 fixed ICMP targets across 11 logical devices (the router and core switch each contribute four VLAN-interface targets). Each ICMP probe sends five echo requests so partial packet loss can be measured; probes run concurrently to keep a one-off diagnostic bounded. The R01–R25 rule predicates are implemented in `rule_engine.py` and have synthetic code-path tests; this does not prove live detection in EVE-NG. TCP, HTTP(S), DNS and DHCP checks run only when explicitly configured in `.env`. SNMP is an optional Phase 2 collector and is not part of the normal dashboard service-check scope. Rules requiring switch/router telemetry or client-side lease observations remain unavailable until those inputs are supplied. Do not describe every rule or service check as live-validated until it has been configured and tested in your EVE-NG lab.
 
 ## 2. Install and prepare
 1. Install Python 3.10 or newer.
@@ -39,7 +39,12 @@ The current prototype monitors 17 fixed ICMP targets across 12 logical devices. 
    ```
    If the one-time check works, use `python monitor_db.py` for continuous polling.
 
-## 3. Optional service checks
+## 3. Runtime and dashboard timing
+- The monitor polls on the server every 120 seconds by default.
+- The browser dashboard refreshes its displayed data every 30 seconds; this does not start a new network scan every 30 seconds.
+- The Flask app defaults to `HOST=0.0.0.0` and `PORT=5002` so it can be reached from another machine on the authorized lab network. Restrict access with your VM/network firewall; do not expose this prototype directly to the public internet.
+
+## 4. Optional service checks
 Configure only IPs, ports, URLs and servers that belong to your own authorized EVE-NG/lab network.
 - `TCP_CHECKS=SSH@192.0.2.10:22;WebPort@192.0.2.20:8080`
 - `HTTP_CHECKS=http://192.0.2.20:8080/health;https://lab.example.test/`
@@ -49,11 +54,11 @@ Configure only IPs, ports, URLs and servers that belong to your own authorized E
 
 After editing `.env`, restart the monitor. Results are stored in `service_checks` and can be read through the authenticated `/api/service-checks` endpoint.
 
-## 4. Important testing limits
+## 5. Important testing limits
 - ICMP may require Windows Firewall/network device rules to permit echo requests.
 - TCP and HTTP checks prove reachability/response, not full application correctness.
 - DNS checks query the configured DNS server directly.
 - DHCP check is unavailable unless `dhcping` is installed and the server supports DHCPINFORM.
 - SNMP check requires Net-SNMP and correctly configured read-only SNMP access.
 - The dashboard should be tested in a browser after the database is initialized.
-- The Flask app binds to localhost (`127.0.0.1`) by default. This is a lab prototype, not a hardened production deployment. Use HTTPS, secure cookies, a strong secret, SNMPv3, and restricted network access before any real deployment.
+- The app is a lab prototype, not a hardened production deployment. Use HTTPS, secure cookies, a strong secret, SNMPv3, and restricted network access before any real deployment.
