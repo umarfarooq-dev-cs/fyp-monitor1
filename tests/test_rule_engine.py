@@ -165,3 +165,62 @@ def test_ping_recovery_does_not_clear_independent_service_faults():
     print('ICMP recovery isolation/idempotency: PASS')
 
 test_ping_recovery_does_not_clear_independent_service_faults()
+
+
+def test_dns_and_dhcp_faults_resolve_only_after_service_recovers():
+    c=sqlite3.connect(':memory:')
+    c.execute('PRAGMA foreign_keys=ON')
+    c.executescript(schema); c.executescript(seed)
+    for i,d in enumerate(DEVICES,1):
+        c.execute('insert into devices(device_id,device_name,ip_address,device_type,vlan_id,status) values(?,?,?,?,?,?)',
+                  (i,d.name,d.ip,d.type,d.vlan,'UNKNOWN'))
+    sample={'device_id':3,'name':'Admin-PC1','ip':'192.168.10.11','device_type':'pc',
+            'vlan':10,'up':True,'status':'UP','latency':10,'loss':0,
+            'gateway_up':True,'was_down':False,'assigned_ip':None}
+    state={}
+    gateways={'10':True,'20':True,'30':True,'40':True}
+    for _ in range(2):
+        evaluate_rules(c,[sample],gateways,state,[
+            ('DNS','dns -> college.local','DOWN',1,'lookup failed'),
+            ('DHCP','dhcp-server','DOWN',1,'lease request failed'),
+        ])
+    active=c.execute("SELECT rule_id,COUNT(*) FROM faults WHERE rule_id IN ('R17','R18') AND status IN ('open','acknowledged') GROUP BY rule_id").fetchall()
+    if dict(active) != {'R17':1,'R18':1}:
+        raise AssertionError(f'Expected active DNS and DHCP faults after failures; got {active}')
+    evaluate_rules(c,[sample],gateways,state,[
+        ('DNS','dns -> college.local','UP',1,'lookup successful'),
+        ('DHCP','dhcp-server','UP',1,'lease request successful'),
+    ])
+    remaining=c.execute("SELECT COUNT(*) FROM faults WHERE rule_id IN ('R17','R18') AND status IN ('open','acknowledged')").fetchone()[0]
+    if remaining:
+        raise AssertionError('DNS and DHCP faults must resolve after their own checks recover')
+    print('DNS/DHCP service-specific recovery: PASS')
+
+test_dns_and_dhcp_faults_resolve_only_after_service_recovers()
+
+
+def test_missing_cross_vlan_telemetry_does_not_clear_r03():
+    c=sqlite3.connect(':memory:')
+    c.execute('PRAGMA foreign_keys=ON')
+    c.executescript(schema); c.executescript(seed)
+    for i,d in enumerate(DEVICES,1):
+        c.execute('insert into devices(device_id,device_name,ip_address,device_type,vlan_id,status) values(?,?,?,?,?,?)',
+                  (i,d.name,d.ip,d.type,d.vlan,'UNKNOWN'))
+    sample={'device_id':3,'name':'Admin-PC1','ip':'192.168.10.11','device_type':'pc',
+            'vlan':10,'up':True,'status':'UP','latency':10,'loss':0,
+            'gateway_up':True,'was_down':False,'assigned_ip':None}
+    state={}
+    gateways={'10':True,'20':True,'30':True,'40':True}
+    for _ in range(3):
+        evaluate_rules(c,[sample],gateways,state,cross_vlan={'reachable':False})
+    evaluate_rules(c,[sample],gateways,state,cross_vlan={})
+    active=c.execute("SELECT COUNT(*) FROM faults WHERE rule_id='R03' AND status IN ('open','acknowledged')").fetchone()[0]
+    if active != 1:
+        raise AssertionError('Missing cross-VLAN telemetry must not be treated as a recovered route')
+    evaluate_rules(c,[sample],gateways,state,cross_vlan={'reachable':True})
+    active=c.execute("SELECT COUNT(*) FROM faults WHERE rule_id='R03' AND status IN ('open','acknowledged')").fetchone()[0]
+    if active:
+        raise AssertionError('R03 must resolve after an explicit successful cross-VLAN probe')
+    print('R03 explicit telemetry recovery: PASS')
+
+test_missing_cross_vlan_telemetry_does_not_clear_r03()
