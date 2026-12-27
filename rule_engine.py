@@ -146,16 +146,20 @@ def evaluate_rules(conn, samples, gateways, state, service_results=(), arp_map=N
                 state.setdefault('R21',{})['count']=0
                 _resolve(conn,'R21',1)
     # R06 root uplink: router interfaces and all VLAN endpoints unavailable.
-    router_down=all(not gateways.get(str(v),False) for v in (10,20,30,40))
-    endpoints_down=all(not s['up'] for s in samples if s['device_type'] not in ('router','core_switch'))
+    gateway_data_complete=all(str(v) in gateways for v in (10,20,30,40))
+    endpoint_samples=[x for x in samples if x['device_type'] not in ('router','core_switch')]
+    router_down=gateway_data_complete and all(not gateways.get(str(v),False) for v in (10,20,30,40))
+    endpoints_down=bool(endpoint_samples) and all(not x['up'] for x in endpoint_samples)
     if router_down and endpoints_down: _record(conn,'R06',1,'All router VLAN interfaces and all monitored endpoints are down',state)
     elif gateway_data_complete and endpoint_samples: _resolve(conn,'R06',1)
-    # R07 core switch .2 down while gateway .1 is up.
-    for s in samples:
-        if s['device_type']=='core_switch' and s['ip'].endswith('.2') and not s['up'] and gateways.get(str(s['vlan']),False):
+    # R07 core-switch fault is shared across VLAN interfaces; do not clear it
+    # until every monitored core-switch interface target has recovered.
+    core_targets=[x for x in samples if x['device_type']=='core_switch' and x['ip'].endswith('.2')]
+    for s in core_targets:
+        if not s['up'] and gateways.get(str(s['vlan']),False):
             p=state.setdefault('R07:'+str(s['vlan']),{'count':0}); p['count']+=1
             if p['count']>=3: _record(conn,'R07',2,f"Core-switch {s['ip']} down while VLAN gateway is UP",state)
-        elif s['device_type']=='core_switch' and s['ip'].endswith('.2') and s['up']:
+        elif s['up']:
             state.setdefault('R07:'+str(s['vlan']),{'count':0})['count']=0
         # R08/R22 service checks tied to the endpoint by target string/IP
         if s['up']:
