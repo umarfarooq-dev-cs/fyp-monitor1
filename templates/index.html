@@ -138,7 +138,7 @@
 </main>
 </div>
 <div class="toast" id="toast"></div>
-<div class="modal" id="modal"><div class="modal-box"><div class="panel-head"><h2 id="modalTitle">Details</h2><button class="small-btn" onclick="closeModal()">Close ✕</button></div><div id="modalBody"></div></div></div>
+<div class="modal" id="modal"><div class="modal-box"><div class="panel-head"><h2 id="modalTitle">Details</h2><button class="small-btn" onclick="closeModal()">Close ✕</button></div><div id="modalBody" style="white-space:pre-wrap;overflow-wrap:anywhere"></div></div></div>
 <script>
 const IS_ADMIN = {{ 'true' if user and user.role == 'admin' else 'false' }};
 let selectedVlan='all', selectedRange='1h', currentDevices=[], currentFaults=[];
