@@ -33,7 +33,7 @@ class DashboardTemplateTests(unittest.TestCase):
     def test_dashboard_static_element_references_exist(self):
         source = TEMPLATE.read_text(encoding="utf-8")
         declared_ids = set(re.findall(r'\bid="([^"]+)"', source))
-        referenced_ids = set(re.findall(r"\$\('([^']+)'\)", source))
+        referenced_ids = set(re.findall(r"getElementById\('([^']+)'", source))
         missing = sorted(referenced_ids - declared_ids)
         self.assertEqual(missing, [], f"Dashboard references missing element IDs: {missing}")
 
@@ -58,7 +58,7 @@ class DashboardTemplateTests(unittest.TestCase):
     def test_standalone_section_static_element_references_exist(self):
         source = SECTION_TEMPLATE.read_text(encoding="utf-8")
         declared_ids = set(re.findall(r'\bid="([^"]+)"', source))
-        referenced_ids = set(re.findall(r"document\.getElementById\('([^']+)'\\)", source))
+        referenced_ids = set(re.findall(r"getElementById\('([^']+)'", source))
         missing = sorted(referenced_ids - declared_ids)
         self.assertEqual(missing, [], f"Standalone page references missing element IDs: {missing}")
 
