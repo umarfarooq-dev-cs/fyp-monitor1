@@ -87,6 +87,15 @@ def evaluate_rules(conn, samples, gateways, state, service_results=(), arp_map=N
         if prev['loss_streak']>=2: _record(conn,'R05',s['device_id'],f"Packet loss {s['loss']}% for 2 polls",state)
         if len(prev['history'])==5 and prev['flaps']>3: _record(conn,'R14',s['device_id'],f"{s['ip']} changed UP/DOWN more than 3 times in 5 polls",state)
         if s.get('up'): _resolve(conn,'R01',s['device_id'])
+    # Resolve performance/stability faults only from complete, measured healthy samples.
+    for device_id, device_samples in by_device.items():
+        if device_samples and all(x.get('latency') is not None and x['latency'] <= 200 for x in device_samples):
+            _resolve(conn,'R04',device_id)
+        if device_samples and all(x.get('loss') is not None and x['loss'] <= 5 for x in device_samples):
+            _resolve(conn,'R05',device_id)
+        histories=[state.get('target:'+x['ip'],{}) for x in device_samples]
+        if histories and all(len(p.get('history',[]))==5 and p.get('flaps',0)<=3 for p in histories):
+            _resolve(conn,'R14',device_id)
     # Gateway, VLAN and routing rules
     for vlan, up in gateways.items():
         vlan=int(vlan); targets=by_vlan.get(vlan,[])
@@ -103,6 +112,12 @@ def evaluate_rules(conn, samples, gateways, state, service_results=(), arp_map=N
         else:
             if vlan==20: state.setdefault('R11',{'count':0})['count']=0; _resolve(conn,'R11',5)
             if vlan==30: state.setdefault('R12',{'count':0})['count']=0; _resolve(conn,'R12',9)
+            if targets: _resolve(conn,'R09',targets[0]['device_id'])
+            if vlan==40:
+                required={'192.168.40.1','192.168.40.2','192.168.40.11'}
+                observed={x['ip']:x for x in targets}
+                if required.issubset(observed) and any(observed[ip]['up'] for ip in required):
+                    _resolve(conn,'R13',observed['192.168.40.11']['device_id'])
     # R02 represents the shared router device. Resolve it only when every
     # VLAN gateway has recovered; a healthy VLAN must not clear another VLAN's
     # still-active gateway fault.
@@ -134,6 +149,7 @@ def evaluate_rules(conn, samples, gateways, state, service_results=(), arp_map=N
     router_down=all(not gateways.get(str(v),False) for v in (10,20,30,40))
     endpoints_down=all(not s['up'] for s in samples if s['device_type'] not in ('router','core_switch'))
     if router_down and endpoints_down: _record(conn,'R06',1,'All router VLAN interfaces and all monitored endpoints are down',state)
+    elif gateway_data_complete and endpoint_samples: _resolve(conn,'R06',1)
     # R07 core switch .2 down while gateway .1 is up.
     for s in samples:
         if s['device_type']=='core_switch' and s['ip'].endswith('.2') and not s['up'] and gateways.get(str(s['vlan']),False):
@@ -141,7 +157,6 @@ def evaluate_rules(conn, samples, gateways, state, service_results=(), arp_map=N
             if p['count']>=3: _record(conn,'R07',2,f"Core-switch {s['ip']} down while VLAN gateway is UP",state)
         elif s['device_type']=='core_switch' and s['ip'].endswith('.2') and s['up']:
             state.setdefault('R07:'+str(s['vlan']),{'count':0})['count']=0
-            _resolve(conn,'R07',2)
         # R08/R22 service checks tied to the endpoint by target string/IP
         if s['up']:
             def matches_web_target(check_type, target):
@@ -164,10 +179,13 @@ def evaluate_rules(conn, samples, gateways, state, service_results=(), arp_map=N
                 if p['count']>=2:
                     _record(conn,'R08',s['device_id'],f"Configured HTTP/TCP port 80 check failed for reachable host {s['ip']}",state)
                     if s['device_type']=='server': _record(conn,'R22',s['device_id'],f"ICMP succeeds for server {s['ip']} but TCP port 80 fails",state)
+    if core_targets and all(x['up'] for x in core_targets):
+        _resolve(conn,'R07',2)
     # R15 partial VLAN reachability after three polls
     vlan_up=[any(x['up'] for x in by_vlan[v]) for v in sorted(by_vlan)]
     p=state.setdefault('R15_partial',{'count':0}); mixed=bool(vlan_up and any(vlan_up) and not all(vlan_up)); p['count']=p['count']+1 if mixed else 0
     if p['count']>=3: _record(conn,'R15',1,'Some VLANs are reachable while other VLANs are unreachable',state)
+    elif vlan_up: _resolve(conn,'R15',1)
     # R16: retain a short MAC history because a host ARP cache usually shows
     # only one current MAC per IP; a duplicate may appear as an alternating entry.
     for ip, macs in (arp_map or {}).items():
