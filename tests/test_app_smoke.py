@@ -70,6 +70,8 @@ class FlaskSmokeTests(unittest.TestCase):
         self.assertEqual(overview.get_json()["total"], 11)
 
         self.assertEqual(client.get("/api/devices").status_code, 200)
+        for section_path in ("/devices", "/faults", "/reports", "/logs"):
+            self.assertEqual(client.get(section_path).status_code, 302)
         self.assertEqual(client.get("/api/faults").status_code, 200)
         self.assertEqual(client.get("/api/alerts?limit=10").status_code, 200)
         self.assertEqual(client.get("/api/service-checks").get_json(), [])
@@ -83,6 +85,8 @@ class FlaskSmokeTests(unittest.TestCase):
         pdf_response = client.get("/api/report.pdf")
         self.assertEqual(pdf_response.status_code, 200)
         self.assertTrue(pdf_response.data.startswith(b"%PDF-1.4"))
+        self.assertIn(b"Report Period:", pdf_response.data)
+        self.assertIn(b"Device Summary:", pdf_response.data)
 
 
 if __name__ == "__main__":
