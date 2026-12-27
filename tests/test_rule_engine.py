@@ -480,3 +480,20 @@ def test_r25_login_failure_window_is_exactly_ten_minutes():
 
 
 test_r25_login_failure_window_is_exactly_ten_minutes()
+
+
+def test_optional_telemetry_with_invalid_values_does_not_crash_or_clear_faults():
+    c=sqlite3.connect(':memory:'); c.execute('PRAGMA foreign_keys=ON')
+    c.executescript(schema); c.executescript(seed); _insert_rule_test_devices(c)
+    sample={'device_id':3,'name':'Admin-PC1','ip':'192.168.10.11','device_type':'pc',
+            'vlan':10,'up':True,'status':'UP','latency':10,'loss':0,'gateway_up':True}
+    state={}; gateways={'10':True,'20':True,'30':True,'40':True}
+    evaluate_rules(c,[sample],gateways,state,broadcast={10:{'percent':None,'latency_ms':None}},
+                   switch_port_vlans={'192.168.10.11':'not-a-vlan'})
+    counts=c.execute("SELECT rule_id,COUNT(*) FROM faults WHERE rule_id IN ('R23','R24') GROUP BY rule_id").fetchall()
+    if counts:
+        raise AssertionError(f'Invalid optional telemetry must not create false R23/R24 faults: {counts}')
+    print('Invalid optional telemetry handling: PASS')
+
+
+test_optional_telemetry_with_invalid_values_does_not_crash_or_clear_faults()
