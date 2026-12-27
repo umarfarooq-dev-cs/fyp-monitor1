@@ -127,7 +127,6 @@ class FlaskSmokeTests(unittest.TestCase):
             section_response = client.get(section_path)
             self.assertEqual(section_response.status_code, 200)
             self.assertIn(expected_title, section_response.data)
-            self.assertIn(b"section.html", section_response.data) if False else None
         self.assertEqual(client.get("/api/faults").status_code, 200)
         self.assertEqual(client.get("/api/alerts?limit=10").status_code, 200)
         self.assertEqual(client.get("/api/service-checks").get_json(), [])
