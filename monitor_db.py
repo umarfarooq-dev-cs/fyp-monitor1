@@ -14,8 +14,12 @@ from datetime import datetime
 from devices import DEVICES, get_ping_targets, normalize_legacy_device_rows
 from service_checks import run_configured_checks
 from rule_engine import evaluate_rules
+from dotenv import load_dotenv
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+# Load private server settings for the standalone monitor process. Existing
+# service-manager environment variables take precedence over values in .env.
+load_dotenv(os.path.join(BASE_DIR, '.env'))
 DB = os.getenv('DB_PATH', os.path.join(BASE_DIR, 'network_monitor.db'))
 PING_COUNT = 5
 PING_TIMEOUT = 1
