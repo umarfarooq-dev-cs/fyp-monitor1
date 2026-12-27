@@ -203,20 +203,18 @@ def test_dns_and_dhcp_faults_resolve_only_after_service_recovers():
     for i,d in enumerate(DEVICES,1):
         c.execute('insert into devices(device_id,device_name,ip_address,device_type,vlan_id,status) values(?,?,?,?,?,?)',
                   (i,d.name,d.ip,d.type,d.vlan,'UNKNOWN'))
-    sample={'device_id':3,'name':'Admin-PC1','ip':'192.168.10.11','device_type':'pc',
-            'vlan':10,'up':True,'status':'UP','latency':10,'loss':0,
-            'gateway_up':True,'was_down':False,'assigned_ip':None}
+    samples=_canonical_endpoint_samples()
     state={}
     gateways={'10':True,'20':True,'30':True,'40':True}
     for _ in range(2):
-        evaluate_rules(c,[sample],gateways,state,[
+        evaluate_rules(c,samples,gateways,state,[
             ('DNS','dns -> college.local','DOWN',1,'lookup failed'),
             ('DHCP','dhcp-server','DOWN',1,'lease request failed'),
         ])
     active=c.execute("SELECT rule_id,COUNT(*) FROM faults WHERE rule_id IN ('R17','R18') AND status IN ('open','acknowledged') GROUP BY rule_id").fetchall()
     if dict(active) != {'R17':1,'R18':1}:
         raise AssertionError(f'Expected active DNS and DHCP faults after failures; got {active}')
-    evaluate_rules(c,[sample],gateways,state,[
+    evaluate_rules(c,samples,gateways,state,[
         ('DNS','dns -> college.local','UP',1,'lookup successful'),
         ('DHCP','dhcp-server','UP',1,'lease request successful'),
     ])
@@ -313,6 +311,24 @@ def _insert_rule_test_devices(conn):
         conn.execute('insert into devices(device_id,device_name,ip_address,device_type,vlan_id,status) values(?,?,?,?,?,?)',
                      (i,d.name,d.ip,d.type,d.vlan,'UNKNOWN'))
 
+
+
+
+def _canonical_endpoint_samples():
+    rows=[
+        (3,'Admin-PC1','192.168.10.11',10,'pc'),
+        (4,'Admin-PC2','192.168.10.12',10,'pc'),
+        (5,'Lab-PC1','192.168.20.15',20,'pc'),
+        (6,'Lab-PC2','192.168.20.12',20,'pc'),
+        (7,'Lab-PC3','192.168.20.13',20,'pc'),
+        (8,'Lab-PC4','192.168.20.14',20,'pc'),
+        (9,'Library-PC1','192.168.30.11',30,'pc'),
+        (10,'Library-PC2','192.168.30.12',30,'pc'),
+        (11,'Server-PC','192.168.40.11',40,'server'),
+    ]
+    return [{'device_id':i,'name':name,'ip':ip,'vlan':vlan,'device_type':kind,
+             'up':True,'status':'UP','latency':10,'loss':0,'gateway_up':True,
+             'was_down':False,'assigned_ip':None} for i,name,ip,vlan,kind in rows]
 
 def test_r06_root_uplink_requires_full_recovery_before_resolution():
     c=sqlite3.connect(':memory:'); c.execute('PRAGMA foreign_keys=ON')
@@ -429,3 +445,23 @@ def test_r19_router_cpu_uses_all_interfaces_before_recovery():
 
 test_core_switch_r01_waits_for_all_four_interface_targets()
 test_r19_router_cpu_uses_all_interfaces_before_recovery()
+
+
+def test_rule_engine_emits_one_r10_event_on_real_r01_recovery():
+    c=sqlite3.connect(':memory:'); c.execute('PRAGMA foreign_keys=ON')
+    c.executescript(schema); c.executescript(seed); _insert_rule_test_devices(c)
+    c.execute("INSERT INTO faults(device_id,rule_id,status,evidence) VALUES (3,'R01','open','Test outage')")
+    sample={'device_id':3,'name':'Admin-PC1','ip':'192.168.10.11','device_type':'pc',
+            'vlan':10,'up':True,'status':'UP','latency':10,'loss':0,'gateway_up':True}
+    gateways={'10':True,'20':True,'30':True,'40':True}; state={}
+    evaluate_rules(c,[sample],gateways,state)
+    evaluate_rules(c,[sample],gateways,state)
+    active=c.execute("SELECT COUNT(*) FROM faults WHERE device_id=3 AND rule_id='R01' AND status IN ('open','acknowledged')").fetchone()[0]
+    history=c.execute("SELECT COUNT(*) FROM fault_history WHERE device_id=3 AND message LIKE '%R10%'").fetchone()[0]
+    firing=c.execute("SELECT COUNT(*) FROM rule_firings WHERE device_id=3 AND rule_id='R10' AND result='fired'").fetchone()[0]
+    if (active,history,firing)!=(0,1,1):
+        raise AssertionError(f'R01 recovery should resolve and emit one R10 event, got {(active,history,firing)}')
+    print('R10 real recovery event/idempotency: PASS')
+
+
+test_rule_engine_emits_one_r10_event_on_real_r01_recovery()
