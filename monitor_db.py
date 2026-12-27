@@ -308,11 +308,13 @@ def main():
         try: return json.loads(raw)
         except Exception:
             print(f'Ignoring invalid {name} JSON configuration',flush=True); return {}
-    login_failures=[]
+    login_failures=None
     try:
         rows=cursor.execute("SELECT user_id,username,login_fail_count,last_fail_at FROM users WHERE last_fail_at IS NOT NULL AND julianday('now')-julianday(last_fail_at) <= 600").fetchall()
         login_failures=[(r[0],r[1],r[2]) for r in rows]
-    except sqlite3.Error: pass
+    except sqlite3.Error:
+        # Missing authentication telemetry must not be interpreted as recovery.
+        pass
     cross_vlan=json_setting('CROSS_VLAN_TELEMETRY')
     if not cross_vlan and os.getenv('INTER_VLAN_PROBE') and os.getenv('INTRA_VLAN_PROBE'):
         inter_up, inter_ms, _ = ping_ip(os.getenv('INTER_VLAN_PROBE').strip())
