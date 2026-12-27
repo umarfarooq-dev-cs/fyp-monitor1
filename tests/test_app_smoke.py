@@ -30,7 +30,7 @@ class FlaskSmokeTests(unittest.TestCase):
                        (device_id,device_name,ip_address,device_type,vlan_id,location,status)
                        VALUES (?,?,?,?,?,?,?)""",
                     (device_id, device.name, device.ip, device.type, device.vlan,
-                     device.name, "UP" if device.type == "monitor" else "UNKNOWN"),
+                     device.name, "UNKNOWN"),
                 )
 
     @classmethod
@@ -39,6 +39,7 @@ class FlaskSmokeTests(unittest.TestCase):
 
     def test_topology_and_http_routes(self):
         self.assertEqual(len(DEVICES), 11)
+        self.assertNotIn("Monitoring-Node", [device.name for device in DEVICES])
         self.assertEqual(len(get_ping_targets()), 17)
         client = app.test_client()
 
