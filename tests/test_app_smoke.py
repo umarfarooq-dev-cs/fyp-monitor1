@@ -113,6 +113,10 @@ class FlaskSmokeTests(unittest.TestCase):
         self.assertEqual(overview.get_json()["total"], 11)
 
         self.assertEqual(client.get("/api/devices").status_code, 200)
+        logs = client.get("/api/logs?page=1&search=Lab&date=2026-12-27")
+        self.assertEqual(logs.status_code, 200)
+        self.assertEqual(logs.get_json()["per_page"], 20)
+        self.assertIn("items", logs.get_json())
         for section_path in ("/devices", "/faults", "/reports", "/logs"):
             self.assertEqual(client.get(section_path).status_code, 302)
         self.assertEqual(client.get("/api/faults").status_code, 200)
