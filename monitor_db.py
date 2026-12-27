@@ -24,7 +24,7 @@ CHECK_INTERVAL = POLLING_INTERVAL
 GATEWAYS = {'10':'192.168.10.1','20':'192.168.20.1','30':'192.168.30.1','40':'192.168.40.1'}
 STATE_FILE = os.path.join(BASE_DIR, 'monitor_state.json')
 
-# 17 ping targets mapped onto 12 physical/logical device records.
+# 17 ping targets mapped onto 11 physical/logical device records.
 LOCKED_TARGETS = [
     (1,'Main-Router-VLAN10','192.168.10.1','router','10'),
     (1,'Main-Router-VLAN20','192.168.20.1','router','20'),
@@ -191,7 +191,7 @@ def hourly(cursor, device_id, up, latency, packet_loss):
         (device_id,latency,packet_loss,1 if up else 0,0 if up else 1))
 
 def init_db(cursor):
-    # Consolidate previous interface-per-row databases and keep the locked 12-device model.
+    # Consolidate previous interface-per-row databases into the canonical 11-device model.
     normalize_legacy_device_rows(cursor)
 
 def fails3(cursor, device_id, ip):
