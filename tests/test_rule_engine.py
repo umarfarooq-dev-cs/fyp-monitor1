@@ -3,6 +3,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from devices import DEVICES
 from rule_engine import evaluate_rules
+from monitor_db import resolve_all
 schema=pathlib.Path('schema-1.sql').read_text(); seed=pathlib.Path('seed-rules.sql').read_text()
 def run(rule):
  c=sqlite3.connect(':memory:'); c.execute('PRAGMA foreign_keys=ON'); c.executescript(schema); c.executescript(seed)
@@ -44,8 +45,9 @@ for i in range(1,26):
     rule_id = f'R{i:02d}'
     count = run(rule_id)
     print(rule_id, count)
-    if count != 1:
-        raise AssertionError(f'{rule_id} expected exactly one synthetic fault, got {count}')
+    expected_count = 0 if rule_id == 'R10' else 1
+    if count != expected_count:
+        raise AssertionError(f'{rule_id} expected {expected_count} synthetic fault(s), got {count}')
 
 def test_non_web_tcp_failure_does_not_fire_r08():
     c=sqlite3.connect(':memory:')
@@ -67,6 +69,25 @@ def test_non_web_tcp_failure_does_not_fire_r08():
     print('R08 negative case: PASS (TCP/22 does not create an HTTP fault)')
 
 test_non_web_tcp_failure_does_not_fire_r08()
+
+def test_r10_recovery_is_logged_once_by_monitor_cycle():
+    c=sqlite3.connect(':memory:')
+    c.execute('PRAGMA foreign_keys=ON')
+    c.executescript(schema); c.executescript(seed)
+    for i,d in enumerate(DEVICES,1):
+        c.execute('insert into devices(device_id,device_name,ip_address,device_type,vlan_id,status) values(?,?,?,?,?,?)',
+                  (i,d.name,d.ip,d.type,d.vlan,'UNKNOWN'))
+    c.execute("INSERT INTO faults(device_id,rule_id,status,evidence) VALUES (3,'R01','open','test outage')")
+    resolve_all(c.cursor(),3)
+    resolve_all(c.cursor(),3)
+    history=c.execute("SELECT COUNT(*) FROM fault_history WHERE device_id=3 AND message LIKE '%Device recovered%'").fetchone()[0]
+    firings=c.execute("SELECT COUNT(*) FROM rule_firings WHERE device_id=3 AND rule_id='R10'").fetchone()[0]
+    active=c.execute("SELECT COUNT(*) FROM faults WHERE device_id=3 AND status IN ('open','acknowledged')").fetchone()[0]
+    if (history,firings,active)!=(1,1,0):
+        raise AssertionError(f'R10 recovery should log once and resolve the fault; got {(history,firings,active)}')
+    print('R10 recovery idempotency: PASS')
+
+test_r10_recovery_is_logged_once_by_monitor_cycle()
 
 def test_r16_detects_duplicate_mac_observations_across_polls():
     c=sqlite3.connect(':memory:')
