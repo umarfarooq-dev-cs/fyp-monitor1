@@ -34,7 +34,7 @@
     <div class="project-title"><h1>Explainable Rule-Based Fault Diagnosis System</h1><p>College Network Monitoring Dashboard</p></div>
     <div class="top-right">
       <button class="small-btn" id="refreshNowButton" onclick="refreshNow()">↻ Refresh Now</button>
-      <div class="last-update"><span class="live-dot"></span>Last Updated: <span id="lastUpdated">Loading…</span> · Auto-refresh: 30s · <b>LIVE</b></div>
+      <div class="last-update"><span class="live-dot"></span>Last Updated: <span id="lastUpdated">Loading…</span> · Auto-refresh: <span id="autoRefreshLabel">30s</span> · <b>LIVE</b></div>
       <div class="user-chip"><span class="avatar">{{ (user.username[:1] if user and user.username else 'U')|upper }}</span><span><span class="user-name">{{ user.username if user else 'User' }}</span><br><span class="role">{{ user.role_label if user else '' }}</span></span></div>
       <a class="logout" href="/logout">Logout ↗</a>
     </div>
@@ -107,7 +107,33 @@
     <p style="font-size:11px;color:#a9c4e5;margin:0 0 10px">Configured TCP, HTTP(S), DNS and DHCP checks are shown here. Optional SNMP checks appear only when configured. ICMP device reachability is shown in Device Status.</p>
     <div id="serviceCheckList" class="alerts"><div class="alert">Loading configured service-check history…</div></div>
   </section>
-  <section class="panel module" id="settings" hidden><div class="panel-head"><h2>System Settings</h2></div><p style="color:#b4cce8;font-size:12px">Normal polling: 120 seconds · Dashboard refresh: 30 seconds · Fast diagnostic: manual scan. The system provides recommendations only; it does not auto-repair devices.</p></section>
+  <section class="panel module" id="settings" hidden>
+    <div class="panel-head"><h2>System Settings</h2><button class="small-btn" onclick="loadSettings()">↻ Reload Settings</button></div>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px">
+      <div class="alert">
+        <b>Server Monitoring Polling</b>
+        <div style="font-size:24px;font-weight:800;color:#39dcff;margin:9px 0"><span id="serverPollValue">Loading…</span></div>
+        <div class="time">The background monitor checks configured targets at this interval. It is independent of the browser refresh.</div>
+        <div style="margin-top:10px;color:#c5ddf5;font-size:11px">To change: set <code>MONITOR_POLL_INTERVAL=120</code> in the server <code>.env</code> file (minimum 30 seconds), then restart <code>fyp-monitor.service</code>. This is a server administrator operation.</div>
+      </div>
+      <div class="alert">
+        <b>Dashboard Auto-refresh</b>
+        <p style="font-size:11px;color:#b4cce8">Choose how often this browser reloads dashboard data. This does not start a new ping scan.</p>
+        <label for="browserRefresh" style="display:block;margin:10px 0 6px;color:#c8e8ff;font-size:11px">Refresh interval</label>
+        <select id="browserRefresh" class="searchbox" style="width:100%">
+          <option value="15">15 seconds</option><option value="30" selected>30 seconds</option><option value="60">60 seconds</option><option value="120">120 seconds</option>
+        </select>
+        <div class="fault-actions"><button class="small-btn" onclick="saveSettings()">Save Preference</button><button class="small-btn" onclick="resetSettings()">Reset to 30s</button></div>
+        <div class="time" id="settingsSaveStatus" aria-live="polite">Preference is stored in this browser only.</div>
+      </div>
+      <div class="alert">
+        <b>Manual Diagnostic</b>
+        <p style="font-size:11px;color:#b4cce8">Run Ping Scan / Refresh Now performs an immediate scan of the configured 17 ping targets. Administrator access is required.</p>
+        <button class="small-btn" onclick="refreshNow()" ${IS_ADMIN ? "" : "disabled"}>Run Diagnostic Scan</button>
+      </div>
+    </div>
+    <p style="color:#b4cce8;font-size:11px;margin:12px 0 0">The system provides explainable recommendations only; it does not automatically repair devices. Browser refresh preferences do not change server polling or service-check execution.</p>
+  </section>
   <div class="footer">Explainable Rule-Based Fault Diagnosis System · College Network Monitoring · EVE-NG Simulation</div>
 </main>
 </div>
@@ -116,11 +142,49 @@
 <script>
 const IS_ADMIN = {{ 'true' if user and user.role == 'admin' else 'false' }};
 let selectedVlan='all', selectedRange='1h', currentDevices=[], currentFaults=[];
+let dashboardRefreshSeconds=30,dashboardRefreshTimer=null;
 let currentLogPage=1;
 const $=id=>document.getElementById(id);
 function safe(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 function toast(message){$('toast').textContent=message;$('toast').style.display='block';setTimeout(()=>$('toast').style.display='none',3500);}
 async function getJSON(url,options={}){const response=await fetch(url,{...options,headers:{'X-Requested-With':'fetch','X-CSRFToken':document.querySelector('meta[name="csrf-token"]')?.content||'',...(options.headers||{})}});if(response.status===401){location.href='/login';throw new Error('Login required');}const data=await response.json().catch(()=>({}));if(!response.ok)throw new Error(data.error||`Request failed (${response.status})`);return data;}
+function startDashboardRefresh(){
+  if(dashboardRefreshTimer!==null)clearInterval(dashboardRefreshTimer);
+  dashboardRefreshTimer=setInterval(load,dashboardRefreshSeconds*1000);
+  if($('autoRefreshLabel'))$('autoRefreshLabel').textContent=dashboardRefreshSeconds+'s';
+}
+async function loadSettings(){
+  try{
+    const config=await getJSON('/api/settings');
+    $('serverPollValue').textContent=Number(config.server_poll_interval)+' seconds';
+    let saved=30;
+    try{const stored=Number(localStorage.getItem('fypDashboardRefreshSeconds'));if((config.browser_refresh_options||[]).includes(stored))saved=stored;}catch(storageError){}
+    dashboardRefreshSeconds=saved;
+    $('browserRefresh').value=String(saved);
+    $('settingsSaveStatus').textContent='Current browser preference: '+saved+' seconds.';
+    startDashboardRefresh();
+  }catch(e){
+    $('serverPollValue').textContent='Unavailable';
+    $('settingsSaveStatus').textContent='Could not load runtime settings: '+e.message;
+  }
+}
+function saveSettings(){
+  const seconds=Number($('browserRefresh').value);
+  if(![15,30,60,120].includes(seconds)){toast('Choose a supported refresh interval.');return;}
+  dashboardRefreshSeconds=seconds;
+  try{localStorage.setItem('fypDashboardRefreshSeconds',String(seconds));$('settingsSaveStatus').textContent='Saved in this browser: '+seconds+' seconds.';}
+  catch(e){$('settingsSaveStatus').textContent='Applied until this page closes; browser storage is unavailable.';}
+  startDashboardRefresh();
+  toast('Dashboard auto-refresh set to '+seconds+' seconds. No network scan was started.');
+}
+function resetSettings(){
+  dashboardRefreshSeconds=30;
+  $('browserRefresh').value='30';
+  try{localStorage.removeItem('fypDashboardRefreshSeconds');$('settingsSaveStatus').textContent='Reset to the default 30 seconds.';}
+  catch(e){$('settingsSaveStatus').textContent='Reset for this page only; browser storage is unavailable.';}
+  startDashboardRefresh();
+  toast('Dashboard auto-refresh reset to 30 seconds.');
+}
 async function load(){
   try{
     const [overview,devices,faults,alerts]=await Promise.all([getJSON('/api/overview'),getJSON('/api/devices'),getJSON('/api/faults'),getJSON('/api/alerts?limit=10')]);
@@ -192,7 +256,7 @@ function downloadReport(){location.href='/api/report.pdf';}function exportData()
 function activateView(view){document.querySelectorAll('.nav a[data-view]').forEach(a=>a.classList.toggle('active',a.dataset.view===view));if(view==='devices'){filterVlan('all');$('deviceSearch').focus();}else if(view==='faults')$('faults').scrollIntoView({behavior:'smooth'});else if(view==='topology')$('topology').scrollIntoView({behavior:'smooth'});else if(view==='analytics')$('analytics').scrollIntoView({behavior:'smooth'});else if(view==='reports')$('reports').scrollIntoView({behavior:'smooth'});else if(view==='settings'){$('settings').hidden=false;$('settings').scrollIntoView({behavior:'smooth',block:'start'});}else if(view==='services'){ $('serviceMonitoring').scrollIntoView({behavior:'smooth'});loadServiceChecks(); }else $('dashboard').scrollIntoView({behavior:'smooth'});}
 document.querySelectorAll('.nav a[data-view]').forEach(a=>a.addEventListener('click',e=>{e.preventDefault();activateView(a.dataset.view);}));
 if(!IS_ADMIN){$('scanButton').disabled=true;$('scanButton').title='Administrator permission required';$('refreshNowButton').disabled=true;$('refreshNowButton').title='Administrator permission required';}
-load();loadServiceChecks();setInterval(load,30000);setInterval(loadServiceChecks,120000);
+load();loadServiceChecks();loadSettings();setInterval(loadServiceChecks,120000);
 </script>
 </body>
 </html>
