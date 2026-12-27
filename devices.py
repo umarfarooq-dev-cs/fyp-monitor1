@@ -75,7 +75,7 @@ def get_ping_targets():
 # Expected: len(DEVICES) == 11 and len(get_ping_targets()) == 17.
 
 def normalize_legacy_device_rows(cursor):
-    """Consolidate older 17-row/interface-based DBs into the proposal's 12 devices.
+    """Consolidate older interface-based DBs into the canonical 11-device topology.
 
     Existing metrics, faults, alerts and rule logs are re-linked to the canonical
     device IDs. The interface-specific IP remains stored in metrics.ip_address_assigned.
@@ -94,7 +94,10 @@ def normalize_legacy_device_rows(cursor):
                               ('metrics_hourly','device_id'),('test_scenarios','injected_device_id')]:
             exists = cursor.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,)).fetchone()
             if exists:
-                cursor.execute(f'DELETE FROM {table} WHERE {column}=?', (monitor_id,))
+                if table == 'test_scenarios':
+                    cursor.execute('UPDATE test_scenarios SET injected_device_id=NULL WHERE injected_device_id=?', (monitor_id,))
+                else:
+                    cursor.execute(f'DELETE FROM {table} WHERE {column}=?', (monitor_id,))
         cursor.execute('DELETE FROM devices WHERE device_id=?', (monitor_id,))
 
     canonical_ids = {device.name: index for index, device in enumerate(DEVICES, start=1)}
