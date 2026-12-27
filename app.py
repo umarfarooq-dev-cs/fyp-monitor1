@@ -407,9 +407,20 @@ def api_logs():
             FROM metrics m JOIN devices d ON d.device_id=m.device_id''' + clause +
             ' ORDER BY m.timestamp DESC,m.metric_id DESC LIMIT ? OFFSET ?',
             params + [per_page, (page-1)*per_page]).fetchall()
+        available = conn.execute('''SELECT
+            COUNT(m.ip_address_assigned), COUNT(m.icmp_status), COUNT(m.latency_ms),
+            COUNT(m.packet_loss_percent), COUNT(m.http_status), COUNT(m.dns_status)
+            FROM metrics m JOIN devices d ON d.device_id=m.device_id''' + clause, params).fetchone()
     pages = max((total + per_page - 1)//per_page, 1)
-    return jsonify({'items':[dict(row) for row in rows], 'total':total,
-                    'page':page, 'per_page':per_page, 'pages':pages})
+    columns = [{'key':'timestamp','label':'Timestamp'}, {'key':'device','label':'Device'}]
+    optional_columns = [
+        ('ip_address_assigned','Assigned IP'), ('icmp_status','ICMP'),
+        ('latency_ms','Latency (ms)'), ('packet_loss_percent','Packet Loss (%)'),
+        ('http_status','HTTP'), ('dns_status','DNS'),
+    ]
+    columns.extend({'key':key,'label':label} for (key,label), count in zip(optional_columns, available) if count)
+    return jsonify({'items':[dict(row) for row in rows], 'columns':columns,
+                    'total':total, 'page':page, 'per_page':per_page, 'pages':pages})
 
 @app.route('/api/hourly')
 @login_required
