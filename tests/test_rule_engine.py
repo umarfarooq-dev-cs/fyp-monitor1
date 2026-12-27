@@ -277,3 +277,78 @@ def test_latency_and_packet_loss_faults_resolve_after_measured_recovery():
     print('R04/R05 performance recovery: PASS')
 
 test_latency_and_packet_loss_faults_resolve_after_measured_recovery()
+
+
+def _insert_rule_test_devices(conn):
+    for i,d in enumerate(DEVICES,1):
+        conn.execute('insert into devices(device_id,device_name,ip_address,device_type,vlan_id,status) values(?,?,?,?,?,?)',
+                     (i,d.name,d.ip,d.type,d.vlan,'UNKNOWN'))
+
+
+def test_r06_root_uplink_requires_full_recovery_before_resolution():
+    c=sqlite3.connect(':memory:'); c.execute('PRAGMA foreign_keys=ON')
+    c.executescript(schema); c.executescript(seed); _insert_rule_test_devices(c)
+    endpoints=[
+        {'device_id':3,'name':'Admin-PC1','ip':'192.168.10.11','device_type':'pc','vlan':10,'up':False,'status':'DOWN','latency':None,'loss':100,'gateway_up':False},
+        {'device_id':5,'name':'Lab-PC1','ip':'192.168.20.15','device_type':'pc','vlan':20,'up':False,'status':'DOWN','latency':None,'loss':100,'gateway_up':False},
+        {'device_id':9,'name':'Library-PC1','ip':'192.168.30.11','device_type':'pc','vlan':30,'up':False,'status':'DOWN','latency':None,'loss':100,'gateway_up':False},
+        {'device_id':11,'name':'Server-PC','ip':'192.168.40.11','device_type':'server','vlan':40,'up':False,'status':'DOWN','latency':None,'loss':100,'gateway_up':False},
+    ]
+    state={}; down={'10':False,'20':False,'30':False,'40':False}
+    evaluate_rules(c,endpoints,down,state)
+    def active():
+        return c.execute("SELECT COUNT(*) FROM faults WHERE rule_id='R06' AND status IN ('open','acknowledged')").fetchone()[0]
+    if active()!=1: raise AssertionError('R06 should fire when all four gateways and endpoints are down')
+    partial={'10':True,'20':False,'30':False,'40':False}
+    evaluate_rules(c,endpoints,partial,state)
+    if active()!=1: raise AssertionError('One recovered gateway must not clear the root-uplink fault')
+    healthy=[dict(x,up=True,status='UP',latency=10,loss=0,gateway_up=True) for x in endpoints]
+    evaluate_rules(c,healthy,{'10':True,'20':True,'30':True,'40':True},state)
+    if active(): raise AssertionError('R06 should resolve only after all gateway and endpoint checks recover')
+    print('R06 complete recovery coverage: PASS')
+
+
+def test_r09_vlan_wide_fault_needs_all_targets_recovered():
+    c=sqlite3.connect(':memory:'); c.execute('PRAGMA foreign_keys=ON')
+    c.executescript(schema); c.executescript(seed); _insert_rule_test_devices(c)
+    samples=[
+        {'device_id':1,'name':'Main-Router','ip':'192.168.10.1','device_type':'router','vlan':10,'up':False,'status':'DOWN','latency':None,'loss':100},
+        {'device_id':2,'name':'Core-Switch-SW1','ip':'192.168.10.2','device_type':'core_switch','vlan':10,'up':False,'status':'DOWN','latency':None,'loss':100},
+        {'device_id':3,'name':'Admin-PC1','ip':'192.168.10.11','device_type':'pc','vlan':10,'up':False,'status':'DOWN','latency':None,'loss':100},
+    ]
+    state={}; gateways={'10':True,'20':True,'30':True,'40':True}
+    evaluate_rules(c,samples,gateways,state)
+    def active():
+        return c.execute("SELECT COUNT(*) FROM faults WHERE rule_id='R09' AND status IN ('open','acknowledged')").fetchone()[0]
+    if active()!=1: raise AssertionError('R09 should fire when all VLAN targets are down')
+    evaluate_rules(c,[dict(samples[0],up=True,status='UP'),samples[1],samples[2]],gateways,state)
+    if active()!=1: raise AssertionError('A single recovered target must not clear a VLAN-wide fault')
+    evaluate_rules(c,[dict(x,up=True,status='UP',latency=10,loss=0) for x in samples],gateways,state)
+    if active(): raise AssertionError('R09 should clear when every observed VLAN target is UP')
+    print('R09 complete target recovery: PASS')
+
+
+def test_r13_server_room_fault_needs_all_infrastructure_targets_up():
+    c=sqlite3.connect(':memory:'); c.execute('PRAGMA foreign_keys=ON')
+    c.executescript(schema); c.executescript(seed); _insert_rule_test_devices(c)
+    samples=[
+        {'device_id':1,'name':'Main-Router','ip':'192.168.40.1','device_type':'router','vlan':40,'up':False,'status':'DOWN','latency':None,'loss':100},
+        {'device_id':2,'name':'Core-Switch-SW1','ip':'192.168.40.2','device_type':'core_switch','vlan':40,'up':False,'status':'DOWN','latency':None,'loss':100},
+        {'device_id':11,'name':'Server-PC','ip':'192.168.40.11','device_type':'server','vlan':40,'up':False,'status':'DOWN','latency':None,'loss':100},
+    ]
+    state={}; gateways={'10':True,'20':True,'30':True,'40':True}
+    evaluate_rules(c,samples,gateways,state)
+    def active():
+        return c.execute("SELECT COUNT(*) FROM faults WHERE rule_id='R13' AND status IN ('open','acknowledged')").fetchone()[0]
+    if active()!=1: raise AssertionError('R13 should fire when gateway, core switch and server are down')
+    partial=[dict(samples[0],up=True,status='UP',latency=10,loss=0),samples[1],samples[2]]
+    evaluate_rules(c,partial,gateways,state)
+    if active()!=1: raise AssertionError('Gateway recovery alone must not clear R13')
+    evaluate_rules(c,[dict(x,up=True,status='UP',latency=10,loss=0) for x in samples],gateways,state)
+    if active(): raise AssertionError('R13 should clear only after all three infrastructure targets recover')
+    print('R13 complete infrastructure recovery: PASS')
+
+
+test_r06_root_uplink_requires_full_recovery_before_resolution()
+test_r09_vlan_wide_fault_needs_all_targets_recovered()
+test_r13_server_room_fault_needs_all_infrastructure_targets_up()
