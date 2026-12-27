@@ -152,6 +152,16 @@ class FlaskSmokeTests(unittest.TestCase):
         self.assertIn(b"Report Period:", pdf_response.data)
         self.assertIn(b"Device Summary:", pdf_response.data)
 
+        ranged_pdf = client.get("/api/report.pdf?start_date=2026-12-01&end_date=2026-12-27")
+        self.assertEqual(ranged_pdf.status_code, 200)
+        self.assertIn(b"2026-12-01 to 2026-12-27", ranged_pdf.data)
+        self.assertIn(b"Metric History:", ranged_pdf.data)
+        self.assertEqual(client.get("/api/report.pdf?start_date=bad-date").status_code, 400)
+        self.assertEqual(
+            client.get("/api/report.pdf?start_date=2026-12-28&end_date=2026-12-27").status_code,
+            400,
+        )
+
 
     def test_relative_database_path_is_shared_by_app_and_monitor(self):
         env = os.environ.copy()
