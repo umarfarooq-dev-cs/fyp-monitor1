@@ -712,3 +712,40 @@ def test_vlan_wide_and_root_faults_require_three_consecutive_polls():
 
 
 test_vlan_wide_and_root_faults_require_three_consecutive_polls()
+
+def test_r11_r12_require_three_consecutive_complete_vlan_outage_polls():
+    for rule_id, vlan, target_ips, device_ids in (
+        ('R11',20,
+         ['192.168.20.1','192.168.20.2','192.168.20.15','192.168.20.12','192.168.20.13','192.168.20.14'],
+         [1,2,5,6,7,8]),
+        ('R12',30,
+         ['192.168.30.1','192.168.30.2','192.168.30.11','192.168.30.12'],
+         [1,2,9,10]),
+    ):
+        c=sqlite3.connect(':memory:'); c.execute('PRAGMA foreign_keys=ON')
+        c.executescript(schema); c.executescript(seed); _insert_rule_test_devices(c)
+        samples=[{'device_id':did,'name':f'Target-{i}','ip':ip,
+                  'device_type':'router' if i==0 else 'core_switch' if i==1 else 'pc',
+                  'vlan':vlan,'up':False,'status':'DOWN','latency':None,'loss':100,
+                  'gateway_up':True} for i,(ip,did) in enumerate(zip(target_ips,device_ids))]
+        gateways={'10':True,'20':True,'30':True,'40':True}; state={}
+        evaluate_rules(c,samples,gateways,state)
+        evaluate_rules(c,samples,gateways,state)
+        partial=[dict(x,up=(i==0),status='UP' if i==0 else 'DOWN',
+                      latency=10 if i==0 else None,loss=0 if i==0 else 100)
+                 for i,x in enumerate(samples)]
+        evaluate_rules(c,partial,gateways,state)
+        evaluate_rules(c,samples,gateways,state)
+        evaluate_rules(c,samples,gateways,state)
+        active=c.execute("SELECT COUNT(*) FROM faults WHERE rule_id=? AND status IN ('open','acknowledged')",(rule_id,)).fetchone()[0]
+        if active:
+            raise AssertionError(f'{rule_id} must reset its confirmation streak after a partial VLAN recovery')
+        evaluate_rules(c,samples,gateways,state)
+        active=c.execute("SELECT COUNT(*) FROM faults WHERE rule_id=? AND status IN ('open','acknowledged')",(rule_id,)).fetchone()[0]
+        if active!=1:
+            raise AssertionError(f'{rule_id} should fire after three consecutive complete VLAN outage polls')
+        c.close()
+    print('R11/R12 consecutive outage confirmation: PASS')
+
+
+test_r11_r12_require_three_consecutive_complete_vlan_outage_polls()
