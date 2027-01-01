@@ -54,6 +54,10 @@ Evaluation metrics are calculated from controlled ground-truth test results:
 
 When a denominator is zero or no tests have been completed, the interface reports that there is not enough test data.
 
+### Analytics history source
+
+The dashboard graph uses minute-level aggregates from `monitoring_logs` when recent poll records exist. Each logical device contributes one observation per minute; router and core-switch devices count as online only when all four configured interface targets are present and UP. Latency is weighted by successful replies, and packet loss is calculated from the recorded sent/received packet totals. The fault-detail `metrics` table is intentionally excluded from normal analytics because it stores only fault-related samples and would bias the graph toward unhealthy periods. If the selected range has no recent poll logs, the API falls back to the retained `metrics_hourly` aggregates for legacy/history visibility.
+
 ## 6. Security boundaries
 
 - Authentication is required for operational pages and APIs.
