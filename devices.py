@@ -89,12 +89,21 @@ def normalize_legacy_device_rows(cursor):
     monitor_row = cursor.execute("SELECT device_id FROM devices WHERE device_name='Monitoring-Node'").fetchone()
     if monitor_row:
         monitor_id = int(monitor_row[0])
-        archived_monitor_id = int(cursor.execute(
-            'SELECT COALESCE(MAX(device_id),0)+1 FROM devices'
+        linked_tables = [('metrics','device_id'),('faults','device_id'),
+                         ('fault_history','device_id'),('rule_firings','device_id'),
+                         ('metrics_hourly','device_id'),('test_scenarios','injected_device_id')]
+        # Include historical tables when choosing the archive ID: older databases
+        # may contain orphaned hourly rows after previous partial migrations.
+        highest_id = int(cursor.execute(
+            'SELECT COALESCE(MAX(device_id),0) FROM devices'
         ).fetchone()[0])
-        for table, column in [('metrics','device_id'),('faults','device_id'),
-                              ('fault_history','device_id'),('rule_firings','device_id'),
-                              ('metrics_hourly','device_id'),('test_scenarios','injected_device_id')]:
+        for table, column in linked_tables:
+            exists = cursor.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,)).fetchone()
+            if exists:
+                value = cursor.execute(f'SELECT COALESCE(MAX({column}),0) FROM {table}').fetchone()[0]
+                highest_id = max(highest_id, int(value or 0))
+        archived_monitor_id = highest_id + 1
+        for table, column in linked_tables:
             exists = cursor.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,)).fetchone()
             if exists:
                 cursor.execute(f'UPDATE {table} SET {column}=? WHERE {column}=?',
