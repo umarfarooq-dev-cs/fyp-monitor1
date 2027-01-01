@@ -244,6 +244,29 @@ def test_dns_and_dhcp_faults_resolve_only_after_service_recovers():
 test_dns_and_dhcp_faults_resolve_only_after_service_recovers()
 
 
+def test_dhcp_configuration_error_does_not_create_r18():
+    c=sqlite3.connect(':memory:')
+    c.execute('PRAGMA foreign_keys=ON')
+    c.executescript(schema); c.executescript(seed)
+    for i,d in enumerate(DEVICES,1):
+        c.execute('insert into devices(device_id,device_name,ip_address,device_type,vlan_id,status) values(?,?,?,?,?,?)',
+                  (i,d.name,d.ip,d.type,d.vlan,'UNKNOWN'))
+    samples=_canonical_endpoint_samples()
+    gateways={'10':True,'20':True,'30':True,'40':True}
+    state={}
+    for _ in range(3):
+        evaluate_rules(c,samples,gateways,state,[
+            ('DHCP','192.0.2.54','ERROR',1,'DHCP client identity is not configured'),
+        ])
+    count=c.execute("SELECT COUNT(*) FROM faults WHERE rule_id='R18'").fetchone()[0]
+    if count:
+        raise AssertionError('DHCP configuration errors must not create an R18 outage fault')
+    print('R18 ignores DHCP configuration errors: PASS')
+
+
+test_dhcp_configuration_error_does_not_create_r18()
+
+
 def test_missing_cross_vlan_telemetry_does_not_clear_r03():
     c=sqlite3.connect(':memory:')
     c.execute('PRAGMA foreign_keys=ON')
