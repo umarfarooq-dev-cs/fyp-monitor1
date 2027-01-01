@@ -509,11 +509,11 @@ def main():
             if match:
                 interface_states[str(target)]=match.group(1)
         elif check_type == 'SNMP_PORT_VLAN':
-            match=re.search(r'PORT_VLAN=(\\d+)',check_details or '')
+            match=re.search(r'PORT_VLAN=(\d+)',check_details or '')
             if match:
                 switch_port_vlans[str(target)]=int(match.group(1))
         elif check_type == 'SNMP_BROADCAST':
-            match=re.search(r'BROADCAST_PERCENT=(\\d+(?:\\.\\d+)?)',check_details or '')
+            match=re.search(r'BROADCAST_PERCENT=(\d+(?:\.\d+)?)',check_details or '')
             latency_values=vlan_latencies.get(str(target),[])
             if match and latency_values:
                 broadcast[str(target)]={'percent':float(match.group(1)),
