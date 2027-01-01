@@ -174,3 +174,52 @@ class PingProbeTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ProposalRuleMigrationTests(unittest.TestCase):
+    def test_existing_database_r10_metadata_migrates_without_losing_faults(self):
+        import sqlite3
+
+        connection = sqlite3.connect(":memory:")
+        connection.execute("PRAGMA foreign_keys=ON")
+        connection.executescript("""
+            CREATE TABLE rules (
+                rule_id TEXT PRIMARY KEY,
+                rule_name VARCHAR(100) NOT NULL,
+                predicate TEXT NOT NULL,
+                time_window_seconds INTEGER DEFAULT 60,
+                persistence_count INTEGER DEFAULT 3,
+                severity VARCHAR(10) CHECK(severity IN ('Critical','Major','Warning','Minor','Info')),
+                category VARCHAR(30) CHECK(category IN ('Connectivity','Routing','Performance','Correlation','Switching','Service','VLAN status','Stability','Addressing','Configuration','Security')),
+                probable_cause TEXT NOT NULL,
+                recommended_action TEXT NOT NULL,
+                verification_step TEXT NOT NULL,
+                enabled INTEGER DEFAULT 1,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            );
+            CREATE TABLE faults (
+                fault_id INTEGER PRIMARY KEY,
+                rule_id TEXT NOT NULL REFERENCES rules(rule_id),
+                evidence TEXT
+            );
+        """)
+        connection.execute(
+            "INSERT INTO rules(rule_id,rule_name,predicate,severity,category,probable_cause,recommended_action,verification_step) VALUES ('R10','Device Recovered','old','Info','Connectivity','old','old','old')"
+        )
+        connection.execute("INSERT INTO faults(fault_id,rule_id,evidence) VALUES (1,'R10','existing incident')")
+        connection.commit()
+
+        monitor_db._ensure_proposal_r10_metadata(connection.cursor())
+        connection.commit()
+
+        row = connection.execute(
+            "SELECT rule_name,persistence_count,severity,category FROM rules WHERE rule_id='R10'"
+        ).fetchone()
+        fault = connection.execute(
+            "SELECT rule_id,evidence FROM faults WHERE fault_id=1"
+        ).fetchone()
+        violations = connection.execute("PRAGMA foreign_key_check").fetchall()
+        self.assertEqual(row, ("Admin VLAN Isolation", 3, "Minor", "Isolation"))
+        self.assertEqual(fault, ("R10", "existing incident"))
+        self.assertEqual(violations, [])
+        connection.close()
