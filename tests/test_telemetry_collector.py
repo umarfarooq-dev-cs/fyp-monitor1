@@ -79,6 +79,8 @@ class TelemetryCollectorTests(unittest.TestCase):
             )
         with self.assertRaises(ValueError):
             collector._parse_specs("bad-entry", 4)
+        with self.assertRaises(ValueError):
+            collector._parse_specs("External@8.8.8.8@1.3.6.1.2.1.1@1.3.6.1.2.1.2", 4)
 
     def test_atomic_json_write_replaces_complete_file(self):
         with tempfile.TemporaryDirectory() as folder:
