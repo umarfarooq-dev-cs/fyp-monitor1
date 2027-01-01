@@ -59,6 +59,8 @@ def _snmp_numeric_value(host, oid, community):
         raise CheckConfigurationError('Net-SNMP snmpget is not installed')
     if not community:
         raise CheckConfigurationError('Set a read-only SNMP_COMMUNITY in .env')
+    if community.strip().lower() == 'public':
+        raise CheckConfigurationError('Do not use the default public SNMP community; configure a unique read-only community')
     output = _run_external([
         exe, '-v2c', '-c', community, '-t', str(TIMEOUT), '-r', '0',
         host, oid,
@@ -139,6 +141,7 @@ def run_configured_checks():
                 exe = shutil.which('snmpget')
                 if not exe: raise CheckConfigurationError('Net-SNMP snmpget is not installed')
                 if not community: raise CheckConfigurationError('Set SNMP_COMMUNITY in .env')
+                if community.strip().lower() == 'public': raise CheckConfigurationError('Do not use the default public SNMP community')
                 output = _run_external([exe, '-v2c', '-c', community, '-t', str(TIMEOUT), '-r', '0', h, o])
                 match = re.search(r':\s*(\d+(?:\.\d+)?)\s*$', output)
                 if not match: raise CheckConfigurationError('SNMP CPU OID did not return a numeric value')
@@ -157,6 +160,7 @@ def run_configured_checks():
                 exe = shutil.which('snmpget')
                 if not exe: raise CheckConfigurationError('SNMP configured but Net-SNMP snmpget is not installed')
                 if not community: raise CheckConfigurationError('Set SNMP_COMMUNITY in .env; do not use the public community')
+                if community.strip().lower() == 'public': raise CheckConfigurationError('Do not use the default public SNMP community')
                 return _run_external([exe, '-v2c', '-c', community, '-t', str(TIMEOUT), '-r', '0', h, '1.3.6.1.2.1.1.1.0'])
             record('SNMP', label, snmp)
         except Exception as exc: results.append(('SNMP', item, 'ERROR', 0, str(exc)[:300]))
