@@ -14,6 +14,7 @@ CREATE TABLE devices (
     location VARCHAR(50),
     status VARCHAR(10) DEFAULT 'unknown',
     last_checked_at TIMESTAMP,
+    is_active INTEGER NOT NULL DEFAULT 1 CHECK(is_active IN (0,1)),
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
