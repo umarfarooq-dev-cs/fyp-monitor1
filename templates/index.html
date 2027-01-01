@@ -193,7 +193,7 @@ async function load(){
     $('healthValue').textContent=health.toFixed(1)+'%';$('healthFormula').textContent=`Health = ${online} / ${total} × 100 = ${health.toFixed(1)}%`;
     $('deviceCount').textContent=total;$('targetCount').textContent=`${total} Devices · ${overview.ping_targets||17} Ping Targets`;$('overviewDevices').textContent=total;
     $('activeFaultCount').textContent=overview.active_faults??faults.length;$('faultSub').textContent=`${overview.critical||0} Critical · ${overview.warning||0} Warning`;
-    $('avgLatency').textContent=`${Number(overview.avg_latency||0).toFixed(1)} ms`;
+    $('avgLatency').textContent=overview.avg_latency==null?'—':`${Number(overview.avg_latency).toFixed(2)} ms`;
     $('legendOnline').textContent=online;$('legendOffline').textContent=overview.offline||0;
     const now=new Date();$('lastUpdated').textContent=now.toLocaleTimeString();$('sideTime').textContent=now.toLocaleString();
     $('healthMessage').textContent=health>=99?'Network is Healthy':health>=80?'Network is Operational':'Network Needs Attention';
