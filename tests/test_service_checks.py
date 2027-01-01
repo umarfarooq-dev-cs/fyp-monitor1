@@ -39,7 +39,7 @@ class ServiceCheckTests(unittest.TestCase):
         with patch.dict(os.environ, {"DHCP_SERVER": "192.0.2.54"}, clear=True):
             with patch("service_checks.shutil.which", return_value=None):
                 results = service_checks.run_configured_checks()
-        self.assertEqual(results[0][0:3], ("DHCP", "192.0.2.54", "DOWN"))
+        self.assertEqual(results[0][0:3], ("DHCP", "192.0.2.54", "ERROR"))
         self.assertIn("dhcping", results[0][4])
 
     def test_dhcp_uses_inform_packet_with_validated_client_identity(self):
@@ -69,8 +69,14 @@ class ServiceCheckTests(unittest.TestCase):
                 with patch("service_checks._run_external") as run:
                     results = service_checks.run_configured_checks()
         run.assert_not_called()
-        self.assertEqual(results[0][0:3], ("DHCP", "192.0.2.54", "DOWN"))
+        self.assertEqual(results[0][0:3], ("DHCP", "192.0.2.54", "ERROR"))
         self.assertIn("DHCPINFORM requires", results[0][4])
+
+    def test_invalid_http_configuration_is_reported_as_error(self):
+        with patch.dict(os.environ, {"HTTP_CHECKS": "ftp://192.0.2.20/file"}, clear=True):
+            results = service_checks.run_configured_checks()
+        self.assertEqual(results[0][0:3], ("HTTP", "ftp://192.0.2.20/file", "ERROR"))
+        self.assertIn("HTTP/HTTPS", results[0][4])
 
     def test_service_timeout_reads_environment_and_is_bounded(self):
         original = service_checks.TIMEOUT
