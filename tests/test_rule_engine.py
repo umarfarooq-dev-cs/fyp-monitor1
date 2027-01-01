@@ -783,7 +783,7 @@ test_r23_requires_two_consecutive_broadcast_storm_observations()
 def test_r23_failed_telemetry_breaks_broadcast_confirmation_streak():
     c=sqlite3.connect(':memory:'); c.execute('PRAGMA foreign_keys=ON')
     c.executescript(schema); c.executescript(seed); _insert_rule_test_devices(c)
-    samples=_canonical_endpoint_samples()
+    samples=_canonical_all_target_samples()
     gateways={'10':True,'20':True,'30':True,'40':True}; state={}
     high={10:{'percent':65,'latency_ms':240}}
     evaluate_rules(c,samples,gateways,state,broadcast=high)
