@@ -9,7 +9,7 @@ import sys
 import secrets
 import textwrap
 from urllib.parse import urlsplit
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from functools import wraps
 from contextlib import contextmanager
 from flask import (Flask, jsonify, render_template, render_template_string,
@@ -126,10 +126,15 @@ def clean_fault_message(value):
 def format_fault_duration(started_at, ended_at=None):
     try:
         start = datetime.fromisoformat(str(started_at).replace('Z', '+00:00'))
-        end = datetime.fromisoformat(str(ended_at).replace('Z', '+00:00')) if ended_at else datetime.now(start.tzinfo)
-        if start.tzinfo:
-            start = start.astimezone().replace(tzinfo=None)
-            end = end.astimezone().replace(tzinfo=None)
+        end = (datetime.fromisoformat(str(ended_at).replace('Z', '+00:00'))
+               if ended_at else
+               (datetime.now(start.tzinfo) if start.tzinfo else datetime.utcnow()))
+        # SQLite CURRENT_TIMESTAMP values are UTC but have no timezone suffix.
+        # Treat naive database timestamps as UTC rather than the server's local zone.
+        if start.tzinfo is None:
+            start = start.replace(tzinfo=timezone.utc)
+        if end.tzinfo is None:
+            end = end.replace(tzinfo=timezone.utc)
         seconds = max(0, int((end - start).total_seconds()))
         days, remainder = divmod(seconds, 86400)
         hours, remainder = divmod(remainder, 3600)
