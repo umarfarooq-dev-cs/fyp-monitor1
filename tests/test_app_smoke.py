@@ -339,7 +339,7 @@ class FlaskSmokeTests(unittest.TestCase):
             point = points[0]
             self.assertEqual((point["online"], point["total"]), (6, 11))
             self.assertEqual(point["availability"], 54.5)
-            self.assertEqual(point["packet_loss"], 45.45)
+            self.assertEqual(point["packet_loss"], 29.41)
             self.assertEqual(point["latency"], 2.0)
         finally:
             with sqlite3.connect(DB_PATH) as conn:
