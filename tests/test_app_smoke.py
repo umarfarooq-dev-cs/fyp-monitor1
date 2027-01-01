@@ -85,6 +85,64 @@ class FlaskSmokeTests(unittest.TestCase):
         self.assertEqual(legacy.execute("PRAGMA foreign_key_check").fetchall(),[])
         legacy.close()
 
+    def test_zz_device_inventory_preserves_custom_settings_and_history(self):
+        # A normal monitoring startup must not overwrite user-managed device
+        # names/IPs or remove additional inventory records.
+        from devices import normalize_legacy_device_rows
+        legacy = sqlite3.connect(":memory:")
+        legacy.executescript((ROOT / "schema-1.sql").read_text(encoding="utf-8"))
+        legacy.executescript((ROOT / "seed-rules.sql").read_text(encoding="utf-8"))
+        for device_id, device in enumerate(DEVICES, 1):
+            legacy.execute(
+                """INSERT INTO devices(device_id,device_name,ip_address,device_type,vlan_id,location,status)
+                   VALUES (?,?,?,?,?,?,?)""",
+                (device_id,device.name,device.ip,device.type,device.vlan,device.name,"UNKNOWN"),
+            )
+        legacy.execute("UPDATE devices SET device_name='Admin-Desk-A',ip_address='192.168.10.25' WHERE device_id=3")
+        legacy.execute("""INSERT INTO devices(device_name,ip_address,device_type,vlan_id,location,status,is_active)
+                          VALUES ('Lab-PC5','192.168.20.25','pc',20,'Lab','UNKNOWN',1)""")
+        normalize_legacy_device_rows(legacy.cursor())
+        row = legacy.execute("SELECT device_name,ip_address FROM devices WHERE device_id=3").fetchone()
+        self.assertEqual(row, ("Admin-Desk-A","192.168.10.25"))
+        self.assertEqual(legacy.execute("SELECT COUNT(*) FROM devices WHERE device_name='Lab-PC5'").fetchone()[0],1)
+        self.assertEqual(legacy.execute("SELECT COUNT(*) FROM devices").fetchone()[0],12)
+        legacy.close()
+
+    def test_zzz_device_management_crud_validation_and_roles(self):
+        admin = app.test_client()
+        self.assertEqual(admin.post("/login", data={
+            "username":"ciadmin","password":"StrongPass123!"
+        }).status_code,302)
+        payload = {
+            "device_name":"Lab-PC5","ip_address":"192.168.20.25",
+            "device_type":"pc","vlan_id":20
+        }
+        created = admin.post("/api/devices", json=payload)
+        self.assertEqual(created.status_code,201,created.get_json())
+        device_id = created.get_json()["device_id"]
+        self.assertEqual(admin.post("/api/devices",json=payload).status_code,409)
+        invalid = dict(payload,device_name="Invalid IPv6",ip_address="2001:db8::5")
+        self.assertEqual(admin.post("/api/devices",json=invalid).status_code,400)
+        edited = dict(payload,device_name="Lab-PC5-Updated",ip_address="192.168.20.26")
+        self.assertEqual(admin.put(f"/api/devices/{device_id}",json=edited).status_code,200)
+        paused = admin.post(f"/api/devices/{device_id}/active",json={"is_active":False})
+        self.assertEqual(paused.status_code,200)
+        inventory = admin.get("/api/devices").get_json()
+        saved = next(item for item in inventory if item["id"]==device_id)
+        self.assertFalse(saved["is_active"])
+        self.assertEqual(saved["device_name"],"Lab-PC5-Updated")
+        with sqlite3.connect(DB_PATH) as conn:
+            self.assertEqual(conn.execute("SELECT is_active FROM devices WHERE device_id=?",(device_id,)).fetchone()[0],0)
+        self.assertEqual(admin.post(f"/api/devices/2/active",json={"is_active":False}).status_code,403)
+        self.assertEqual(admin.post(f"/api/devices/{device_id}/active",json={"is_active":True}).status_code,200)
+        viewer = app.test_client()
+        self.assertEqual(viewer.post("/login",data={
+            "username":"civiewer","password":"ViewerPass123!"
+        }).status_code,302)
+        self.assertEqual(viewer.post("/api/devices",json=payload).status_code,403)
+        admin.get("/logout")
+        viewer.get("/logout")
+
     def test_z_fault_resolve_requires_device_and_gateway_verification(self):
         client = app.test_client()
         logged_in = client.post("/login", data={
