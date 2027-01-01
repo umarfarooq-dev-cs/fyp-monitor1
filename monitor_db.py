@@ -366,6 +366,36 @@ def warn(cursor, device_id, rule_id, evidence, message):
     if mk_fault(cursor,device_id,rule_id,evidence,message,'Warning'):
         log(cursor,rule_id,device_id,'fired',evidence)
 
+def merge_snmp_telemetry(service_results, samples, interface_states=None,
+                        switch_port_vlans=None, broadcast=None):
+    """Merge fresh, successful SNMP observations with optional supplied telemetry."""
+    interface_states=dict(interface_states or {})
+    switch_port_vlans=dict(switch_port_vlans or {})
+    broadcast=dict(broadcast or {})
+    vlan_latencies={}
+    for sample in samples:
+        if sample.get('up') and sample.get('latency') is not None:
+            vlan_latencies.setdefault(str(sample['vlan']),[]).append(float(sample['latency']))
+    for check_type,target,check_status,check_latency,check_details in service_results:
+        if check_status != 'UP':
+            continue
+        if check_type == 'SNMP_INTERFACE':
+            match=re.search(r'INTERFACE_STATE=(UP|DOWN)',check_details or '')
+            if match:
+                interface_states[str(target)]=match.group(1)
+        elif check_type == 'SNMP_PORT_VLAN':
+            match=re.search(r'PORT_VLAN=(\d+)',check_details or '')
+            if match:
+                switch_port_vlans[str(target)]=int(match.group(1))
+        elif check_type == 'SNMP_BROADCAST':
+            match=re.search(r'BROADCAST_PERCENT=(\d+(?:\.\d+)?)',check_details or '')
+            latency_values=vlan_latencies.get(str(target),[])
+            if match and latency_values:
+                broadcast[str(target)]={'percent':float(match.group(1)),
+                                        'latency_ms':sum(latency_values)/len(latency_values)}
+    return interface_states, switch_port_vlans, broadcast
+
+
 def main():
     connection = sqlite3.connect(DB, timeout=20)
     connection.execute('PRAGMA foreign_keys=ON')
@@ -492,32 +522,10 @@ def main():
             return value if isinstance(value,dict) else {}
         except Exception:
             print(f'Ignoring invalid {name} JSON configuration',flush=True); return {}
-    # Start with optional externally supplied telemetry, then merge fresh SNMP
-    # observations collected during this polling cycle.
-    interface_states=json_setting('INTERFACE_STATES')
-    switch_port_vlans=json_setting('SWITCH_PORT_VLANS')
-    broadcast=json_setting('BROADCAST_TELEMETRY')
-    vlan_latencies={}
-    for sample in samples:
-        if sample.get('up') and sample.get('latency') is not None:
-            vlan_latencies.setdefault(str(sample['vlan']),[]).append(float(sample['latency']))
-    for check_type,target,check_status,check_latency,check_details in service_results:
-        if check_status != 'UP':
-            continue
-        if check_type == 'SNMP_INTERFACE':
-            match=re.search(r'INTERFACE_STATE=(UP|DOWN)',check_details or '')
-            if match:
-                interface_states[str(target)]=match.group(1)
-        elif check_type == 'SNMP_PORT_VLAN':
-            match=re.search(r'PORT_VLAN=(\d+)',check_details or '')
-            if match:
-                switch_port_vlans[str(target)]=int(match.group(1))
-        elif check_type == 'SNMP_BROADCAST':
-            match=re.search(r'BROADCAST_PERCENT=(\d+(?:\.\d+)?)',check_details or '')
-            latency_values=vlan_latencies.get(str(target),[])
-            if match and latency_values:
-                broadcast[str(target)]={'percent':float(match.group(1)),
-                                        'latency_ms':sum(latency_values)/len(latency_values)}
+    interface_states,switch_port_vlans,broadcast=merge_snmp_telemetry(
+        service_results,samples,json_setting('INTERFACE_STATES'),
+        json_setting('SWITCH_PORT_VLANS'),json_setting('BROADCAST_TELEMETRY')
+    )
     # Missing authentication telemetry must not be interpreted as recovery.
     login_failures=get_recent_login_failures(cursor)
     cross_vlan=json_setting('CROSS_VLAN_TELEMETRY')
