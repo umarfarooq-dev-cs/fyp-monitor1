@@ -1131,7 +1131,7 @@ def export_csv():
         for row in rows:
             raw_status = str(row['status'] or '').upper()
             status = 'Inactive' if not row['is_active'] else ('Online' if raw_status in ('UP', 'ONLINE', 'ON') else (
-                'Offline' if raw_status in ('DOWN', 'OFFLINE') else 'Unknown'
+                'Offline' if raw_status in ('DOWN', 'OFFLINE', 'FAULT', 'OFF') else 'Unknown'
             ))
             device_type = str(row['device_type'] or 'Unknown').replace('_', ' ').title()
             latency = round(float(row['latency_ms']), 2) if row['latency_ms'] is not None else ''
