@@ -740,10 +740,26 @@ def test_r11_r12_require_three_consecutive_complete_vlan_outage_polls():
 
 test_r11_r12_require_three_consecutive_complete_vlan_outage_polls()
 
+def _canonical_all_target_samples(latency=240.0):
+    rows=[
+        (1,'Main-Router','192.168.10.1','router',10),(1,'Main-Router','192.168.20.1','router',20),
+        (1,'Main-Router','192.168.30.1','router',30),(1,'Main-Router','192.168.40.1','router',40),
+        (2,'Core-Switch-SW1','192.168.10.2','core_switch',10),(2,'Core-Switch-SW1','192.168.20.2','core_switch',20),
+        (2,'Core-Switch-SW1','192.168.30.2','core_switch',30),(2,'Core-Switch-SW1','192.168.40.2','core_switch',40),
+        (3,'Admin-PC1','192.168.10.11','pc',10),(4,'Admin-PC2','192.168.10.12','pc',10),
+        (5,'Lab-PC1','192.168.20.15','pc',20),(6,'Lab-PC2','192.168.20.12','pc',20),
+        (7,'Lab-PC3','192.168.20.13','pc',20),(8,'Lab-PC4','192.168.20.14','pc',20),
+        (9,'Library-PC1','192.168.30.11','pc',30),(10,'Library-PC2','192.168.30.12','pc',30),
+        (11,'Server-PC','192.168.40.11','server',40)]
+    return [{'device_id':did,'name':name,'ip':ip,'device_type':dtype,'vlan':vlan,
+             'up':True,'status':'UP','latency':latency,'loss':0,'gateway_up':True}
+            for did,name,ip,dtype,vlan in rows]
+
+
 def test_r23_requires_two_consecutive_broadcast_storm_observations():
     c=sqlite3.connect(':memory:'); c.execute('PRAGMA foreign_keys=ON')
     c.executescript(schema); c.executescript(seed); _insert_rule_test_devices(c)
-    samples=_canonical_endpoint_samples()
+    samples=_canonical_all_target_samples()
     gateways={'10':True,'20':True,'30':True,'40':True}; state={}
     high={10:{'percent':65,'latency_ms':240}}
     healthy={10:{'percent':20,'latency_ms':10}}
@@ -872,3 +888,21 @@ def test_r10_detects_only_admin_vlan_isolation_for_three_polls():
 
 
 test_r10_detects_only_admin_vlan_isolation_for_three_polls()
+
+
+def test_r23_requires_high_latency_on_every_device_in_the_vlan():
+    c=sqlite3.connect(':memory:'); c.execute('PRAGMA foreign_keys=ON')
+    c.executescript(schema); c.executescript(seed); _insert_rule_test_devices(c)
+    samples=_canonical_all_target_samples()
+    samples[8]['latency']=199.0
+    state={}; gateways={'10':True,'20':True,'30':True,'40':True}
+    high={10:{'percent':70,'latency_ms':240}}
+    evaluate_rules(c,samples,gateways,state,broadcast=high)
+    evaluate_rules(c,samples,gateways,state,broadcast=high)
+    active=c.execute("SELECT COUNT(*) FROM faults WHERE rule_id='R23' AND status IN ('open','acknowledged')").fetchone()[0]
+    if active:
+        raise AssertionError('R23 must not fire unless every monitored device in the VLAN exceeds 200 ms')
+    print('R23 all-devices latency requirement: PASS')
+
+
+test_r23_requires_high_latency_on_every_device_in_the_vlan()
