@@ -134,6 +134,26 @@ class FlaskSmokeTests(unittest.TestCase):
         self.assertEqual(status, "open")
         self.assertEqual(rule_id, "R02")
         self.assertIn("Gateway Unreachable", evidence)
+        active_faults = client.get("/api/faults").get_json()
+        gateway_fault = next(item for item in active_faults if item["fault_id"] == fault_id)
+        self.assertEqual(gateway_fault["rule_name"], "Gateway Unreachable")
+        detail_data = client.get(f"/api/faults/{fault_id}").get_json()
+        self.assertTrue(detail_data["duration"])
+        with sqlite3.connect(DB_PATH) as conn:
+            diagnosis_events = conn.execute(
+                "SELECT COUNT(*) FROM fault_history WHERE device_id=5 AND event_type='Diagnosis Updated'"
+            ).fetchone()[0]
+        self.assertEqual(diagnosis_events, 1)
+        with patch.object(app_module, "ping_ip_details", side_effect=[
+            (0, None, 100.0, 3, 0), (0, None, 100.0, 1, 0)
+        ]):
+            repeated = client.post(f"/api/fault/{fault_id}/resolve")
+        self.assertEqual(repeated.status_code, 409)
+        with sqlite3.connect(DB_PATH) as conn:
+            repeated_events = conn.execute(
+                "SELECT COUNT(*) FROM fault_history WHERE device_id=5 AND event_type='Diagnosis Updated'"
+            ).fetchone()[0]
+        self.assertEqual(repeated_events, 1)
 
         fault_id = create_fault()
         acknowledged = client.post(f"/api/fault/{fault_id}/acknowledge")
