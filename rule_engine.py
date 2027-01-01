@@ -21,7 +21,7 @@ RULES = {
 'R07':('Core Switch VLAN Down','Major','Switching','Switch VLAN interface down','Check the affected core-switch VLAN interface.','Ping the local switch interface.'),
 'R08':('HTTP Service Down','Major','Service','Web service stopped','Check the web service and port 80.','Run curl against the service.'),
 'R09':('VLAN-Wide Failure','Critical','Correlation','VLAN broadcast-domain issue','Investigate VLAN configuration and gateway.','Check all hosts in the VLAN.'),
-'R10':('Device Recovered','Info','Connectivity','Device recovered after an outage','Record recovery and monitor for instability.','Confirm successful ping.'),
+'R10':('Admin VLAN Isolation','Minor','Isolation','VLAN 10 trunk or allowed-VLAN misconfiguration','Inspect the trunk and allowed VLAN list for VLAN 10.','Confirm VLAN 10 targets recover while other VLANs remain reachable.'),
 'R11':('Lab VLAN Failure','Major','VLAN status','Lab network segment cut','Check Lab switch and VLAN 20 segment.','Ping the Lab gateway.'),
 'R12':('Library VLAN Failure','Major','VLAN status','Library network segment cut','Check Library switch and VLAN 30 segment.','Ping the Library gateway.'),
 'R13':('Server Room Failure','Critical','VLAN status','Critical server-room infrastructure down','Inspect server-room power and network.','Check the core routing table.'),
@@ -64,13 +64,6 @@ def _resolve(conn, rule_id, device_id, evidence='Condition returned to normal'):
         cur.execute('INSERT INTO rule_firings(rule_id,device_id,result,details) VALUES (?,?,?,?)',(rule_id,device_id,'not_fired',evidence))
         cur.execute('INSERT INTO fault_history(device_id,severity,message,event_type) VALUES (?,\'Info\',?,\'Fault Resolved\')',
                     (device_id, f'Fault {rule_id} resolved - {evidence}'))
-        if rule_id == 'R01':
-            # R10 is recorded only when an active R01 fault actually resolves.
-            cur.execute('INSERT INTO fault_history(device_id,severity,message,event_type) VALUES (?,\'Info\',?,\'Device Recovered\')',
-                        (device_id, f'Device recovered after R01: {evidence} (R10)'))
-            cur.execute('INSERT INTO rule_firings(rule_id,device_id,result,details) VALUES (?,?,?,?)',
-                        ('R10',device_id,'fired',f'Device recovered after R01: {evidence}'))
-
 
 def evaluate_rules(conn, samples, gateways, state, service_results=(), arp_map=None,
                    cross_vlan=None, interface_states=None, switch_port_vlans=None,
@@ -169,15 +162,15 @@ def evaluate_rules(conn, samples, gateways, state, service_results=(), arp_map=N
                 server_room_down = bool(server_rows and required.issubset(observed)
                                         and all(not observed[ip]['up'] for ip in required))
                 p=state.setdefault('R13',{'count':0})
-                p['count']=p.get('count',0)+1 if server_room_down else 0
-                if p['count']>=3:
+                p['count']=1 if server_room_down else 0
+                if server_room_down:
                     _record(conn,'R13',server_rows[0][0],
-                            'Server-room gateway, core-switch interface and configured server targets are down for 3 polls',state)
+                            'Server-room gateway, core-switch interface and configured server targets are down (immediate)',state)
+            # Proposal R09 is immediate: all monitored targets in a VLAN are down.
             p=state.setdefault(f'R09:{vlan}',{'count':0})
-            p['count']=p.get('count',0)+1
-            if p['count']>=3:
-                _record(conn,'R09',targets[0]['device_id'],
-                        f'All {len(targets)} configured ping targets in VLAN {vlan} are down for 3 polls',state)
+            p['count']=1
+            _record(conn,'R09',targets[0]['device_id'],
+                    f'All {len(targets)} configured ping targets in VLAN {vlan} are down (immediate)',state)
         else:
             state.setdefault(f'R09:{vlan}',{'count':0})['count']=0
             all_targets_up=complete_vlan and all(x['up'] for x in targets)
@@ -291,6 +284,16 @@ def evaluate_rules(conn, samples, gateways, state, service_results=(), arp_map=N
     p=state.setdefault('R15_partial',{'count':0}); mixed=bool(vlan_up and any(vlan_up) and not all(vlan_up)); p['count']=p['count']+1 if mixed else 0
     if p['count']>=3: _record(conn,'R15',1,'Some VLANs are reachable while other VLANs are unreachable',state)
     elif complete_topology and vlan_up and all(vlan_up): _resolve(conn,'R15',1)
+    # Proposal R10: only VLAN 10 is isolated while every other configured VLAN remains UP.
+    admin_isolated = bool(complete_topology and by_vlan.get(10)
+        and all(not x['up'] for x in by_vlan[10])
+        and all(all(x['up'] for x in by_vlan[v]) for v in expected_vlan_counts if v != 10))
+    p=state.setdefault('R10_admin_isolation',{'count':0})
+    p['count']=p.get('count',0)+1 if admin_isolated else 0
+    if p['count']>=3:
+        _record(conn,'R10',1,'Only Administration VLAN 10 is unreachable for 3 consecutive polls; other VLANs remain UP',state)
+    elif complete_topology and all(x['up'] for vlan in by_vlan.values() for x in vlan):
+        _resolve(conn,'R10',1)
     # R16: retain a short MAC history because a host ARP cache usually shows
     # only one current MAC per IP; a duplicate may appear as an alternating entry.
     arp_observations=arp_map or {}
