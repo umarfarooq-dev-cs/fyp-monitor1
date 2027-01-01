@@ -614,10 +614,13 @@ def api_history():
 @app.route('/api/logs')
 @login_required
 def api_logs():
+    # 64 rows per page keeps the expected 8,726-record history to 137 pages.
+    per_page = 64
     page = max(request.args.get('page', 1, type=int), 1)
-    per_page = 20
     search = request.args.get('search', '').strip()
     date_filter = request.args.get('date', '').strip()
+    vlan_filter = request.args.get('vlan', '').strip()
+    status_filter = request.args.get('status', '').strip().upper()
     where = []
     params = []
     if search:
@@ -626,22 +629,33 @@ def api_logs():
     if date_filter:
         where.append('date(l.timestamp)=?')
         params.append(date_filter)
+    if vlan_filter:
+        if not vlan_filter.isdigit():
+            return jsonify({'error':'VLAN filter must be a numeric VLAN ID'}), 400
+        where.append('l.vlan_id=?')
+        params.append(int(vlan_filter))
+    if status_filter:
+        if status_filter not in ('UP','DOWN'):
+            return jsonify({'error':'Status filter must be UP or DOWN'}), 400
+        where.append('l.status=?')
+        params.append(status_filter)
     clause = (' WHERE ' + ' AND '.join(where)) if where else ''
     with get_db() as conn:
         total = conn.execute(
             'SELECT COUNT(*) FROM monitoring_logs l JOIN devices d ON d.device_id=l.device_id' + clause,
             params
         ).fetchone()[0]
+        pages = max((total + per_page - 1)//per_page, 1)
+        page = min(page, pages)
         rows = conn.execute('''SELECT l.log_id AS metric_id,l.timestamp,d.device_name AS device,
             l.ip_address AS ip_address_assigned,l.vlan_id,
             CASE WHEN l.status='UP' THEN 'Online' ELSE 'Offline' END AS icmp_status,
             l.sent_count,l.received_count,ROUND(l.latency_ms,2) AS latency_ms,
-            ROUND(l.packet_loss_percent,2) AS packet_loss_percent,l.message
+            ROUND(l.packet_loss_percent,1) AS packet_loss_percent,l.message
             FROM monitoring_logs l JOIN devices d ON d.device_id=l.device_id''' + clause +
             ' ORDER BY l.timestamp DESC,l.log_id DESC LIMIT ? OFFSET ?',
             params + [per_page, (page-1)*per_page]
         ).fetchall()
-    pages = max((total + per_page - 1)//per_page, 1)
     columns = [
         {'key':'timestamp','label':'Timestamp'},
         {'key':'device','label':'Device'},
