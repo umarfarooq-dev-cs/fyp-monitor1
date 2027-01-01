@@ -439,10 +439,9 @@ def merge_snmp_telemetry(service_results, samples, interface_states=None,
     interface_states=dict(interface_states or {})
     switch_port_vlans=dict(switch_port_vlans or {})
     broadcast=dict(broadcast or {})
-    vlan_latencies={}
+    vlan_observations={}
     for sample in samples:
-        if sample.get('up') and sample.get('latency') is not None:
-            vlan_latencies.setdefault(str(sample['vlan']),[]).append(float(sample['latency']))
+        vlan_observations.setdefault(str(sample['vlan']),[]).append(sample)
     for check_type,target,check_status,check_latency,check_details in service_results:
         if check_status != 'UP':
             continue
@@ -456,10 +455,15 @@ def merge_snmp_telemetry(service_results, samples, interface_states=None,
                 switch_port_vlans[str(target)]=int(match.group(1))
         elif check_type == 'SNMP_BROADCAST':
             match=re.search(r'BROADCAST_PERCENT=(\d+(?:\.\d+)?)',check_details or '')
-            latency_values=vlan_latencies.get(str(target),[])
-            if match and latency_values:
+            observations=vlan_observations.get(str(target),[])
+            if match and observations and all(
+                    item.get('up') and item.get('latency') is not None
+                    for item in observations):
+                # Minimum RTT proves every observed device in the VLAN exceeded
+                # the proposal's 200 ms threshold; an average could hide healthy hosts.
+                latency_values=[float(item['latency']) for item in observations]
                 broadcast[str(target)]={'percent':float(match.group(1)),
-                                        'latency_ms':sum(latency_values)/len(latency_values)}
+                                        'latency_ms':min(latency_values)}
     return interface_states, switch_port_vlans, broadcast
 
 
