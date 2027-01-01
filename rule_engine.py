@@ -267,8 +267,10 @@ def evaluate_rules(conn, samples, gateways, state, service_results=(), arp_map=N
                         host, port = target.rsplit(':', 1)
                         return host.strip('[]').lower() == str(s['ip']).lower() and int(port) == 80
                     if check_type == 'HTTP':
-                        host = urlsplit(target).hostname
-                        return bool(host and host.lower() in {str(s['ip']).lower(), str(s['name']).lower()})
+                        parsed = urlsplit(target)
+                        host = parsed.hostname
+                        return bool(parsed.scheme == 'http' and host and
+                                    host.lower() in {str(s['ip']).lower(), str(s['name']).lower()})
                 except (ValueError, TypeError):
                     return False
                 return False
