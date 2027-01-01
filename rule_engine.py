@@ -64,6 +64,10 @@ def _resolve(conn, rule_id, device_id, evidence='Condition returned to normal'):
         cur.execute('INSERT INTO rule_firings(rule_id,device_id,result,details) VALUES (?,?,?,?)',(rule_id,device_id,'not_fired',evidence))
         cur.execute('INSERT INTO fault_history(device_id,severity,message,event_type) VALUES (?,\'Info\',?,\'Fault Resolved\')',
                     (device_id, f'Fault {rule_id} resolved - {evidence}'))
+        if rule_id == 'R01':
+            cur.execute("""INSERT INTO fault_history(device_id,severity,message,event_type)
+                           VALUES (?, 'Info', ?, 'Device Recovered')""",
+                        (device_id, f'Device recovered after R01: {evidence}'))
 
 def evaluate_rules(conn, samples, gateways, state, service_results=(), arp_map=None,
                    cross_vlan=None, interface_states=None, switch_port_vlans=None,
