@@ -82,6 +82,11 @@ class DashboardTemplateTests(unittest.TestCase):
         self.assertIn("table.querySelectorAll('thead th').length", source)
         self.assertNotIn('colspan="8"', source)
 
+    def test_settings_page_describes_browser_refresh_scope_accurately(self):
+        source = SECTION_TEMPLATE.read_text(encoding="utf-8")
+        self.assertIn("The dashboard will use '+value+' second browser refresh intervals", source)
+        self.assertNotIn("Dashboard and analytics will use", source)
+
     def test_report_history_table_uses_five_column_empty_and_error_rows(self):
         source = SECTION_TEMPLATE.read_text(encoding="utf-8")
         self.assertIn('id="graphRows"><tr><td colspan="5">Loading history', source)
