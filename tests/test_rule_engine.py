@@ -58,7 +58,7 @@ def run(rule):
     samples.append(dict(good,device_id=did,name=f'Target-{v}-{i}',ip=ip,vlan=v,device_type=dtype,up=up,status='UP' if up else 'DOWN'))
   [evaluate_rules(c,samples,gw,st) for _ in range(3)]
  elif rule=='R16': kw['arp_map']={'192.168.10.11':['aa:aa:aa:aa:aa:aa','bb:bb:bb:bb:bb:bb']}; [evaluate_rules(c,samples,gw,st,**kw) for _ in range(2)]
- elif rule=='R17': sv=[('DNS','dns -> test.local','DOWN',1,'fail')]; [evaluate_rules(c,samples,gw,st,sv) for _ in range(2)]
+ elif rule=='R17': sv=[('DNS','192.168.10.11 -> test.local','DOWN',1,'fail')]; [evaluate_rules(c,samples,gw,st,sv) for _ in range(2)]
  elif rule=='R18': sv=[('DHCP','dhcp','DOWN',1,'fail')]; [evaluate_rules(c,samples,gw,st,sv) for _ in range(2)]
  elif rule=='R19': samples=[dict(good,device_id=1,device_type='router',snmp_cpu=90)]; [evaluate_rules(c,samples,gw,st) for _ in range(3)]
  elif rule=='R20':
@@ -232,14 +232,14 @@ def test_dns_and_dhcp_faults_resolve_only_after_service_recovers():
     gateways={'10':True,'20':True,'30':True,'40':True}
     for _ in range(2):
         evaluate_rules(c,samples,gateways,state,[
-            ('DNS','dns -> college.local','DOWN',1,'lookup failed'),
+            ('DNS','192.168.40.11 -> college.local','DOWN',1,'lookup failed'),
             ('DHCP','dhcp-server','DOWN',1,'lease request failed'),
         ])
     active=c.execute("SELECT rule_id,COUNT(*) FROM faults WHERE rule_id IN ('R17','R18') AND status IN ('open','acknowledged') GROUP BY rule_id").fetchall()
     if dict(active) != {'R17':1,'R18':1}:
         raise AssertionError(f'Expected active DNS and DHCP faults after failures; got {active}')
     evaluate_rules(c,samples,gateways,state,[
-        ('DNS','dns -> college.local','UP',1,'lookup successful'),
+        ('DNS','192.168.40.11 -> college.local','UP',1,'lookup successful'),
         ('DHCP','dhcp-server','UP',1,'lease request successful'),
     ])
     remaining=c.execute("SELECT COUNT(*) FROM faults WHERE rule_id IN ('R17','R18') AND status IN ('open','acknowledged')").fetchone()[0]
@@ -906,3 +906,36 @@ def test_r23_requires_high_latency_on_every_device_in_the_vlan():
 
 
 test_r23_requires_high_latency_on_every_device_in_the_vlan()
+
+
+def test_r03_requires_healthy_vlan_gateways_before_diagnosing_routing_failure():
+    c=sqlite3.connect(':memory:'); c.execute('PRAGMA foreign_keys=ON')
+    c.executescript(schema); c.executescript(seed); _insert_rule_test_devices(c)
+    samples=_canonical_endpoint_samples(); state={}
+    gateways={'10':True,'20':False,'30':True,'40':True}
+    for _ in range(4):
+        evaluate_rules(c,samples,gateways,state,cross_vlan={'reachable':False})
+    active=c.execute("SELECT COUNT(*) FROM faults WHERE rule_id='R03' AND status IN ('open','acknowledged')").fetchone()[0]
+    if active:
+        raise AssertionError('R03 must not fire when a VLAN gateway is down')
+    print('R03 gateway prerequisite: PASS')
+
+
+test_r03_requires_healthy_vlan_gateways_before_diagnosing_routing_failure()
+
+
+def test_r17_requires_dns_server_ip_to_respond_to_ping():
+    c=sqlite3.connect(':memory:'); c.execute('PRAGMA foreign_keys=ON')
+    c.executescript(schema); c.executescript(seed); _insert_rule_test_devices(c)
+    samples=_canonical_endpoint_samples()
+    samples=[dict(x,up=False,status='DOWN') if x['ip']=='192.168.40.11' else x for x in samples]
+    state={}; gateways={'10':True,'20':True,'30':True,'40':True}
+    for _ in range(3):
+        evaluate_rules(c,samples,gateways,state,[('DNS','192.168.40.11 -> college.local','DOWN',1,'lookup failed')])
+    active=c.execute("SELECT COUNT(*) FROM faults WHERE rule_id='R17' AND status IN ('open','acknowledged')").fetchone()[0]
+    if active:
+        raise AssertionError('R17 must not classify DNS service failure when its server IP is unreachable')
+    print('R17 ping prerequisite: PASS')
+
+
+test_r17_requires_dns_server_ip_to_respond_to_ping()
