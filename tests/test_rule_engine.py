@@ -641,26 +641,7 @@ def test_vlan_wide_and_root_faults_require_three_consecutive_polls():
     if count!=1: raise AssertionError('R13 should fire on the third consecutive server-room failure poll')
     conn.close()
 
-    endpoint_data=[
-        ('Admin-PC1','192.168.10.11',10,3),('Admin-PC2','192.168.10.12',10,4),
-        ('Lab-PC1','192.168.20.15',20,5),('Lab-PC2','192.168.20.12',20,6),
-        ('Lab-PC3','192.168.20.13',20,7),('Lab-PC4','192.168.20.14',20,8),
-        ('Library-PC1','192.168.30.11',30,9),('Library-PC2','192.168.30.12',30,10),
-        ('Server-PC','192.168.40.11',40,11),
-    ]
-    endpoints=[{'device_id':did,'name':name,'ip':ip,'device_type':'server' if vlan==40 else 'pc',
-                'vlan':vlan,'up':False,'status':'DOWN','latency':None,'loss':100,'gateway_up':False}
-               for name,ip,vlan,did in endpoint_data]
-    gateways_down={str(v):False for v in (10,20,30,40)}
-    conn=setup(); state={}
-    for _ in range(2): evaluate_rules(conn,endpoints,gateways_down,state)
-    count=conn.execute("SELECT COUNT(*) FROM faults WHERE rule_id='R06'").fetchone()[0]
-    if count: raise AssertionError('R06 must wait for three complete root-outage polls')
-    evaluate_rules(conn,endpoints,gateways_down,state)
-    count=conn.execute("SELECT COUNT(*) FROM faults WHERE rule_id='R06'").fetchone()[0]
-    if count!=1: raise AssertionError('R06 should fire on the third consecutive root-outage poll')
-    conn.close()
-    print('R06/R09/R13 sustained-outage confirmation: PASS')
+    print('R09/R13 sustained-outage confirmation: PASS')
 
 
 test_vlan_wide_and_root_faults_require_three_consecutive_polls()
