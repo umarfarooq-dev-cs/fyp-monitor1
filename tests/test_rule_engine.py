@@ -416,8 +416,8 @@ def test_r09_vlan_wide_fault_needs_all_targets_recovered():
     samples=[
         {'device_id':1,'name':'Main-Router','ip':'192.168.10.1','device_type':'router','vlan':10,'up':False,'status':'DOWN','latency':None,'loss':100},
         {'device_id':2,'name':'Core-Switch-SW1','ip':'192.168.10.2','device_type':'core_switch','vlan':10,'up':False,'status':'DOWN','latency':None,'loss':100},
-        {'device_id':3,'name':'Admin-PC1','ip':'192.168.10.11','device_type':'pc','vlan':10,'up':False,'status':'DOWN','latency':None,'loss':100},
-        {'device_id':4,'name':'Admin-PC2','ip':'192.168.10.12','device_type':'pc','vlan':10,'up':False,'status':'DOWN','latency':None,'loss':100},
+        {'device_id':3,'name':'Admin-PC1','ip':'192.168.10.11','device_type':'pc','vlan':10,'up':False,'status':'DOWN','latency':None,'loss':100,'gateway_up':True},
+        {'device_id':4,'name':'Admin-PC2','ip':'192.168.10.12','device_type':'pc','vlan':10,'up':False,'status':'DOWN','latency':None,'loss':100,'gateway_up':True},
     ]
     state={}; gateways={'10':True,'20':True,'30':True,'40':True}
     for _ in range(3): evaluate_rules(c,samples,gateways,state)
