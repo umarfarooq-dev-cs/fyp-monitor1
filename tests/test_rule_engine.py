@@ -816,3 +816,36 @@ def test_inactive_target_history_is_cleared_before_reactivation():
 
 
 test_inactive_target_history_is_cleared_before_reactivation()
+
+
+def test_r21_missing_telemetry_breaks_consecutive_confirmation():
+    c=sqlite3.connect(':memory:')
+    c.execute('PRAGMA foreign_keys=ON')
+    c.executescript(schema); c.executescript(seed)
+    for i,d in enumerate(DEVICES,1):
+        c.execute('insert into devices(device_id,device_name,ip_address,device_type,vlan_id,status) values(?,?,?,?,?,?)',
+                  (i,d.name,d.ip,d.type,d.vlan,'UNKNOWN'))
+    sample={'device_id':3,'name':'Admin-PC1','ip':'192.168.10.11','device_type':'pc',
+            'vlan':10,'up':True,'status':'UP','latency':10,'loss':0,
+            'gateway_up':True,'was_down':False,'assigned_ip':None}
+    gateways={'10':True,'20':True,'30':True,'40':True}
+    state={}
+    high={'reachable':True,'inter_latency':250,'intra_latency':10}
+    evaluate_rules(c,[sample],gateways,state,cross_vlan=high)
+    evaluate_rules(c,[sample],gateways,state,cross_vlan=high)
+    evaluate_rules(c,[sample],gateways,state,cross_vlan={})
+    if state.get('R21',{}).get('count') != 0:
+        raise AssertionError('Missing R21 telemetry must reset the consecutive confirmation count')
+    evaluate_rules(c,[sample],gateways,state,cross_vlan=high)
+    evaluate_rules(c,[sample],gateways,state,cross_vlan=high)
+    active=c.execute("SELECT COUNT(*) FROM faults WHERE rule_id='R21' AND status IN ('open','acknowledged')").fetchone()[0]
+    if active:
+        raise AssertionError('R21 must not combine high-latency samples across a missing poll')
+    evaluate_rules(c,[sample],gateways,state,cross_vlan=high)
+    active=c.execute("SELECT COUNT(*) FROM faults WHERE rule_id='R21' AND status IN ('open','acknowledged')").fetchone()[0]
+    if active != 1:
+        raise AssertionError('R21 must fire after three consecutive complete high-latency samples')
+    print('R21 missing telemetry resets confirmation: PASS')
+
+
+test_r21_missing_telemetry_breaks_consecutive_confirmation()
