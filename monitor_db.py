@@ -55,7 +55,7 @@ LOCKED_TARGETS = [
     (10,'Library-PC2','192.168.30.12','pc','30'),
 ]
 
-def ping_ip(ip):
+def ping_ip_details(ip):
     """Ping one address and return status, average latency, loss, sent and received."""
     try:
         is_windows = platform.system().lower() == 'windows'
@@ -103,14 +103,21 @@ def ping_ip(ip):
     except (OSError, subprocess.SubprocessError):
         return 0, None, 100.0, PING_COUNT, 0
 
-def ping_many(ips, max_workers=8):
-    """Probe unique targets concurrently so five-packet loss checks stay bounded."""
+def ping_ip(ip):
+    """Backward-compatible three-value ping result for existing rule/test callers."""
+    up, latency, loss, _, _ = ping_ip_details(ip)
+    return up, latency, loss
+
+
+def ping_many(ips, max_workers=8, include_counts=False):
+    """Probe unique targets concurrently; packet counters are opt-in for compatibility."""
     unique_ips = list(dict.fromkeys(ips))
     if not unique_ips:
         return {}
     workers = min(max_workers, len(unique_ips))
+    probe = ping_ip_details if include_counts else ping_ip
     with ThreadPoolExecutor(max_workers=workers) as pool:
-        results = list(pool.map(ping_ip, unique_ips))
+        results = list(pool.map(probe, unique_ips))
     return dict(zip(unique_ips, results))
 
 
@@ -239,8 +246,13 @@ def resolve_one(cursor, device_id, rule_id):
                        (device_id,f'Condition OK - Resolved in {duration} - Fault {rule_id} (R10)'))
         log(cursor,'R10',device_id,'fired',f'{rule_id} auto-resolved in {duration}')
 
-def hourly(cursor, device_id, up, latency, packet_loss, sent, received):
+def hourly(cursor, device_id, up, latency, packet_loss, sent=None, received=None):
     """Accumulate weighted hourly telemetry without averaging averages."""
+    if sent is None:
+        sent = PING_COUNT
+    if received is None:
+        received = round(int(sent) * (100.0 - float(packet_loss or 0)) / 100.0)
+    sent, received = int(sent), int(received)
     latency_value = float(latency) if latency is not None else 0.0
     latency_samples = 1 if up and latency is not None else 0
     cursor.execute('''INSERT INTO metrics_hourly(
@@ -323,7 +335,7 @@ def main():
     connection.commit()
     state = load_state()
     probe_ips = [ip for _, _, ip, _, _ in LOCKED_TARGETS] + list(GATEWAYS.values())
-    probe_results = ping_many(probe_ips)
+    probe_results = ping_many(probe_ips, include_counts=True)
     gateway_status = {vlan: probe_results[ip][0] for vlan, ip in GATEWAYS.items()}
 
     print(f'\n--- Monitoring {len(LOCKED_TARGETS)} ping targets across {len(DEVICES)} devices (5-packet ICMP plus configured service checks) ---',flush=True)
