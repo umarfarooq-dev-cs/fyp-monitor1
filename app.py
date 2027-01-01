@@ -91,6 +91,18 @@ def ensure_fault_history_event_type(conn):
         if 'event_type' not in columns:
             conn.execute('ALTER TABLE fault_history ADD COLUMN event_type TEXT')
 
+def ensure_fault_metadata(conn):
+    if table_exists(conn, 'faults'):
+        columns = {row[1] for row in conn.execute('PRAGMA table_info(faults)')}
+        for name, declaration in (
+            ('severity', 'TEXT'),
+            ('resolved_by', 'TEXT'),
+            ('resolution_verification', 'TEXT'),
+        ):
+            if name not in columns:
+                conn.execute(f'ALTER TABLE faults ADD COLUMN {name} {declaration}')
+    ensure_fault_history_event_type(conn)
+
 def user_count():
     try:
         with get_db() as conn:
@@ -336,6 +348,7 @@ def api_topology():
 def api_faults():
     try:
         with get_db() as conn:
+            ensure_fault_metadata(conn)
             rows = conn.execute('''SELECT f.fault_id AS id, f.fault_id, f.device_id,
                 d.device_name AS device, d.device_name, d.ip_address AS ip, d.device_type,
                 f.rule_id,
@@ -362,6 +375,7 @@ def api_faults():
 @login_required
 def api_fault_detail(fault_id):
     with get_db() as conn:
+        ensure_fault_metadata(conn)
         row = conn.execute('''SELECT f.*,d.device_name,d.ip_address,d.device_type,
             CASE WHEN f.rule_id='R02' THEN 'Gateway Unreachable'
                  WHEN f.rule_id='R01' AND d.device_type IN ('router','core_switch','server') THEN d.device_name || ' Unreachable'
