@@ -599,7 +599,7 @@ class FlaskSmokeTests(unittest.TestCase):
                 "INSERT INTO faults(device_id,rule_id,severity,status,detected_at,resolved_at,evidence) VALUES (3,'R01','Minor','resolved','2099-01-06 10:00:00','2099-01-06 11:00:00','January resolved fault')"
             )
             conn.execute(
-                "INSERT INTO faults(device_id,rule_id,severity,status,detected_at,resolved_at,evidence) VALUES (3,'R01','Minor','resolved','2099-02-06 10:00:00','2099-02-06 11:00:00','2099-02-06 11:00:00','February resolved fault')"
+                "INSERT INTO faults(device_id,rule_id,severity,status,detected_at,resolved_at,evidence) VALUES (3,'R01','Minor','resolved','2099-02-06 10:00:00','2099-02-06 11:00:00','February resolved fault')"
             )
             conn.execute(
                 "INSERT INTO test_scenarios(scenario_name,fault_type) VALUES ('PDF January filter scenario','PC unavailable')"
