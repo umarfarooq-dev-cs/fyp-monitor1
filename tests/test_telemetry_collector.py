@@ -32,7 +32,7 @@ class TelemetryCollectorTests(unittest.TestCase):
         env = {
             "SNMP_COMMUNITY": "lab-read-only",
             "SNMP_ARP_TABLE_CHECKS": "Core@192.168.10.2@1.3.6.1.2.1.4.22.1.3@1.3.6.1.2.1.4.22.1.2",
-            "SNMP_DHCP_LEASE_CHECKS": "DHCP@192.168.40.11@1.3.6.1.4.1.9.9.XXX.1@1.3.6.1.4.1.9.9.XXX.2",
+            "SNMP_DHCP_LEASE_CHECKS": "DHCP@192.168.40.11@1.3.6.1.4.1.9.9.1.1@1.3.6.1.4.1.9.9.1.2",
         }
         def fake_run(command, **kwargs):
             oid = command[-1]
@@ -41,7 +41,7 @@ class TelemetryCollectorTests(unittest.TestCase):
                 body = ".1.3.6.1.2.1.4.22.1.3.1.192.168.10.11 = IpAddress: 192.168.10.11\n"
             elif host == "192.168.10.2" and oid.endswith(".2"):
                 body = ".1.3.6.1.2.1.4.22.1.2.1.192.168.10.11 = Hex-STRING: 00 11 22 33 44 55\n"
-            elif oid.endswith(".XXX.1"):
+            elif oid.endswith(".1.1"):
                 body = oid + ".7 = IpAddress: 192.168.10.11\n"
             else:
                 body = oid + ".7 = IpAddress: 169.254.10.11\n"
