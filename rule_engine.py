@@ -155,10 +155,13 @@ def evaluate_rules(conn, samples, gateways, state, service_results=(), arp_map=N
                 p=state.setdefault('R12',{'count':0}); p['count']+=1
                 if p['count']>=3: _record(conn,'R12',targets[0]['device_id'],'All configured Library VLAN 30 targets are down for 3 polls',state)
             if vlan==40:
-                required={'192.168.40.1','192.168.40.2','192.168.40.11'}
+                server_rows=cur.execute(
+                    "SELECT device_id,ip_address FROM devices WHERE device_type='server' AND vlan_id=40 AND COALESCE(is_active,1)=1"
+                ).fetchall()
+                required={'192.168.40.1','192.168.40.2'} | {row[1] for row in server_rows}
                 observed={x['ip']:x for x in targets}
-                if required.issubset(observed) and all(not observed[ip]['up'] for ip in required):
-                    _record(conn,'R13',observed['192.168.40.11']['device_id'],'Server-room gateway, core-switch interface and server are down',state)
+                if server_rows and required.issubset(observed) and all(not observed[ip]['up'] for ip in required):
+                    _record(conn,'R13',server_rows[0][0],'Server-room gateway, core-switch interface and configured server targets are down',state)
             _record(conn,'R09',targets[0]['device_id'],f'All {len(targets)} configured ping targets in VLAN {vlan} are down',state)
         else:
             all_targets_up=complete_vlan and all(x['up'] for x in targets)
@@ -169,10 +172,13 @@ def evaluate_rules(conn, samples, gateways, state, service_results=(), arp_map=N
             if all_targets_up:
                 _resolve(conn,'R09',targets[0]['device_id'])
             if vlan==40:
-                required={'192.168.40.1','192.168.40.2','192.168.40.11'}
+                server_rows=cur.execute(
+                    "SELECT device_id,ip_address FROM devices WHERE device_type='server' AND vlan_id=40 AND COALESCE(is_active,1)=1"
+                ).fetchall()
+                required={'192.168.40.1','192.168.40.2'} | {row[1] for row in server_rows}
                 observed={x['ip']:x for x in targets}
-                if required.issubset(observed) and all(observed[ip]['up'] for ip in required):
-                    _resolve(conn,'R13',observed['192.168.40.11']['device_id'])
+                if server_rows and required.issubset(observed) and all(observed[ip]['up'] for ip in required):
+                    _resolve(conn,'R13',server_rows[0][0])
     # R02 represents the shared router device. Resolve it only when every
     # VLAN gateway has recovered; a healthy VLAN must not clear another VLAN's
     # still-active gateway fault.
