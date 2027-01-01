@@ -364,8 +364,6 @@ def warn(cursor, device_id, rule_id, evidence, message):
         log(cursor,rule_id,device_id,'fired',evidence)
 
 def main():
-    if len(LOCKED_TARGETS) != 17 or len(DEVICES) != 11:
-        raise RuntimeError('Proposal topology mismatch: expected 11 devices and 17 ping targets')
     connection = sqlite3.connect(DB, timeout=20)
     connection.execute('PRAGMA foreign_keys=ON')
     cursor = connection.cursor()
@@ -389,14 +387,31 @@ def main():
     cursor.execute('CREATE INDEX IF NOT EXISTS idx_monitoring_logs_device_time ON monitoring_logs(device_id,timestamp DESC)')
     connection.commit()
     state = load_state()
-    probe_ips = [ip for _, _, ip, _, _ in LOCKED_TARGETS] + list(GATEWAYS.values())
+    # Build probes from the database inventory. Router/core-switch interface
+    # targets remain proposal-defined; ordinary devices use their saved IP.
+    canonical_interfaces = {device.name: device.interfaces for device in DEVICES}
+    active_devices = cursor.execute(
+        "SELECT device_id,device_name,ip_address,device_type,vlan_id "
+        "FROM devices WHERE COALESCE(is_active,1)=1 ORDER BY device_id"
+    ).fetchall()
+    monitor_targets = []
+    for row in active_devices:
+        device_id, name, ip, device_type, vlan = row
+        device_type = str(device_type or '').lower()
+        interfaces = canonical_interfaces.get(name, []) if device_type in ('router','core_switch') else []
+        if interfaces:
+            monitor_targets.extend((device_id, name + '-' + item.service.split('-')[-1],
+                                    item.ip, device_type, str(item.vlan)) for item in interfaces)
+        else:
+            monitor_targets.append((device_id, name, ip, device_type, str(vlan)))
+    probe_ips = list(dict.fromkeys([item[2] for item in monitor_targets] + list(GATEWAYS.values())))
     probe_results = ping_many(probe_ips, include_counts=True)
     gateway_status = {vlan: probe_results[ip][0] for vlan, ip in GATEWAYS.items()}
 
-    print(f'\n--- Monitoring {len(LOCKED_TARGETS)} ping targets across {len(DEVICES)} devices (5-packet ICMP plus configured service checks) ---',flush=True)
-    aggregate = {device_id: [] for device_id in range(1,12)}
+    print(f'\n--- Monitoring {len(monitor_targets)} ping targets across {len(active_devices)} active devices (5-packet ICMP plus configured service checks) ---',flush=True)
+    aggregate = {int(row[0]): [] for row in active_devices}
     samples = []
-    for device_id, name, ip, device_type, vlan in LOCKED_TARGETS:
+    for device_id, name, ip, device_type, vlan in monitor_targets:
         gateway_up = gateway_status.get(vlan,1)
         if device_type == 'router':
             # A router interface can only be diagnosed as unreachable when at least
