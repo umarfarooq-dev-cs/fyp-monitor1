@@ -1134,3 +1134,31 @@ def test_r14_is_limited_to_end_devices_not_router_or_core_switch():
 
 test_r01_requires_exact_full_packet_loss()
 test_r14_is_limited_to_end_devices_not_router_or_core_switch()
+
+
+def test_r22_requires_zero_loss_ping_and_failed_tcp_port_80():
+    c=sqlite3.connect(':memory:'); c.execute('PRAGMA foreign_keys=ON')
+    c.executescript(schema); c.executescript(seed); _insert_rule_test_devices(c)
+    sample={'device_id':3,'name':'Admin-PC1','ip':'192.168.10.11','device_type':'pc',
+            'vlan':10,'up':True,'status':'UP','latency':10,'loss':10,'gateway_up':True}
+    gateways={'10':True,'20':True,'30':True,'40':True}
+    state={}
+    down=('TCP','192.168.10.11:80','DOWN',1,'connection refused')
+    for _ in range(2): evaluate_rules(c,[sample],gateways,state,[down])
+    count=c.execute("SELECT COUNT(*) FROM faults WHERE rule_id='R22'").fetchone()[0]
+    if count:
+        raise AssertionError('R22 requires a fully healthy ping with 0% packet loss')
+    sample['loss']=0
+    http_5xx=('HTTP','http://192.168.10.11/health','DOWN',1,'503')
+    for _ in range(2): evaluate_rules(c,[sample],gateways,state,[http_5xx])
+    count=c.execute("SELECT COUNT(*) FROM faults WHERE rule_id='R22'").fetchone()[0]
+    if count:
+        raise AssertionError('An HTTP response failure is not proof that TCP port 80 connection failed')
+    for _ in range(2): evaluate_rules(c,[sample],gateways,state,[down])
+    count=c.execute("SELECT COUNT(*) FROM faults WHERE rule_id='R22' AND status='open'").fetchone()[0]
+    if count != 1:
+        raise AssertionError('R22 must detect two failed TCP/80 checks while ICMP has 0% loss')
+    print('R22 specific healthy-ping/TCP-80 condition: PASS')
+
+
+test_r22_requires_zero_loss_ping_and_failed_tcp_port_80()
