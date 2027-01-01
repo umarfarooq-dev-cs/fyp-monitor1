@@ -100,6 +100,11 @@ class FlaskSmokeTests(unittest.TestCase):
                 return cur.lastrowid
 
         fault_id = create_fault()
+        detail = client.get(f"/fault/{fault_id}")
+        self.assertEqual(detail.status_code, 200)
+        self.assertIn(b"Back to Faults", detail.data)
+        self.assertIn(b"Resolve with Verification", detail.data)
+        self.assertIn(b"Pending resolution verification", detail.data)
         with patch.object(app_module, "ping_ip_details", side_effect=[
             (0, None, 100.0, 3, 0), (1, 1.2, 0.0, 1, 1)
         ]) as ping:
