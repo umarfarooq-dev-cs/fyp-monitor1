@@ -409,32 +409,36 @@ def api_logs():
         where.append('d.device_name LIKE ?')
         params.append(f'%{search}%')
     if date_filter:
-        where.append('date(m.timestamp)=?')
+        where.append('date(l.timestamp)=?')
         params.append(date_filter)
     clause = (' WHERE ' + ' AND '.join(where)) if where else ''
     with get_db() as conn:
-        total = conn.execute('SELECT COUNT(*) FROM metrics m JOIN devices d ON d.device_id=m.device_id' + clause, params).fetchone()[0]
-        rows = conn.execute('''SELECT m.metric_id,m.timestamp,d.device_name AS device,
-            m.ip_address_assigned,d.vlan_id,m.icmp_status,m.sent_count,m.received_count,
-            ROUND(m.latency_ms,2) AS latency_ms,ROUND(m.packet_loss_percent,2) AS packet_loss_percent,
-            m.http_status,m.dns_status
-            FROM metrics m JOIN devices d ON d.device_id=m.device_id''' + clause +
-            ' ORDER BY m.timestamp DESC,m.metric_id DESC LIMIT ? OFFSET ?',
-            params + [per_page, (page-1)*per_page]).fetchall()
-        available = conn.execute('''SELECT
-            COUNT(m.ip_address_assigned), COUNT(d.vlan_id), COUNT(m.icmp_status),
-            COUNT(m.sent_count), COUNT(m.received_count), COUNT(m.latency_ms),
-            COUNT(m.packet_loss_percent), COUNT(m.http_status), COUNT(m.dns_status)
-            FROM metrics m JOIN devices d ON d.device_id=m.device_id''' + clause, params).fetchone()
+        total = conn.execute(
+            'SELECT COUNT(*) FROM monitoring_logs l JOIN devices d ON d.device_id=l.device_id' + clause,
+            params
+        ).fetchone()[0]
+        rows = conn.execute('''SELECT l.log_id AS metric_id,l.timestamp,d.device_name AS device,
+            l.ip_address AS ip_address_assigned,l.vlan_id,
+            CASE WHEN l.status='UP' THEN 1 ELSE 0 END AS icmp_status,
+            l.sent_count,l.received_count,ROUND(l.latency_ms,2) AS latency_ms,
+            ROUND(l.packet_loss_percent,2) AS packet_loss_percent,l.message
+            FROM monitoring_logs l JOIN devices d ON d.device_id=l.device_id''' + clause +
+            ' ORDER BY l.timestamp DESC,l.log_id DESC LIMIT ? OFFSET ?',
+            params + [per_page, (page-1)*per_page]
+        ).fetchall()
     pages = max((total + per_page - 1)//per_page, 1)
-    columns = [{'key':'timestamp','label':'Timestamp'}, {'key':'device','label':'Device'}]
-    optional_columns = [
-        ('ip_address_assigned','IP Address'), ('vlan_id','VLAN'), ('icmp_status','ICMP'),
-        ('sent_count','Packets Sent'), ('received_count','Packets Received'),
-        ('latency_ms','Latency (ms)'), ('packet_loss_percent','Packet Loss (%)'),
-        ('http_status','HTTP'), ('dns_status','DNS'),
+    columns = [
+        {'key':'timestamp','label':'Timestamp'},
+        {'key':'device','label':'Device'},
+        {'key':'ip_address_assigned','label':'IP Address'},
+        {'key':'vlan_id','label':'VLAN'},
+        {'key':'icmp_status','label':'Status'},
+        {'key':'sent_count','label':'Packets Sent'},
+        {'key':'received_count','label':'Packets Received'},
+        {'key':'latency_ms','label':'Latency (ms)'},
+        {'key':'packet_loss_percent','label':'Packet Loss (%)'},
+        {'key':'message','label':'Message'},
     ]
-    columns.extend({'key':key,'label':label} for (key,label), count in zip(optional_columns, available) if count)
     return jsonify({'items':[dict(row) for row in rows], 'columns':columns,
                     'total':total, 'page':page, 'per_page':per_page, 'pages':pages})
 
