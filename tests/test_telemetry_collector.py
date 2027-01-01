@@ -36,9 +36,10 @@ class TelemetryCollectorTests(unittest.TestCase):
         }
         def fake_run(command, **kwargs):
             oid = command[-1]
-            if oid.endswith(".3"):
+            host = command[-2]
+            if host == "192.168.10.2" and oid.endswith(".3"):
                 body = ".1.3.6.1.2.1.4.22.1.3.1.192.168.10.11 = IpAddress: 192.168.10.11\n"
-            elif oid.endswith(".2"):
+            elif host == "192.168.10.2" and oid.endswith(".2"):
                 body = ".1.3.6.1.2.1.4.22.1.2.1.192.168.10.11 = Hex-STRING: 00 11 22 33 44 55\n"
             elif oid.endswith(".XXX.1"):
                 body = oid + ".7 = IpAddress: 192.168.10.11\n"
