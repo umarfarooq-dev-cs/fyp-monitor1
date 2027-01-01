@@ -33,7 +33,7 @@ Expected:
 7. Reactivate it. Its current state should show Unknown until the next successful monitoring cycle.
 
 Expected:
-- Duplicate IPs, IPv6 addresses, wrong-VLAN subnet addresses and reserved infrastructure IPs are rejected.
+- Duplicate IPs, IPv6 addresses, wrong-VLAN subnet addresses and reserved infrastructure IPs are rejected on both create and edit operations.
 - Router and core-switch management actions are protected.
 - Viewer accounts cannot add, edit or deactivate devices.
 - Deactivation preserves history; no database reset or manual record deletion is needed.
