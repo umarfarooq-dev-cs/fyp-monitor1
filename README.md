@@ -167,7 +167,8 @@ The automated suite validates code paths and database/API behavior without requi
 
 ## Known limitations
 
-- The current code topology contains 11 logical devices and 17 ICMP targets; confirm any requested topology expansion before changing device definitions.
+- The current code monitors 11 logical network devices through 17 fixed ICMP targets. The separate monitoring server is an additional system node and is not included in the ping-target count.
+- Device inventory is tied to the approved target map and rule-engine identifiers. Arbitrary add/delete or IP/VLAN edits are intentionally not exposed as database-only operations because they would desynchronize monitoring targets and diagnosis rules. A complete CRUD feature requires a coordinated dynamic-topology refactor.
 - Some advanced rules need router/switch telemetry or client-side lease observations. They cannot be treated as live-validated until those data sources are configured.
 - DHCP checks depend on DHCPINFORM support and the optional dhcping utility.
 - SNMP is optional and not required for normal ICMP monitoring.
