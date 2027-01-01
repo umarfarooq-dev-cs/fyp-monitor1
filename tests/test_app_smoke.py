@@ -375,6 +375,14 @@ class FlaskSmokeTests(unittest.TestCase):
         self.assertEqual(stats["accuracy"], 50.0)
         self.assertEqual(stats["metrics_status"], "available")
         self.assertEqual(len(client.get("/api/evaluation/scenarios").get_json()), 4)
+        pdf = client.get("/api/report.pdf")
+        self.assertEqual(pdf.status_code, 200)
+        self.assertIn(b"Precision: 50.00%", pdf.data)
+        self.assertIn(b"Recall: 50.00%", pdf.data)
+        self.assertIn(b"F1 Score: 50.00%", pdf.data)
+        self.assertIn(b"Confusion Matrix: TP 1 | FP 1 | TN 1 | FN 1", pdf.data)
+        self.assertIn(b"VLAN SUMMARY", pdf.data)
+        self.assertIn(b"CONFIGURED SERVICE CHECKS", pdf.data)
 
     def test_relative_database_path_is_shared_by_app_and_monitor(self):
         env = os.environ.copy()
