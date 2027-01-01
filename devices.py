@@ -83,22 +83,23 @@ def normalize_legacy_device_rows(cursor):
     connection = cursor.connection
     connection.commit()
     connection.execute('PRAGMA foreign_keys=OFF')
-    # Remove the non-network Monitoring-Node and its synthetic history before
-    # re-numbering canonical device IDs. This prevents its old ID colliding with
-    # Admin-PC1 after the topology changes from 12 to 11 devices.
+    # Preserve the legacy Monitoring-Node and its history as an inactive
+    # archived inventory row. Move it temporarily so its old ID cannot collide
+    # with a canonical network-device ID during re-numbering.
     monitor_row = cursor.execute("SELECT device_id FROM devices WHERE device_name='Monitoring-Node'").fetchone()
+    monitor_temp_id = None
     if monitor_row:
         monitor_id = int(monitor_row[0])
+        monitor_temp_id = -200000 - monitor_id
         for table, column in [('metrics','device_id'),('faults','device_id'),
                               ('fault_history','device_id'),('rule_firings','device_id'),
                               ('metrics_hourly','device_id'),('test_scenarios','injected_device_id')]:
             exists = cursor.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,)).fetchone()
             if exists:
-                if table == 'test_scenarios':
-                    cursor.execute('UPDATE test_scenarios SET injected_device_id=NULL WHERE injected_device_id=?', (monitor_id,))
-                else:
-                    cursor.execute(f'DELETE FROM {table} WHERE {column}=?', (monitor_id,))
-        cursor.execute('DELETE FROM devices WHERE device_id=?', (monitor_id,))
+                cursor.execute(f'UPDATE {table} SET {column}=? WHERE {column}=?',
+                               (monitor_temp_id, monitor_id))
+        cursor.execute('UPDATE devices SET device_id=?,is_active=0 WHERE device_id=?',
+                       (monitor_temp_id, monitor_id))
 
     canonical_ids = {device.name: index for index, device in enumerate(DEVICES, start=1)}
     rows = cursor.execute('SELECT device_id,device_name FROM devices').fetchall()
@@ -152,6 +153,22 @@ def normalize_legacy_device_rows(cursor):
             else:
                 cursor.execute('UPDATE metrics_hourly SET device_id=? WHERE hourly_id=?',(new_id,hourly_id))
         cursor.execute('DELETE FROM devices WHERE device_id=?',(temp_id,))
+
+    # Restore the archived monitor row at a non-conflicting ID and keep
+    # all linked metrics, faults, alerts, rule logs and evaluation references.
+    if monitor_temp_id is not None:
+        new_monitor_id = int(cursor.execute(
+            'SELECT COALESCE(MAX(device_id),0)+1 FROM devices'
+        ).fetchone()[0])
+        for table, column in [('metrics','device_id'),('faults','device_id'),
+                              ('fault_history','device_id'),('rule_firings','device_id'),
+                              ('metrics_hourly','device_id'),('test_scenarios','injected_device_id')]:
+            exists = cursor.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,)).fetchone()
+            if exists:
+                cursor.execute(f'UPDATE {table} SET {column}=? WHERE {column}=?',
+                               (new_monitor_id, monitor_temp_id))
+        cursor.execute('UPDATE devices SET device_id=?,is_active=0 WHERE device_id=?',
+                       (new_monitor_id, monitor_temp_id))
 
     # Insert/update canonical device rows, preserving their existing history.
     for device_id, device in enumerate(DEVICES, start=1):
