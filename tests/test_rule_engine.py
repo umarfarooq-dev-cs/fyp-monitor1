@@ -467,6 +467,25 @@ test_core_switch_r01_waits_for_all_four_interface_targets()
 test_r19_router_cpu_uses_all_interfaces_before_recovery()
 
 
+def test_r20_recovers_when_only_one_interface_is_configured():
+    c=sqlite3.connect(':memory:'); c.execute('PRAGMA foreign_keys=ON')
+    c.executescript(schema); c.executescript(seed); _insert_rule_test_devices(c)
+    samples=_canonical_endpoint_samples()
+    gateways={'10':True,'20':True,'30':True,'40':True}; state={}
+    for status in ['UP','DOWN','UP','DOWN','UP']:
+        evaluate_rules(c,samples,gateways,state,interface_states={'GigabitEthernet0/1':status})
+    active=c.execute("SELECT COUNT(*) FROM faults WHERE rule_id='R20' AND status IN ('open','acknowledged')").fetchone()[0]
+    if active!=1: raise AssertionError('R20 should detect one configured interface flapping in five polls')
+    for _ in range(5):
+        evaluate_rules(c,samples,gateways,state,interface_states={'GigabitEthernet0/1':'UP'})
+    active=c.execute("SELECT COUNT(*) FROM faults WHERE rule_id='R20' AND status IN ('open','acknowledged')").fetchone()[0]
+    if active: raise AssertionError('R20 should recover after the configured interface stays UP for five polls')
+    print('R20 single-interface recovery: PASS')
+
+
+test_r20_recovers_when_only_one_interface_is_configured()
+
+
 def test_rule_engine_emits_one_r10_event_on_real_r01_recovery():
     c=sqlite3.connect(':memory:'); c.execute('PRAGMA foreign_keys=ON')
     c.executescript(schema); c.executescript(seed); _insert_rule_test_devices(c)
