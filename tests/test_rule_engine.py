@@ -971,6 +971,8 @@ def test_r26_https_service_failure_and_recovery():
     evaluate_rules(c,samples,gateways,state,down)
     if c.execute("SELECT COUNT(*) FROM faults WHERE rule_id='R26' AND status='open'").fetchone()[0]!=1:
         raise AssertionError('R26 must fire after two HTTPS failures')
+    if c.execute("SELECT COUNT(*) FROM faults WHERE rule_id='R08' AND status='open'").fetchone()[0]:
+        raise AssertionError('HTTPS failures must not be duplicated as proposal HTTP R08 faults')
     evaluate_rules(c,samples,gateways,state,[('HTTP','https://192.168.40.11/health','UP',10,'200')])
     if c.execute("SELECT COUNT(*) FROM faults WHERE rule_id='R26' AND status='resolved'").fetchone()[0]!=1:
         raise AssertionError('R26 must resolve after successful HTTPS verification')
