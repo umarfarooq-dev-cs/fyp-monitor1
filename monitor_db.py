@@ -15,6 +15,7 @@ from datetime import datetime
 from devices import DEVICES, get_ping_targets, normalize_legacy_device_rows
 from service_checks import run_configured_checks
 from rule_engine import evaluate_rules
+from telemetry_collector import refresh_configured_telemetry
 from dotenv import load_dotenv
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -686,6 +687,13 @@ def main():
                 for sample in samples:
                     if sample['ip'] == target: sample['snmp_cpu'] = float(cpu_match.group(1))
     # Attach only current, validated client lease observations to matching monitored endpoints.
+    try:
+        telemetry_summary=refresh_configured_telemetry()
+        for warning in telemetry_summary.get('errors',[]):
+            print('SNMP telemetry collector warning: '+str(warning),flush=True)
+    except Exception as exc:
+        # Optional telemetry must never stop the core ICMP monitoring cycle.
+        print('SNMP telemetry collector unavailable: '+str(exc)[:240],flush=True)
     client_ip_observations=get_client_ip_observations()
     for sample in samples:
         sample['assigned_ip']=client_ip_observations.get(sample['ip'])
