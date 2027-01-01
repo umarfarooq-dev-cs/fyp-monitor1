@@ -1103,12 +1103,14 @@ def test_r01_requires_exact_full_packet_loss():
     sample={'device_id':3,'name':'Admin-PC1','ip':'192.168.10.11','device_type':'pc',
             'vlan':10,'up':False,'status':'DOWN','latency':None,'loss':99.9,'gateway_up':True}
     state={}; gateways={'10':True,'20':True,'30':True,'40':True}
-    for _ in range(3): evaluate_rules(c,[sample],gateways,state)
+    for loss in (99.9,99.9,100.0):
+        sample['loss']=loss
+        evaluate_rules(c,[sample],gateways,state)
     count=c.execute("SELECT COUNT(*) FROM faults WHERE rule_id='R01'").fetchone()[0]
     if count:
-        raise AssertionError('R01 requires 100% packet loss, not merely a DOWN status')
+        raise AssertionError('Partial-loss polls must not count toward R01 full-loss persistence')
     sample['loss']=100.0
-    for _ in range(3): evaluate_rules(c,[sample],gateways,state)
+    for _ in range(2): evaluate_rules(c,[sample],gateways,state)
     count=c.execute("SELECT COUNT(*) FROM faults WHERE rule_id='R01'").fetchone()[0]
     if count != 1:
         raise AssertionError('R01 must fire after three consecutive 100% loss polls')
