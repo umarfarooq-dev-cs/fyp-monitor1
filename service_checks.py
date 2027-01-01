@@ -4,7 +4,7 @@ ICMP remains in monitor_db.py. This module adds TCP, HTTP(S), DNS, DHCP (via
 optional dhcping executable), and SNMP (via optional Net-SNMP snmpget).
 No subnet discovery or broadcast scanning is performed.
 """
-import os, re, socket, struct, subprocess, time, urllib.request, urllib.error, shutil
+import os, re, socket, struct, subprocess, time, urllib.request, urllib.error, shutil, ipaddress
 from urllib.parse import urlsplit
 from dotenv import load_dotenv
 
@@ -88,11 +88,23 @@ def run_configured_checks():
         record('DNS', f'{dns_server} -> {dns_name}', lambda: _dns_query(dns_server, dns_name))
 
     dhcp_server = os.getenv('DHCP_SERVER', '').strip()
+    dhcp_client_ip = os.getenv('DHCP_CLIENT_IP', '').strip()
+    dhcp_client_mac = os.getenv('DHCP_CLIENT_MAC', '').strip()
     if dhcp_server:
         def dhcp():
             exe = shutil.which('dhcping')
-            if not exe: raise RuntimeError('DHCP check configured but dhcping utility is not installed; install/configure it to enable DHCPINFORM testing')
-            return _run_external([exe, '-s', dhcp_server])
+            if not exe: raise RuntimeError('DHCP check configured but dhcping utility is not installed')
+            try:
+                ipaddress.IPv4Address(dhcp_server)
+                ipaddress.IPv4Address(dhcp_client_ip)
+            except ipaddress.AddressValueError:
+                raise RuntimeError('DHCPINFORM requires valid DHCP_SERVER and DHCP_CLIENT_IP IPv4 addresses')
+            if not re.fullmatch(r'(?:[0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}', dhcp_client_mac):
+                raise RuntimeError('DHCPINFORM requires DHCP_CLIENT_MAC in six-octet MAC address format')
+            # -i sends DHCPINFORM; without it dhcping defaults to DHCPREQUEST
+            # and sends a DHCPRELEASE after a response.
+            return _run_external([exe, '-i', '-s', dhcp_server,
+                                  '-c', dhcp_client_ip, '-h', dhcp_client_mac])
         record('DHCP', dhcp_server, dhcp)
 
     # CPU telemetry: label@host@numeric_cpu_oid. OID is vendor-specific.
