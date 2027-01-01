@@ -362,14 +362,17 @@ def api_devices():
                 d['status'] = 'UP' if status in ('UP','ONLINE','ON') else ('DOWN' if status in ('DOWN','FAULT','OFF') else 'UNKNOWN')
                 d['device_type_label'] = {'pc':'Workstation','router':'Router','core_switch':'Core Switch','server':'Server'}.get(str(d.get('device_type') or '').lower(), 'Network Device')
                 if d['status'] == 'UP':
-                    d['display_status'] = 'Online'
+                    d['display_status'] = 'ON'
+                    d['display_status_label'] = 'Online'
                     d['status_label'] = 'Online'
                 elif d['status'] == 'DOWN':
                     active = conn.execute("SELECT COUNT(*) FROM faults WHERE device_id=? AND status IN ('open','acknowledged')", (d['id'],)).fetchone()[0]
-                    d['display_status'] = 'Fault' if active else 'Offline'
+                    d['display_status'] = 'FAULT' if active else 'OFF'
+                    d['display_status_label'] = 'Fault' if active else 'Offline'
                     d['status_label'] = 'Offline'
                 else:
-                    d['display_status'] = 'Unknown'
+                    d['display_status'] = 'OFF'
+                    d['display_status_label'] = 'Unknown'
                     d['status_label'] = 'Unknown'
                 output.append(d)
             return jsonify(output)
