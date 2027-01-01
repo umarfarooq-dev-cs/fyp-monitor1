@@ -333,12 +333,11 @@ def api_overview():
             warning = conn.execute("SELECT COUNT(*) FROM faults f LEFT JOIN rules r ON f.rule_id=r.rule_id WHERE f.status IN ('open','acknowledged') AND COALESCE(f.severity,r.severity) IN ('Major','Minor','Warning')").fetchone()[0]
             active = conn.execute("SELECT COUNT(*) FROM faults WHERE status IN ('open','acknowledged')").fetchone()[0]
             last_checked = conn.execute('SELECT MAX(last_checked_at) FROM devices WHERE COALESCE(is_active,1)=1').fetchone()[0]
-            detailed = conn.execute('SELECT AVG(latency_ms), COUNT(latency_ms) FROM metrics WHERE latency_ms IS NOT NULL').fetchone()
             device_hourly = conn.execute('''SELECT SUM(device_latency_total_ms),SUM(device_latency_samples)
                 FROM metrics_hourly WHERE COALESCE(device_sample_count,0)>0''').fetchone()
             if device_hourly[1]:
-                # New device-level samples already include successful replies from every target.
-                # Do not add per-target fault rows again or latency would be double-counted.
+                # Use device-level hourly observations. The metrics table contains
+                # fault-related detail rows, not a complete monitoring sample stream.
                 avg = device_hourly[0] / device_hourly[1]
             else:
                 legacy_hourly = conn.execute('''SELECT
@@ -347,9 +346,7 @@ def api_overview():
                     SUM(CASE WHEN COALESCE(latency_samples,0)>0 THEN latency_samples
                              WHEN avg_latency_ms IS NOT NULL THEN COALESCE(up_count,0) ELSE 0 END)
                     FROM metrics_hourly''').fetchone()
-                total_latency = (detailed[0] or 0) * detailed[1] + (legacy_hourly[0] or 0)
-                total_samples = detailed[1] + (legacy_hourly[1] or 0)
-                avg = total_latency / total_samples if total_samples else None
+                avg = legacy_hourly[0] / legacy_hourly[1] if legacy_hourly[1] else None
             return jsonify({'total': total, 'online': online, 'offline': max(total-online, 0),
                             'ping_targets': int(active_targets), 'health': round(online / total * 100, 1) if total else 0,
                             'critical': critical, 'warning': warning, 'open_faults': active,
@@ -1014,14 +1011,22 @@ def report_pdf():
             detail_clauses.append('date(timestamp)<=date(?)')
             detail_params.append(end_date)
         detail_where = (' WHERE ' + ' AND '.join(detail_clauses)) if detail_clauses else ''
-        detailed_summary = conn.execute('''SELECT AVG(latency_ms) AS avg_latency,
+        # monitoring_logs is the complete per-target poll stream. Fault-only
+        # metrics rows must never be used as a fallback for network-wide KPIs.
+        detailed_summary = conn.execute('''SELECT
+            CASE WHEN SUM(COALESCE(sent_count,0))>0
+                 THEN SUM(CASE WHEN latency_ms IS NOT NULL
+                               THEN latency_ms*COALESCE(received_count,0) ELSE 0 END)
+                      / NULLIF(SUM(CASE WHEN latency_ms IS NOT NULL
+                                        THEN COALESCE(received_count,0) ELSE 0 END),0)
+                 ELSE NULL END AS avg_latency,
             CASE WHEN SUM(COALESCE(sent_count,0))>0
                  THEN (SUM(sent_count)-SUM(received_count))*100.0/SUM(sent_count)
                  ELSE AVG(packet_loss_percent) END AS packet_loss,
-            AVG(icmp_status)*100.0 AS availability,
+            AVG(CASE WHEN UPPER(status)='UP' THEN 100.0 ELSE 0.0 END) AS availability,
             SUM(COALESCE(sent_count,0)) AS packets_sent,
             SUM(COALESCE(received_count,0)) AS packets_received
-            FROM metrics''' + detail_where, detail_params).fetchone()
+            FROM monitoring_logs''' + detail_where.replace('timestamp','timestamp'), detail_params).fetchone()
         eval_sql = 'SELECT outcome,COUNT(*) AS count FROM test_results'
         eval_params = []
         if start_date or end_date:
