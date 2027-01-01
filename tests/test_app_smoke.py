@@ -370,22 +370,28 @@ class FlaskSmokeTests(unittest.TestCase):
         self.assertEqual(run_case(4, "UP", True), "FP")
         self.assertEqual(run_case(5, "DOWN", False), "FN")
         self.assertEqual(run_case(6, "UP", False), "TN")
+        # A fault that existed before the test starts must not count as a new detection.
+        with sqlite3.connect(DB_PATH) as conn:
+            conn.execute(
+                "INSERT INTO faults(device_id,rule_id,status,evidence) VALUES (7,'R01','open','pre-existing fault')"
+            )
+        self.assertEqual(run_case(7, "UP", False), "TN")
 
         stats = client.get("/api/stats").get_json()
-        self.assertEqual((stats["TP"], stats["FP"], stats["TN"], stats["FN"]), (1, 1, 1, 1))
-        self.assertEqual(stats["total_tests"], 4)
+        self.assertEqual((stats["TP"], stats["FP"], stats["TN"], stats["FN"]), (1, 1, 2, 1))
+        self.assertEqual(stats["total_tests"], 5)
         self.assertEqual(stats["precision"], 50.0)
         self.assertEqual(stats["recall"], 50.0)
         self.assertEqual(stats["f1"], 50.0)
-        self.assertEqual(stats["accuracy"], 50.0)
+        self.assertEqual(stats["accuracy"], 60.0)
         self.assertEqual(stats["metrics_status"], "available")
-        self.assertEqual(len(client.get("/api/evaluation/scenarios").get_json()), 4)
+        self.assertEqual(len(client.get("/api/evaluation/scenarios").get_json()), 5)
         pdf = client.get("/api/report.pdf")
         self.assertEqual(pdf.status_code, 200)
         self.assertIn(b"Precision: 50.00%", pdf.data)
         self.assertIn(b"Recall: 50.00%", pdf.data)
         self.assertIn(b"F1 Score: 50.00%", pdf.data)
-        self.assertIn(b"Confusion Matrix: TP 1 | FP 1 | TN 1 | FN 1", pdf.data)
+        self.assertIn(b"Confusion Matrix: TP 1 | FP 1 | TN 2 | FN 1", pdf.data)
         self.assertIn(b"VLAN SUMMARY", pdf.data)
         self.assertIn(b"CONFIGURED SERVICE CHECKS", pdf.data)
 
