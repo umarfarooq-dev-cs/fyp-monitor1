@@ -38,6 +38,13 @@ class DashboardTemplateTests(unittest.TestCase):
         self.assertIn("v!==null&&v!==undefined&&v!==''", source)
         self.assertIn("raw===null||raw===undefined||raw===''", source)
 
+    def test_dashboard_log_status_and_scan_feedback_use_api_labels(self):
+        source = TEMPLATE.read_text(encoding="utf-8")
+        self.assertIn("r.icmp_status??'—'", source)
+        self.assertNotIn("(r.icmp_status?'UP':'DOWN')", source)
+        self.assertIn("result.message||'The monitoring scan completed.'", source)
+        self.assertNotIn("result.stdout", source)
+
     def test_dashboard_static_element_references_exist(self):
         source = TEMPLATE.read_text(encoding="utf-8")
         declared_ids = set(re.findall(r'\bid="([^"]+)"', source))
