@@ -157,7 +157,8 @@ def evaluate_rules(conn, samples, gateways, state, service_results=(), arp_map=N
         key=f"target:{s['ip']}"; prev=state.setdefault(key,{'last':None,'flaps':0,'down_streak':0,'latency_streak':0,'loss_streak':0})
         old=prev.get('last'); prev['history']=(prev.get('history',[])+[s['status']])[-5:]
         prev['flaps']=sum(a!=b for a,b in zip(prev['history'],prev['history'][1:]))
-        prev['down_streak']=prev.get('down_streak',0)+1 if not s['up'] else 0
+        full_loss = not s['up'] and float(s.get('loss') or 0) >= 100
+        prev['down_streak']=prev.get('down_streak',0)+1 if full_loss and s.get('gateway_up') else 0
         prev['latency_streak']=prev.get('latency_streak',0)+1 if s.get('latency') is not None and s['latency']>200 else 0
         prev['loss_streak']=prev.get('loss_streak',0)+1 if 5 < (s.get('loss') or 0) < 100 else 0
         prev['last']=s['status']
