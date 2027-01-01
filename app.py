@@ -867,6 +867,105 @@ def export_csv():
     response.headers['Content-Disposition'] = 'attachment; filename=college_network_devices.csv'
     return response
 
+@app.route('/evaluation')
+@login_required
+def evaluation_page():
+    return render_template('section.html', page='evaluation',
+                           page_title='System Evaluation', user=current_user())
+
+@app.route('/api/evaluation/scenarios')
+@login_required
+def api_evaluation_scenarios():
+    try:
+        with get_db() as conn:
+            rows = conn.execute('''SELECT s.scenario_id,s.scenario_name,s.fault_type,s.start_time,s.end_time,
+                d.device_name,d.ip_address,
+                tr.outcome,tr.detected_rule_id,tr.detection_time_seconds,tr.tested_at
+                FROM test_scenarios s
+                LEFT JOIN devices d ON d.device_id=s.injected_device_id
+                LEFT JOIN test_results tr ON tr.scenario_id=s.scenario_id
+                    AND tr.result_id=(SELECT MAX(x.result_id) FROM test_results x WHERE x.scenario_id=s.scenario_id)
+                ORDER BY s.scenario_id DESC LIMIT 50''').fetchall()
+            return jsonify([dict(row) for row in rows])
+    except Exception:
+        logger.exception('evaluation scenarios unavailable')
+        return jsonify({'error':'Evaluation history is currently unavailable.'}), 500
+
+@app.route('/api/evaluation/start', methods=['POST'])
+@admin_required
+def api_evaluation_start():
+    data = request.get_json(silent=True) or {}
+    try:
+        device_id = int(data.get('device_id'))
+    except (TypeError, ValueError):
+        return jsonify({'error':'Select a valid device.'}), 400
+    expected_status = str(data.get('expected_status','')).strip().upper()
+    if expected_status not in ('UP','DOWN'):
+        return jsonify({'error':'Choose the expected device state.'}), 400
+    with get_db() as conn:
+        device = conn.execute('SELECT device_id,device_name,device_type FROM devices WHERE device_id=?',
+                              (device_id,)).fetchone()
+        if not device:
+            return jsonify({'error':'The selected device does not exist.'}), 404
+        active = conn.execute('SELECT scenario_id FROM test_scenarios WHERE end_time IS NULL LIMIT 1').fetchone()
+        if active:
+            return jsonify({'error':'Complete the currently active evaluation test before starting another.'}), 409
+        stamp = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+        scenario_name = f"{device['device_name']} {expected_status} test · {datetime.now().strftime('%Y%m%d-%H%M%S')}"
+        conn.execute('''INSERT INTO test_scenarios
+            (scenario_name,fault_type,injected_device_id,expected_rule_id,start_time)
+            VALUES (?,?,?,?,?)''',
+            (scenario_name, f'Expected {expected_status}', device_id,
+             'R01' if expected_status == 'DOWN' else None, stamp))
+        scenario_id = conn.execute('SELECT last_insert_rowid()').fetchone()[0]
+    return jsonify({'scenario_id':scenario_id,'device_name':device['device_name'],
+                    'expected_status':expected_status,'started_at':stamp,
+                    'message':'Test started. Apply the selected state in EVE-NG, wait for the monitoring poll, then complete the test.'}), 201
+
+@app.route('/api/evaluation/<int:scenario_id>/complete', methods=['POST'])
+@admin_required
+def api_evaluation_complete(scenario_id):
+    with get_db() as conn:
+        scenario = conn.execute('''SELECT s.*,d.device_name FROM test_scenarios s
+            JOIN devices d ON d.device_id=s.injected_device_id
+            WHERE s.scenario_id=?''',(scenario_id,)).fetchone()
+        if not scenario:
+            return jsonify({'error':'Evaluation test not found.'}), 404
+        if scenario['end_time']:
+            return jsonify({'error':'This evaluation test has already been completed.'}), 409
+        detected = conn.execute('''SELECT fault_id,rule_id,evidence,detected_at FROM faults
+            WHERE device_id=? AND detected_at>=? ORDER BY detected_at ASC LIMIT 1''',
+            (scenario['injected_device_id'],scenario['start_time'])).fetchone()
+        expected_fault = str(scenario['fault_type'] or '').upper().endswith('DOWN')
+        found_fault = detected is not None
+        outcome = ('TP' if found_fault else 'FN') if expected_fault else ('FP' if found_fault else 'TN')
+        ground_truth = 'fault' if expected_fault else 'no_fault'
+        detection_seconds = None
+        if detected:
+            try:
+                started = datetime.fromisoformat(str(scenario['start_time']))
+                detected_at = datetime.fromisoformat(str(detected['detected_at']))
+                detection_seconds = max(0.0,(detected_at-started).total_seconds())
+            except (TypeError,ValueError):
+                detection_seconds = None
+        observed = (str(detected['evidence'] or 'Fault detected') if detected
+                    else 'No matching fault was detected during the test window.')
+        conn.execute('UPDATE test_scenarios SET end_time=CURRENT_TIMESTAMP WHERE scenario_id=?',
+                     (scenario_id,))
+        run_number = conn.execute('SELECT COUNT(*)+1 FROM test_results WHERE scenario_id=?',
+                                  (scenario_id,)).fetchone()[0]
+        conn.execute('''INSERT INTO test_results
+            (scenario_id,run_number,ground_truth,detected_rule_id,outcome,detection_time_seconds,observed_evidence)
+            VALUES (?,?,?,?,?,?,?)''',
+            (scenario_id,run_number,ground_truth,detected['rule_id'] if detected else None,
+             outcome,detection_seconds,observed))
+    labels = {'TP':'Correct detection','FP':'False alarm','TN':'Correctly clear','FN':'Missed fault'}
+    return jsonify({'scenario_id':scenario_id,'device_name':scenario['device_name'],
+                    'outcome':outcome,'outcome_label':labels[outcome],
+                    'detected_rule_id':detected['rule_id'] if detected else None,
+                    'detection_time_seconds':round(detection_seconds,2) if detection_seconds is not None else None,
+                    'observed_evidence':observed})
+
 @app.route('/api/stats')
 @login_required
 def api_stats():
@@ -874,13 +973,19 @@ def api_stats():
         with get_db() as conn:
             outcomes = {r['outcome']: r['c'] for r in conn.execute('SELECT outcome,COUNT(*) AS c FROM test_results GROUP BY outcome').fetchall()}
             tp,fp,tn,fn = (outcomes.get(k,0) for k in ('TP','FP','TN','FN'))
-            precision = round(tp/(tp+fp)*100,2) if tp+fp else 0
-            recall = round(tp/(tp+fn)*100,2) if tp+fn else 0
-            f1 = round(2*precision*recall/(precision+recall),2) if precision+recall else 0
+            total = tp + fp + tn + fn
+            precision = round(tp/(tp+fp)*100,2) if tp+fp else None
+            recall = round(tp/(tp+fn)*100,2) if tp+fn else None
+            f1 = round(2*precision*recall/(precision+recall),2) if precision is not None and recall is not None and precision+recall else None
+            accuracy = round((tp+tn)/total*100,2) if total else None
             firings = {r['result']:r['c'] for r in conn.execute('SELECT result,COUNT(*) AS c FROM rule_firings GROUP BY result').fetchall()}
-            return jsonify({'TP':tp,'FP':fp,'TN':tn,'FN':fn,'precision':precision,'recall':recall,'f1':f1,'rule_firings':firings})
-    except Exception as exc:
-        return jsonify({'error':str(exc)}), 500
+            return jsonify({'TP':tp,'FP':fp,'TN':tn,'FN':fn,'total_tests':total,
+                'precision':precision,'recall':recall,'f1':f1,'accuracy':accuracy,
+                'metrics_status':'available' if total else 'not_enough_test_data',
+                'rule_firings':firings})
+    except Exception:
+        logger.exception('evaluation metrics unavailable')
+        return jsonify({'error':'Evaluation metrics are currently unavailable.'}), 500
 
 @app.errorhandler(404)
 def not_found(error):
