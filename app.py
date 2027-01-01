@@ -7,6 +7,7 @@ import sqlite3
 import subprocess
 import sys
 import secrets
+import textwrap
 from urllib.parse import urlsplit
 from datetime import datetime, timedelta
 from functools import wraps
@@ -1096,8 +1097,20 @@ def report_pdf():
     def esc(value):
         return str(value).replace('\\','\\\\').replace('(','\\(').replace(')','\\)').encode('latin-1','replace').decode('latin-1')
 
+    # Wrap every report row before pagination so long hostnames, targets and
+    # diagnostic evidence remain readable instead of being silently truncated.
+    printable_lines = []
+    for line in lines:
+        if not line:
+            printable_lines.append('')
+            continue
+        printable_lines.extend(textwrap.wrap(
+            str(line), width=96, break_long_words=True, break_on_hyphens=False
+        ) or [''])
+
     page_size = 48
-    chunks = [lines[index:index+page_size] for index in range(0,len(lines),page_size)] or [[]]
+    chunks = [printable_lines[index:index+page_size]
+              for index in range(0,len(printable_lines),page_size)] or [[]]
     objects = [None, None, b'<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>']
     page_ids = []
     for page_number, chunk in enumerate(chunks,1):
@@ -1105,7 +1118,7 @@ def report_pdf():
         content_id = page_id+1
         page_ids.append(page_id)
         page_lines = [f'COLLEGE NETWORK MONITORING REPORT  |  Page {page_number} of {len(chunks)}'] + chunk
-        content = 'BT /F1 9 Tf 42 800 Td 13 TL ' + ' '.join(f'({esc(line[:150])}) Tj T*' for line in page_lines) + ' ET'
+        content = 'BT /F1 9 Tf 42 800 Td 13 TL ' + ' '.join(f'({esc(line)}) Tj T*' for line in page_lines) + ' ET'
         stream = content.encode('latin-1')
         objects.append(f'<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 842] /Resources << /Font << /F1 3 0 R >> >> /Contents {content_id} 0 R >>'.encode('latin-1'))
         objects.append(f'<< /Length {len(stream)} >>\nstream\n'.encode('latin-1') + stream + b'\nendstream')
