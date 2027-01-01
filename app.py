@@ -487,7 +487,10 @@ def set_device_active(device_id):
             return jsonify({'error': 'Device not found.'}), 404
         if row['device_type'] in ('router','core_switch'):
             return jsonify({'error': 'Router and Core Switch monitoring cannot be deactivated.'}), 403
-        conn.execute('UPDATE devices SET is_active=? WHERE device_id=?', (int(bool(active)),device_id))
+        conn.execute('''UPDATE devices SET is_active=?,
+            status=CASE WHEN ?=1 THEN 'UNKNOWN' ELSE status END,
+            last_checked_at=CASE WHEN ?=1 THEN NULL ELSE last_checked_at END
+            WHERE device_id=?''', (int(bool(active)),int(bool(active)),int(bool(active)),device_id))
     return jsonify({'message': 'Device activated.' if active else 'Device deactivated. Its monitoring history and faults have been preserved.'})
 
 @app.route('/api/topology')
