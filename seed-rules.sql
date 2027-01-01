@@ -1,4 +1,4 @@
--- Proposal-aligned R01-R25 rules (Appendix C).
+-- Proposal-aligned R01-R25 rules (Appendix C), followed by separate R26-R28 service extensions.
 INSERT OR REPLACE INTO rules (rule_id,rule_name,predicate,time_window_seconds,persistence_count,severity,category,probable_cause,recommended_action,verification_step,enabled) VALUES
 ('R01', 'Device Unreachable', '100% loss for 3 consecutive polls AND same-VLAN gateway UP', 120, 3, 'Critical', 'Connectivity', 'Power or uplink failure', 'Check device power and cabling.', 'Ping the target again.', 1),
 ('R02', 'VLAN Gateway Down', 'VLAN gateway unreachable for 3 consecutive polls', 120, 3, 'Critical', 'Connectivity', 'Router sub-interface down', 'Check the router e0/0.x sub-interface.', 'Run show ip interface brief.', 1),
