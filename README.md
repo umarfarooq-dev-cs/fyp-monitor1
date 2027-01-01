@@ -127,6 +127,7 @@ Copy .env.example to .env and configure only targets that belong to the authoriz
 | SNMP_INTERFACE_CHECKS | Optional interface operational-state OIDs for R20 |
 | SNMP_PORT_VLAN_CHECKS | Optional actual switch-port VLAN OIDs for R24 |
 | SNMP_BROADCAST_CHECKS | Optional broadcast-percentage OIDs for R23; combined with measured VLAN latency |
+| ARP_OBSERVATIONS_FILE | Optional JSON file refreshed by a trusted lab-side collector with network-wide IP-to-MAC observations for R16 |
 
 Do not use placeholder IP addresses from examples as real targets. Do not use a public SNMP community on a production network. SNMPv3 is recommended outside an isolated lab.
 
@@ -172,7 +173,7 @@ The automated suite validates code paths and database/API behavior without requi
 
 - The current code monitors 11 logical network devices through 17 fixed ICMP targets. The separate monitoring server is an additional system node and is not included in the ping-target count.
 - The baseline topology starts with 11 logical devices and 17 ICMP targets. Administrators can add, edit, deactivate and reactivate supported workstation/server inventory records; router and core-switch infrastructure remains protected. The monitor and rule engine use the active inventory for endpoint polling, health totals and VLAN coverage. Changes to the physical EVE-NG topology still require matching lab-side configuration and validation.
-- Some advanced rules need router/switch telemetry or client-side lease observations. They cannot be treated as live-validated until those data sources are configured.
+- Some advanced rules need router/switch telemetry or client-side lease observations. They cannot be treated as live-validated until those data sources are configured. R16 accepts a validated JSON observation file from a separate trusted collector; the monitor does not collect switch MAC tables by itself.
 - DHCP checks depend on DHCPINFORM support and the optional dhcping utility.
 - SNMP is optional and not required for normal ICMP monitoring.
 - ICMP/TCP/HTTP reachability does not prove that an application is fully healthy.
