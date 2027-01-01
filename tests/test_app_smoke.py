@@ -6,7 +6,7 @@ import sys
 import tempfile
 import unittest
 from unittest.mock import patch
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -243,6 +243,16 @@ class FlaskSmokeTests(unittest.TestCase):
         self.assertEqual(viewer_client.post("/api/fault/999/resolve").status_code, 403)
         self.assertEqual(viewer_client.get("/logout").status_code, 302)
         self.assertEqual(viewer_client.get("/api/overview").status_code, 401)
+        expired_client = app.test_client()
+        self.assertEqual(expired_client.post("/login", data={
+            "username": "ciadmin", "password": "StrongPass123!"
+        }).status_code, 302)
+        original_lifetime = app.config["PERMANENT_SESSION_LIFETIME"]
+        try:
+            app.config["PERMANENT_SESSION_LIFETIME"] = timedelta(seconds=-1)
+            self.assertEqual(expired_client.get("/api/overview").status_code, 401)
+        finally:
+            app.config["PERMANENT_SESSION_LIFETIME"] = original_lifetime
 
         dashboard = client.get("/")
         self.assertEqual(dashboard.status_code, 200)
