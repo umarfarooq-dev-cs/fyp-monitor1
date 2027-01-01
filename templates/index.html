@@ -216,7 +216,7 @@ async function loadServiceChecks(){
 function renderDevices(){
   const query=($('deviceSearch')?.value||'').trim().toLowerCase();
   const list=currentDevices.filter(d=>{
-    const vlanMatch=selectedVlan==='all'||Number(d.vlan_id)===Number(selectedVlan)||['router','core_switch'].includes(d.device_type);
+    const vlanMatch=selectedVlan==='all'||Number(d.vlan_id)===Number(selectedVlan);
     const searchMatch=!query||String(d.device_name||'').toLowerCase().includes(query)||String(d.ip_address||'').toLowerCase().includes(query);
     return vlanMatch&&searchMatch;
   });
