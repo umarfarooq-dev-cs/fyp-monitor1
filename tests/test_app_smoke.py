@@ -85,14 +85,10 @@ class FlaskSmokeTests(unittest.TestCase):
         self.assertEqual(legacy.execute("PRAGMA foreign_key_check").fetchall(),[])
         legacy.close()
 
-    def test_fault_resolve_requires_device_and_gateway_verification(self):
+    def test_z_fault_resolve_requires_device_and_gateway_verification(self):
         client = app.test_client()
-        registered = client.post("/register", data={
-            "username": "resolveadmin", "password": "StrongPass123!", "role": "admin"
-        })
-        self.assertEqual(registered.status_code, 302)
         logged_in = client.post("/login", data={
-            "username": "resolveadmin", "password": "StrongPass123!"
+            "username": "ciadmin", "password": "StrongPass123!"
         })
         self.assertEqual(logged_in.status_code, 302)
 
@@ -147,7 +143,7 @@ class FlaskSmokeTests(unittest.TestCase):
                 (fault_id,),
             ).fetchone()
         self.assertEqual(status, "resolved")
-        self.assertEqual(resolved_by, "resolveadmin")
+        self.assertEqual(resolved_by, "ciadmin")
         self.assertIn("replied to 3 verification pings", verification)
 
     def test_topology_and_http_routes(self):
