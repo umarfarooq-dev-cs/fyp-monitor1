@@ -30,6 +30,14 @@ class DashboardTemplateTests(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 0, result.stderr or result.stdout)
 
+    def test_graph_skips_missing_metric_values_instead_of_plotting_zero(self):
+        source = TEMPLATE.read_text(encoding="utf-8")
+        # API history intentionally returns null availability for raw minute
+        # samples. JavaScript Number(null) is 0, so nulls must be filtered
+        # before conversion and skipped again while drawing each series.
+        self.assertIn("v!==null&&v!==undefined&&v!==''", source)
+        self.assertIn("raw===null||raw===undefined||raw===''", source)
+
     def test_dashboard_static_element_references_exist(self):
         source = TEMPLATE.read_text(encoding="utf-8")
         declared_ids = set(re.findall(r'\bid="([^"]+)"', source))
