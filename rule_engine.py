@@ -365,10 +365,18 @@ def evaluate_rules(conn, samples, gateways, state, service_results=(), arp_map=N
         except (KeyError,TypeError,ValueError):
             continue
         normalized_broadcast[str(vlan)]={'percent':percent,'latency_ms':latency}
+        vlan_id=int(vlan)
+        vlan_targets=by_vlan.get(vlan_id,[])
+        expected_count=expected_vlan_counts.get(vlan_id,0)
+        complete_vlan=expected_count>0 and len({x['ip'] for x in vlan_targets})==expected_count
+        all_devices_high_latency=bool(complete_vlan and all(
+            x['up'] and x.get('latency') is not None and float(x['latency'])>200
+            for x in vlan_targets
+        ))
         p=state.setdefault('R23:'+str(vlan),{'count':0})
-        if percent>50 and latency>200:
+        if percent>50 and latency>200 and all_devices_high_latency:
             p['count']+=1
-            if p['count']>=2: _record(conn,'R23',1,f"VLAN {vlan}: broadcast traffic {percent}% and latency {latency} ms for 2 consecutive polls",state)
+            if p['count']>=2: _record(conn,'R23',1,f"VLAN {vlan}: broadcast traffic {percent}% and every monitored device latency > 200 ms for 2 consecutive polls",state)
         else:
             p['count']=0
     known_broadcast_vlans={key[4:] for key in state if key.startswith('R23:')}
