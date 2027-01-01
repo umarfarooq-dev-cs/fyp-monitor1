@@ -16,6 +16,7 @@ from flask import (Flask, jsonify, render_template, render_template_string,
 from flask_wtf.csrf import CSRFProtect
 from dotenv import load_dotenv
 from monitor_db import ping_ip_details
+from devices import get_ping_targets
 try:
     import bcrypt
 except ImportError:
@@ -398,6 +399,22 @@ def api_devices():
         logger.exception('devices failed')
         return jsonify({'error': 'The requested monitoring data is temporarily unavailable.'}), 500
 
+def validate_inventory_address(ip, vlan):
+    try:
+        address = ipaddress.IPv4Address(ip)
+    except ipaddress.AddressValueError:
+        return None, 'Enter a valid IPv4 address.'
+    network = ipaddress.IPv4Network(f'192.168.{vlan}.0/24')
+    if address not in network or address in (network.network_address, network.broadcast_address):
+        return None, f'Use a valid host address from the selected VLAN {vlan} subnet (192.168.{vlan}.0/24).'
+    reserved = {
+        target['ip'] for target in get_ping_targets()
+        if target['device_type'] in ('router', 'core_switch')
+    }
+    if str(address) in reserved:
+        return None, 'This IP address is reserved for network infrastructure.'
+    return str(address), None
+
 @app.route('/api/devices', methods=['POST'])
 @admin_required
 def create_device():
@@ -410,12 +427,11 @@ def create_device():
         return jsonify({'error': 'Enter a device name (1–80 characters).'}), 400
     if device_type not in ('pc', 'server'):
         return jsonify({'error': 'Only Workstation and Server devices can be added here. Core infrastructure is protected.'}), 400
-    try:
-        ipaddress.IPv4Address(ip)
-    except ValueError:
-        return jsonify({'error': 'Enter a valid IPv4 address.'}), 400
     if not isinstance(vlan, int) or vlan not in (10, 20, 30, 40):
         return jsonify({'error': 'Select a supported VLAN: 10, 20, 30 or 40.'}), 400
+    ip, address_error = validate_inventory_address(ip, vlan)
+    if address_error:
+        return jsonify({'error': address_error}), 400 if 'reserved' not in address_error else 409
     with get_db() as conn:
         if conn.execute('SELECT 1 FROM devices WHERE lower(device_name)=lower(?)', (name,)).fetchone():
             return jsonify({'error': 'A device with this name already exists.'}), 409
