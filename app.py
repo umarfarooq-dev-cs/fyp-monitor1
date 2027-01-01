@@ -1013,20 +1013,32 @@ def report_pdf():
         detail_where = (' WHERE ' + ' AND '.join(detail_clauses)) if detail_clauses else ''
         # monitoring_logs is the complete per-target poll stream. Fault-only
         # metrics rows must never be used as a fallback for network-wide KPIs.
-        detailed_summary = conn.execute('''SELECT
-            CASE WHEN SUM(COALESCE(sent_count,0))>0
-                 THEN SUM(CASE WHEN latency_ms IS NOT NULL
-                               THEN latency_ms*COALESCE(received_count,0) ELSE 0 END)
-                      / NULLIF(SUM(CASE WHEN latency_ms IS NOT NULL
-                                        THEN COALESCE(received_count,0) ELSE 0 END),0)
-                 ELSE NULL END AS avg_latency,
-            CASE WHEN SUM(COALESCE(sent_count,0))>0
-                 THEN (SUM(sent_count)-SUM(received_count))*100.0/SUM(sent_count)
-                 ELSE AVG(packet_loss_percent) END AS packet_loss,
-            AVG(CASE WHEN UPPER(status)='UP' THEN 100.0 ELSE 0.0 END) AS availability,
-            SUM(COALESCE(sent_count,0)) AS packets_sent,
-            SUM(COALESCE(received_count,0)) AS packets_received
-            FROM monitoring_logs''' + detail_where.replace('timestamp','timestamp'), detail_params).fetchone()
+        log_where = detail_where.replace('timestamp', 'l.timestamp')
+        detailed_summary = conn.execute('''WITH device_poll AS (
+            SELECT strftime('%Y-%m-%d %H:%M',l.timestamp) AS poll_minute,
+                l.device_id,
+                CASE WHEN d.device_type IN ('router','core_switch') THEN 4 ELSE 1 END AS expected_targets,
+                COUNT(*) AS observed_targets,
+                SUM(CASE WHEN UPPER(l.status)='UP' THEN 1 ELSE 0 END) AS up_targets,
+                SUM(COALESCE(l.sent_count,0)) AS sent_count,
+                SUM(COALESCE(l.received_count,0)) AS received_count,
+                SUM(CASE WHEN l.latency_ms IS NOT NULL
+                         THEN l.latency_ms*COALESCE(l.received_count,0) ELSE 0 END) AS latency_total,
+                SUM(CASE WHEN l.latency_ms IS NOT NULL
+                         THEN COALESCE(l.received_count,0) ELSE 0 END) AS latency_samples
+            FROM monitoring_logs l JOIN devices d ON d.device_id=l.device_id''' +
+            log_where + '''
+            GROUP BY strftime('%Y-%m-%d %H:%M',l.timestamp),l.device_id
+        )
+        SELECT SUM(latency_total)/NULLIF(SUM(latency_samples),0) AS avg_latency,
+            (SUM(sent_count)-SUM(received_count))*100.0/NULLIF(SUM(sent_count),0) AS packet_loss,
+            SUM(CASE WHEN observed_targets=expected_targets AND up_targets=expected_targets
+                     THEN 1 ELSE 0 END)*100.0
+                / NULLIF(SUM(CASE WHEN observed_targets=expected_targets THEN 1 ELSE 0 END),0)
+                AS availability,
+            SUM(sent_count) AS packets_sent,
+            SUM(received_count) AS packets_received
+            FROM device_poll''', detail_params).fetchone()
         eval_sql = 'SELECT outcome,COUNT(*) AS count FROM test_results'
         eval_params = []
         if start_date or end_date:
