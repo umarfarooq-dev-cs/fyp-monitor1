@@ -35,6 +35,7 @@ Optional collector inputs are documented in `.env.example`. Empty/missing teleme
 - R01 requires exactly 100% packet loss for three consecutive polls and a reachable same-VLAN gateway; a generic DOWN status alone is insufficient.
 - R10 is Admin VLAN Isolation: only VLAN 10 is down for three consecutive polls while the other VLANs remain UP. Device-recovery timeline entries are lifecycle events, not R10 rule firings.
 - R14 is restricted to end-device link-state flapping; router/switch interface flapping is handled separately by R20.
+- R22 is a specific case: two failed TCP/80 connection checks while the monitored host has a successful ping with 0% packet loss. An HTTP 5xx response alone is not treated as a failed TCP connection.
 - R13 uses the proposal's immediate Server Room Failure condition for the VLAN 40 gateway, core-switch SVI and Server-PC.
 - R17 requires the configured DNS server IP to remain reachable by ICMP while the DNS lookup fails for two polls.
 - R21 requires a reachable cross-VLAN path plus the proposal's inter-/intra-VLAN latency thresholds.
