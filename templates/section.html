@@ -35,6 +35,7 @@
 {% if page == 'devices' %}
 <section class="panel">
  <div class="panel-head"><h2>Device Inventory · 11 Devices / 17 Ping Targets</h2><button class="btn primary" onclick="loadDevices()">Refresh</button></div>
+ <p class="muted">This inventory reflects the approved EVE-NG topology. Device targets and rule mappings are kept synchronized with the monitoring configuration.</p>
  <div class="toolbar"><input id="deviceSearch" placeholder="Search device or IP"><select id="vlanFilter"><option value="">All VLANs</option><option value="10">VLAN 10 · Admin</option><option value="20">VLAN 20 · Lab</option><option value="30">VLAN 30 · Library</option><option value="40">VLAN 40 · Server</option></select><select id="statusFilter"><option value="">All statuses</option><option value="UP">Online</option><option value="DOWN">Offline / Fault</option></select></div>
  <div class="table-wrap"><table><thead><tr><th>Device</th><th>IP Address</th><th>Type</th><th>VLAN</th><th>Status</th><th>State</th></tr></thead><tbody id="deviceRows"><tr><td colspan="6">Loading devices…</td></tr></tbody></table></div>
 </section>
