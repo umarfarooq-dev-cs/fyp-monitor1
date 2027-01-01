@@ -571,7 +571,10 @@ class FlaskSmokeTests(unittest.TestCase):
         self.assertEqual(client.get("/api/faults").status_code, 200)
         self.assertEqual(client.get("/api/alerts?limit=10").status_code, 200)
         self.assertEqual(client.get("/api/service-checks").get_json(), [])
-        self.assertEqual(client.get("/api/graph?range=1h").status_code, 200)
+        for graph_range in ("1h", "6h", "24h", "7d"):
+            graph_response = client.get("/api/graph?range=" + graph_range)
+            self.assertEqual(graph_response.status_code, 200, graph_range)
+            self.assertEqual(graph_response.get_json()["range"], graph_range)
         self.assertEqual(client.get("/api/graph?range=invalid").status_code, 400)
 
         # Availability history must use one observation per logical device,
