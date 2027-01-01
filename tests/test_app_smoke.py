@@ -353,6 +353,8 @@ class FlaskSmokeTests(unittest.TestCase):
                        device_sent_count=10,device_received_count=8
                    WHERE device_id=1""",
             )
+        overview_after_check = client.get("/api/overview").get_json()
+        self.assertEqual(overview_after_check["last_updated"], "2027-01-01 12:00:00")
         csv_response = client.get("/api/export.csv")
         self.assertEqual(csv_response.status_code, 200)
         self.assertIn("text/csv", csv_response.content_type)
