@@ -6,7 +6,7 @@
 
 - ICMP reachability, latency and packet loss for the fixed 17 targets.
 - Gateway reachability for VLANs 10, 20, 30 and 40.
-- Local ARP table observations (R16 is limited to entries visible from the monitoring host).
+- Local ARP table observations plus an optional validated JSON input (`ARP_OBSERVATIONS_FILE`) for trusted network-wide ARP/MAC observations from a lab-side collector. Live network-wide coverage still depends on configuring and running that collector.
 - Explicitly configured TCP, HTTP/HTTPS and DNS checks.
 - Optional read-only SNMP CPU, interface operational-state, switch-port VLAN and broadcast-percentage collectors using vendor/model-specific OIDs; fresh values are passed into R19, R20, R23 and R24.
 - DHCPINFORM check when `dhcping`, `DHCP_SERVER`, `DHCP_CLIENT_IP` and `DHCP_CLIENT_MAC` are configured; the monitor uses its own explicitly configured lab identity.
@@ -23,7 +23,7 @@ The rule conditions are implemented, but these rules cannot be validated live wi
 - R24: configure `SNMP_PORT_VLAN_CHECKS` with the switch's actual access-port VLAN OID and endpoint-IP mapping.
 - R03/R21: cross-VLAN and intra-VLAN probe targets must be configured.
 - R18: a real DHCP client/lease observation is stronger than a DHCPINFORM service probe; APIPA observations must be supplied by a client-side collector.
-- R16: network-wide duplicate IP detection requires ARP/MAC-table information from the relevant VLANs/switches; the local ARP table alone cannot see every VLAN.
+- R16: configure `ARP_OBSERVATIONS_FILE` with fresh observations collected from the relevant VLANs/switches. The built-in local ARP cache is only a fallback and cannot see every VLAN. The JSON input is validated but does not itself collect switch data.
 
 Optional collector inputs are documented in `.env.example`. Empty/missing telemetry is treated as unavailable, never as a successful measurement. The system remains advise-only and does not execute network repairs.
 
