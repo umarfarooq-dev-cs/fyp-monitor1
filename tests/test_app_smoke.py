@@ -971,7 +971,7 @@ class FlaskSmokeTests(unittest.TestCase):
         marker = "2099-12-31 23:59:00"
         with sqlite3.connect(DB_PATH) as conn:
             original = conn.execute(
-                "SELECT device_id,status,last_checked_at FROM devices WHERE device_id IN (3,4,7,9,10)"
+                "SELECT device_id,status,last_checked_at FROM devices"
             ).fetchall()
             conn.execute(
                 "UPDATE devices SET status='UP',last_checked_at=? WHERE COALESCE(is_active,1)=1",
