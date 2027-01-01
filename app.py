@@ -1111,18 +1111,41 @@ def report_pdf():
     page_size = 48
     chunks = [printable_lines[index:index+page_size]
               for index in range(0,len(printable_lines),page_size)] or [[]]
-    objects = [None, None, b'<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>']
+    objects = [
+        None, None,
+        b'<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+        b'<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>'
+    ]
     page_ids = []
+    section_headings = {
+        'EXECUTIVE SUMMARY', 'SYSTEM EVALUATION', 'DEVICE INVENTORY',
+        'VLAN SUMMARY', 'CONFIGURED SERVICE CHECKS', 'FAULT HISTORY',
+        'FAULT LIFECYCLE HISTORY'
+    }
     for page_number, chunk in enumerate(chunks,1):
         page_id = len(objects)+1
         content_id = page_id+1
         page_ids.append(page_id)
-        page_lines = [f'COLLEGE NETWORK MONITORING REPORT  |  Page {page_number} of {len(chunks)}'] + chunk
-        content = 'BT /F1 9 Tf 42 800 Td 13 TL ' + ' '.join(f'({esc(line)}) Tj T*' for line in page_lines) + ' ET'
-        content += f' BT /F1 7 Tf 42 28 Td (Server-Installed Explainable Rule-Based Fault Diagnosis System for College Networks) Tj ET'
-        stream = content.encode('latin-1')
-        objects.append(f'<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 842] /Resources << /Font << /F1 3 0 R >> >> /Contents {content_id} 0 R >>'.encode('latin-1'))
-        objects.append(f'<< /Length {len(stream)} >>\nstream\n'.encode('latin-1') + stream + b'\nendstream')
+        content_parts = [
+            f'BT /F2 10 Tf 42 812 Td (COLLEGE NETWORK MONITORING REPORT) Tj ET',
+            f'BT /F1 8 Tf 42 798 Td (Page {page_number} of {len(chunks)}) Tj ET'
+        ]
+        y = 780
+        for line in chunk:
+            font = 'F2' if line in section_headings else 'F1'
+            size = 10 if font == 'F2' else 9
+            content_parts.append(f'BT /{font} {size} Tf 42 {y} Td ({esc(line)}) Tj ET')
+            y -= 13
+        content_parts.append(
+            'BT /F1 7 Tf 42 28 Td '
+            '(Server-Installed Explainable Rule-Based Fault Diagnosis System for College Networks) Tj ET'
+        )
+        stream = '\\n'.join(content_parts).encode('latin-1')
+        objects.append(
+            f'<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 842] '
+            f'/Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents {content_id} 0 R >>'.encode('latin-1')
+        )
+        objects.append(f'<< /Length {len(stream)} >>\\nstream\\n'.encode('latin-1') + stream + b'\\nendstream')
     objects[0] = b'<< /Type /Catalog /Pages 2 0 R >>'
     objects[1] = f"<< /Type /Pages /Kids [{' '.join(f'{page_id} 0 R' for page_id in page_ids)}] /Count {len(page_ids)} >>".encode('latin-1')
     pdf = bytearray(b'%PDF-1.4\n')
