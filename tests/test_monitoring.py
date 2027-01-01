@@ -25,6 +25,21 @@ class PingProbeTests(unittest.TestCase):
         self.assertEqual(command[command.index("-c") + 1], "5")
         self.assertGreaterEqual(run.call_args.kwargs["timeout"], 8)
 
+    def test_ping_details_uses_packet_counters_and_summary_average(self):
+        output = (
+            "5 packets transmitted, 4 received, 20% packet loss\\n"
+            "rtt min/avg/max/mdev = 9.0/11.0/13.0/1.0 ms"
+        )
+        with patch("monitor_db.platform.system", return_value="Linux"), patch(
+            "monitor_db.subprocess.run",
+            return_value=CompletedProcess(
+                args=["ping"], returncode=0, stdout=output, stderr=""
+            ),
+        ):
+            result = monitor_db.ping_ip_details("192.0.2.10")
+
+        self.assertEqual(result, (1, 11.0, 20.0, 5, 4))
+
     def test_hourly_average_uses_successful_latency_samples_only(self):
         import sqlite3
         from pathlib import Path
@@ -44,6 +59,13 @@ class PingProbeTests(unittest.TestCase):
             "SELECT avg_latency_ms FROM metrics_hourly WHERE device_id=1"
         ).fetchone()[0]
         self.assertAlmostEqual(average, 15.0, places=2)
+        loss_total, loss_samples, sent, received = connection.execute(
+            "SELECT packet_loss_total,packet_loss_samples,sent_count,received_count "
+            "FROM metrics_hourly WHERE device_id=1"
+        ).fetchone()
+        self.assertAlmostEqual((sent - received) * 100.0 / sent, 100.0 / 3.0, places=2)
+        self.assertEqual((loss_samples, sent, received), (3, 15, 10))
+        self.assertEqual(loss_total, 100.0)
         connection.close()
 
     def test_ping_many_deduplicates_targets_and_returns_each_result(self):
