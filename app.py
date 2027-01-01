@@ -312,6 +312,7 @@ def api_overview():
             critical = conn.execute("SELECT COUNT(*) FROM faults f LEFT JOIN rules r ON f.rule_id=r.rule_id WHERE f.status IN ('open','acknowledged') AND r.severity='Critical'").fetchone()[0]
             warning = conn.execute("SELECT COUNT(*) FROM faults f LEFT JOIN rules r ON f.rule_id=r.rule_id WHERE f.status IN ('open','acknowledged') AND r.severity='Warning'").fetchone()[0]
             active = conn.execute("SELECT COUNT(*) FROM faults WHERE status IN ('open','acknowledged')").fetchone()[0]
+            last_checked = conn.execute('SELECT MAX(last_checked_at) FROM devices').fetchone()[0]
             detailed = conn.execute('SELECT AVG(latency_ms), COUNT(latency_ms) FROM metrics WHERE latency_ms IS NOT NULL').fetchone()
             device_hourly = conn.execute('''SELECT SUM(device_latency_total_ms),SUM(device_latency_samples)
                 FROM metrics_hourly WHERE COALESCE(device_sample_count,0)>0''').fetchone()
@@ -333,7 +334,7 @@ def api_overview():
                             'ping_targets': 17, 'health': round(online / total * 100, 1) if total else 0,
                             'critical': critical, 'warning': warning, 'open_faults': active,
                             'active_faults': active, 'avg_latency': round(avg, 2) if avg is not None else None,
-                            'last_updated': datetime.now().isoformat()})
+                            'last_updated': last_checked})
     except Exception as exc:
         logger.exception('overview failed')
         return jsonify({'error': 'The requested monitoring data is temporarily unavailable.'}), 500
