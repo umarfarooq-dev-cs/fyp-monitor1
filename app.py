@@ -265,11 +265,11 @@ def api_overview():
                 FROM metrics_hourly''').fetchone()
             total_latency = (detailed[0] or 0) * detailed[1] + (hourly[0] or 0)
             total_samples = detailed[1] + (hourly[1] or 0)
-            avg = total_latency / total_samples if total_samples else 0
+            avg = total_latency / total_samples if total_samples else None
             return jsonify({'total': total, 'online': online, 'offline': max(total-online, 0),
                             'ping_targets': 17, 'health': round(online / total * 100, 1) if total else 0,
                             'critical': critical, 'warning': warning, 'open_faults': active,
-                            'active_faults': active, 'avg_latency': round(avg or 0, 1),
+                            'active_faults': active, 'avg_latency': round(avg, 2) if avg is not None else None,
                             'last_updated': datetime.now().isoformat()})
     except Exception as exc:
         logger.exception('overview failed')
@@ -451,24 +451,24 @@ def api_graph():
     cutoff = (datetime.now() - timedelta(hours=ranges[selected])).isoformat(sep=' ')
     with get_db() as conn:
         detailed = conn.execute('''SELECT strftime('%Y-%m-%d %H:%M:00',timestamp) AS time,
-            AVG(latency_ms) AS latency,
+            ROUND(AVG(latency_ms),2) AS latency,
             CASE WHEN SUM(COALESCE(sent_count,0))>0
                  THEN (SUM(COALESCE(sent_count,0))-SUM(COALESCE(received_count,0)))*100.0/
                       SUM(COALESCE(sent_count,0))
-                 ELSE AVG(packet_loss_percent) END AS packet_loss,
+                 ELSE ROUND(AVG(packet_loss_percent),2) END AS packet_loss,
             AVG(icmp_status)*100 AS availability
             FROM metrics WHERE timestamp>=?
             GROUP BY strftime('%Y-%m-%d %H:%M',timestamp) ORDER BY time''', (cutoff,)).fetchall()
         hourly = conn.execute('''SELECT hour_start AS time,
             CASE WHEN SUM(COALESCE(latency_samples,0))>0
                  THEN SUM(COALESCE(latency_total_ms,0))/SUM(latency_samples)
-                 ELSE AVG(avg_latency_ms) END AS latency,
+                 ELSE ROUND(AVG(avg_latency_ms),2) END AS latency,
             CASE WHEN SUM(COALESCE(sent_count,0))>0
                  THEN (SUM(COALESCE(sent_count,0))-SUM(COALESCE(received_count,0)))*100.0/
                       SUM(COALESCE(sent_count,0))
                  WHEN SUM(COALESCE(packet_loss_samples,0))>0
                  THEN SUM(COALESCE(packet_loss_total,0))/SUM(packet_loss_samples)
-                 ELSE MAX(max_packet_loss) END AS packet_loss,
+                 ELSE ROUND(MAX(max_packet_loss),2) END AS packet_loss,
             CASE WHEN SUM(COALESCE(up_count,0)+COALESCE(down_count,0))>0
                  THEN SUM(COALESCE(up_count,0))*100.0/
                       SUM(COALESCE(up_count,0)+COALESCE(down_count,0))
