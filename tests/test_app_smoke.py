@@ -104,6 +104,7 @@ class FlaskSmokeTests(unittest.TestCase):
         self.assertEqual(detail.status_code, 200)
         self.assertIn(b"Back to Faults", detail.data)
         self.assertIn(b"Resolve with Verification", detail.data)
+        self.assertNotIn(b"R01:", detail.data)
         self.assertIn(b"Pending resolution verification", detail.data)
         with patch.object(app_module, "ping_ip_details", side_effect=[
             (0, None, 100.0, 3, 0), (1, 1.2, 0.0, 1, 1)
@@ -228,7 +229,11 @@ class FlaskSmokeTests(unittest.TestCase):
         self.assertIn(b'id="browserRefresh"', dashboard.data)
         self.assertIn(b'id="serverPollValue"', dashboard.data)
 
-        self.assertEqual(client.get("/api/devices").status_code, 200)
+        device_response = client.get("/api/devices")
+        self.assertEqual(device_response.status_code, 200)
+        first_device = device_response.get_json()[0]
+        self.assertEqual(first_device["device_type_label"], "Router")
+        self.assertIn(first_device["status_label"], ("Unknown", "Online", "Offline"))
         with sqlite3.connect(DB_PATH) as conn:
             conn.execute(
                 """INSERT INTO monitoring_logs(
