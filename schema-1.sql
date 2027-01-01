@@ -108,6 +108,7 @@ CREATE TABLE faults (
     fault_id INTEGER PRIMARY KEY AUTOINCREMENT,
     device_id INTEGER NOT NULL,
     rule_id TEXT,
+    severity TEXT,
     status VARCHAR(15) CHECK(status IN ('open','acknowledged','resolved','reopened')),
     detected_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     resolved_at TIMESTAMP,
