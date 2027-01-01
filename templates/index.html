@@ -22,9 +22,10 @@
     <a href="/devices"><span class="ico">▤</span>Devices</a>
     <a href="/faults"><span class="ico">⚠</span>Faults <span id="faultBadge"></span></a>
     <a href="/reports"><span class="ico">▣</span>Reports</a>
+    <a href="/evaluation"><span class="ico">◎</span>Evaluation</a>
     <a href="#analytics" data-view="analytics"><span class="ico">▥</span>Analytics</a>
-    <a href="#serviceMonitoring" data-view="services"><span class="ico">◉</span>Service Checks</a>
-    <a href="#settings" data-view="settings"><span class="ico">⚙</span>Settings</a>
+    <a href="/services"><span class="ico">◉</span>Service Checks</a>
+    <a href="/settings"><span class="ico">⚙</span>Settings</a>
     <a href="/logout"><span class="ico">↪</span>Logout</a>
   </nav>
   <div class="sidebar-bottom"><span class="live-dot"></span><b style="color:#5dffad">System Online</b><br><span id="sideTime">Waiting for monitor…</span><br><small>11 devices · 17 ping targets</small></div>
@@ -104,7 +105,7 @@
   </section>
   <section class="panel module" id="serviceMonitoring">
     <div class="panel-head"><h2><span class="accent">◉</span>Service Monitoring</h2><button class="small-btn" onclick="loadServiceChecks()">Refresh Checks</button></div>
-    <p style="font-size:11px;color:#a9c4e5;margin:0 0 10px">Configured TCP, HTTP(S), DNS and DHCP checks are shown here. Optional SNMP checks appear only when configured. ICMP device reachability is shown in Device Status.</p>
+    <p style="font-size:11px;color:#a9c4e5;margin:0 0 10px">Configured TCP, HTTP(S), DNS, DHCP and optional SNMP results are shown here. ICMP reachability is available in Device Status.</p>
     <div id="serviceCheckList" class="alerts"><div class="alert">Loading configured service-check history…</div></div>
   </section>
   <section class="panel module" id="settings" hidden>
@@ -114,7 +115,7 @@
         <b>Server Monitoring Polling</b>
         <div style="font-size:24px;font-weight:800;color:#39dcff;margin:9px 0"><span id="serverPollValue">Loading…</span></div>
         <div class="time">The background monitor checks configured targets at this interval. It is independent of the browser refresh.</div>
-        <div style="margin-top:10px;color:#c5ddf5;font-size:11px">To change: set <code>MONITOR_POLL_INTERVAL=120</code> in the server <code>.env</code> file (minimum 30 seconds), then restart <code>fyp-monitor.service</code>. This is a server administrator operation.</div>
+        <div style="margin-top:10px;color:#c5ddf5;font-size:11px">This value is read-only in the dashboard and is managed by the server administrator.</div>
       </div>
       <div class="alert">
         <b>Dashboard Auto-refresh</b>
@@ -207,8 +208,9 @@ async function loadServiceChecks(){
   try{
     const rows=await getJSON('/api/service-checks');
     if(!Array.isArray(rows))throw new Error('Unexpected service-check response');
-    if(!rows.length){target.innerHTML='<div class="alert">No service-check records yet. Configure TCP_CHECKS, HTTP_CHECKS, DNS_SERVER/DNS_QUERY_NAME or DHCP_SERVER in .env, then wait for a monitoring cycle.</div>';return;}
-    target.innerHTML=rows.map(r=>{const status=String(r.status||'UNKNOWN').toUpperCase();const cls=status==='UP'?'':' '+(status==='DOWN'?'down':'unknown');return `<div class="alert"><b>${safe(r.check_type)} · ${safe(r.target)}</b><span class="status${cls}" style="float:right">${safe(status)}</span><div class="time">${safe(r.checked_at||'—')} · ${r.latency_ms===null?'—':safe(r.latency_ms)+' ms'}</div><div>${safe(r.details||'No details')}</div></div>`;}).join('');
+    if(!rows.length){target.innerHTML='<div class="alert">No service checks are configured yet.</div>';return;}
+    const labels={TCP:'TCP Port',HTTP:'HTTP / HTTPS',DNS:'DNS',DHCP:'DHCP',SNMP:'SNMP',SNMP_CPU:'SNMP CPU'};
+    target.innerHTML=rows.map(r=>{const status=String(r.status||'UNKNOWN').toUpperCase();const cls=status==='UP'?'':' '+(status==='DOWN'?'down':'unknown');const friendly=status==='UP'?'Online':status==='DOWN'?'Unavailable':'Check error';return `<div class="alert"><b>${safe(labels[r.check_type]||'Other Service')} · ${safe(r.target)}</b><span class="status${cls}" style="float:right">${safe(friendly)}</span><div class="time">${safe(r.checked_at||'—')} · ${r.latency_ms===null?'—':safe(Number(r.latency_ms).toFixed(2))+' ms'}</div><div>${safe(r.details||'No additional details')}</div></div>`;}).join('');
   }catch(e){target.innerHTML=`<div class="alert">Service-check history unavailable: ${safe(e.message)}</div>`;}
 }
 function renderDevices(){
