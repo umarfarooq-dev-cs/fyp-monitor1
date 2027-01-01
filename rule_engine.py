@@ -85,6 +85,12 @@ def evaluate_rules(conn, samples, gateways, state, service_results=(), arp_map=N
       login_failures: iterable of (user_id, username, fail_count_10m)
     """
     cur=conn.cursor(); by_vlan=defaultdict(list); by_ip=defaultdict(list); by_device=defaultdict(list)
+    # Drop per-target confirmation history for inventory targets that are no
+    # longer active. A later reactivation must begin a fresh fault streak.
+    active_target_ips={str(sample['ip']) for sample in samples}
+    for key in list(state):
+        if key.startswith('target:') and key[7:] not in active_target_ips:
+            state.pop(key,None)
     for s in samples:
         by_vlan[int(s['vlan'])].append(s); by_ip[s['ip']].append(s); by_device[int(s['device_id'])].append(s)
         key=f"target:{s['ip']}"; prev=state.setdefault(key,{'last':None,'flaps':0,'down_streak':0,'latency_streak':0,'loss_streak':0})
