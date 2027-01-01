@@ -190,6 +190,12 @@ def write_json_atomic(path, value):
             os.unlink(temp_path)
 
 
+def _resolve_output_path(path):
+    if not os.path.isabs(os.path.expanduser(path)):
+        return os.path.join(BASE_DIR, path)
+    return os.path.expanduser(path)
+
+
 def refresh_configured_telemetry(env=None, runner=subprocess.run, which=shutil.which):
     """Refresh configured JSON observations; safe to call once per monitor poll."""
     env = os.environ if env is None else env
@@ -197,21 +203,28 @@ def refresh_configured_telemetry(env=None, runner=subprocess.run, which=shutil.w
     dhcp_configured = str(env.get("SNMP_DHCP_LEASE_CHECKS", "")).strip()
     if not arp_configured and not dhcp_configured:
         return {"arp_ips": 0, "dhcp_leases": 0, "errors": []}
-    arp, dhcp, errors = collect_from_environment(env, runner=runner, which=which)
     arp_path = str(env.get("ARP_OBSERVATIONS_FILE", "")).strip()
     dhcp_path = str(env.get("DHCP_CLIENT_OBSERVATIONS_FILE", "")).strip()
     if arp_configured and not arp_path:
         raise ValueError("Set ARP_OBSERVATIONS_FILE for configured SNMP_ARP_TABLE_CHECKS")
     if dhcp_configured and not dhcp_path:
         raise ValueError("Set DHCP_CLIENT_OBSERVATIONS_FILE for configured SNMP_DHCP_LEASE_CHECKS")
+    try:
+        arp, dhcp, errors = collect_from_environment(env, runner=runner, which=which)
+    except Exception:
+        # Never leave old telemetry looking current after a failed configured poll.
+        try:
+            if arp_configured:
+                write_json_atomic(_resolve_output_path(arp_path), {})
+            if dhcp_configured:
+                write_json_atomic(_resolve_output_path(dhcp_path), {})
+        except OSError:
+            pass
+        raise
     if arp_configured:
-        if not os.path.isabs(os.path.expanduser(arp_path)):
-            arp_path = os.path.join(BASE_DIR, arp_path)
-        write_json_atomic(arp_path, arp)
+        write_json_atomic(_resolve_output_path(arp_path), arp)
     if dhcp_configured:
-        if not os.path.isabs(os.path.expanduser(dhcp_path)):
-            dhcp_path = os.path.join(BASE_DIR, dhcp_path)
-        write_json_atomic(dhcp_path, dhcp)
+        write_json_atomic(_resolve_output_path(dhcp_path), dhcp)
     return {"arp_ips": len(arp), "dhcp_leases": len(dhcp), "errors": errors}
 
 
