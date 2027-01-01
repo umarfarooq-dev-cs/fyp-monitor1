@@ -540,6 +540,7 @@ def api_fault_detail(fault_id):
     with get_db() as conn:
         ensure_fault_metadata(conn)
         row = conn.execute('''SELECT f.*,d.device_name,d.ip_address,d.device_type,
+            d.vlan_id,d.last_checked_at,
             CASE WHEN f.rule_id='R02' THEN 'Gateway Unreachable'
                  WHEN f.rule_id='R01' AND d.device_type IN ('router','core_switch','server') THEN d.device_name || ' Unreachable'
                  ELSE COALESCE(r.rule_name,'Unknown Diagnosis') END AS rule_name,
@@ -547,10 +548,28 @@ def api_fault_detail(fault_id):
             r.probable_cause,r.recommended_action,r.verification_step
             FROM faults f JOIN devices d ON d.device_id=f.device_id LEFT JOIN rules r ON r.rule_id=f.rule_id
             WHERE f.fault_id=?''', (fault_id,)).fetchone()
-    if not row:
-        return jsonify({'error':'Fault not found'}), 404
-    result = dict(row)
+        if not row:
+            return jsonify({'error':'Fault not found'}), 404
+        result = dict(row)
+        vlan_id = result.get('vlan_id')
+        gateway_ip = f"192.168.{int(vlan_id)}.1" if vlan_id is not None else None
+        gateway_row = conn.execute('''SELECT status,timestamp FROM monitoring_logs
+            WHERE ip_address=? ORDER BY timestamp DESC,log_id DESC LIMIT 1''',
+            (gateway_ip,)).fetchone() if gateway_ip else None
+        result['gateway_ip'] = gateway_ip
+        result['gateway_status'] = (
+            'Online' if gateway_row and gateway_row['status'] == 'UP' else
+            'Offline' if gateway_row and gateway_row['status'] == 'DOWN' else 'Unknown'
+        )
+        result['gateway_last_checked_at'] = gateway_row['timestamp'] if gateway_row else None
+        result['recent_history'] = [
+            dict(event) for event in conn.execute('''SELECT event_type,message,created_at,severity
+                FROM fault_history WHERE device_id=?
+                ORDER BY created_at DESC,alert_id DESC LIMIT 5''',
+                (result['device_id'],)).fetchall()
+        ]
     result['duration'] = format_fault_duration(result.get('detected_at'), result.get('resolved_at'))
+    result['last_seen'] = result.get('last_checked_at')
     result['status_label'] = {'open':'Open','acknowledged':'Acknowledged','resolved':'Resolved'}.get(str(result.get('status') or '').lower(), 'Unknown')
     result['device_type_label'] = {'pc':'Workstation','router':'Router','core_switch':'Core Switch','server':'Server'}.get(str(result.get('device_type') or '').lower(), 'Network Device')
     return jsonify(result)
