@@ -50,7 +50,8 @@ def _record(conn, rule_id, device_id, evidence, state, severity=None):
     db_sev = sev if sev in ('Critical','Warning','Info') else ('Critical' if sev=='Major' else 'Warning')
     cur.execute("INSERT INTO faults(device_id,rule_id,severity,status,evidence) VALUES (?,?,?,'open',?)",
                 (device_id,rule_id,sev,evidence))
-    cur.execute('INSERT INTO fault_history(device_id,severity,message) VALUES (?,?,?)',(device_id,db_sev,f'[{rule_id}] {name}: {evidence}. Cause: {cause}. Action: {action}. Verify: {verify}'))
+    cur.execute('INSERT INTO fault_history(device_id,severity,message,event_type) VALUES (?,?,?,?)',
+                (device_id,db_sev,f'[{rule_id}] {name}: {evidence}. Cause: {cause}. Action: {action}. Verify: {verify}','Fault Detected'))
     cur.execute('INSERT INTO rule_firings(rule_id,device_id,result,details) VALUES (?,?,?,?)',(rule_id,device_id,'fired',evidence))
     return True
 
@@ -60,10 +61,12 @@ def _resolve(conn, rule_id, device_id, evidence='Condition returned to normal'):
     cur.execute("UPDATE faults SET status='resolved',resolved_at=CURRENT_TIMESTAMP WHERE device_id=? AND rule_id=? AND status IN ('open','acknowledged')",(device_id,rule_id))
     if cur.rowcount:
         cur.execute('INSERT INTO rule_firings(rule_id,device_id,result,details) VALUES (?,?,?,?)',(rule_id,device_id,'not_fired',evidence))
+        cur.execute('INSERT INTO fault_history(device_id,severity,message,event_type) VALUES (?,\'Info\',?,\'Fault Resolved\')',
+                    (device_id, f'Fault {rule_id} resolved - {evidence}'))
         if rule_id == 'R01':
-            # R10 is the single recovery event paired with an actual R01 transition.
-            cur.execute('INSERT INTO fault_history(device_id,severity,message) VALUES (?,\'Info\',?)',
-                        (device_id, f'Device recovered - {evidence} (R10)'))
+            # R10 is recorded only when an active R01 fault actually resolves.
+            cur.execute('INSERT INTO fault_history(device_id,severity,message,event_type) VALUES (?,\'Info\',?,\'Device Recovered\')',
+                        (device_id, f'Device recovered after R01: {evidence}'))
             cur.execute('INSERT INTO rule_firings(rule_id,device_id,result,details) VALUES (?,?,?,?)',
                         ('R10',device_id,'fired',f'Device recovered after R01: {evidence}'))
 
