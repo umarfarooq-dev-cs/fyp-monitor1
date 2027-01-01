@@ -102,7 +102,7 @@ Expected:
 
 ## Test 8 — Service checks
 
-Only perform this test when a service check has been deliberately configured for an authorized lab service.
+Only perform this test when a service check has been deliberately configured for an authorized lab service. For DHCP, configure the server plus the monitoring host's own IPv4 address and MAC address (DHCP_SERVER, DHCP_CLIENT_IP, DHCP_CLIENT_MAC). The monitor sends DHCPINFORM rather than DHCPREQUEST.
 
 1. Open Service Checks.
 2. Review the configured target, status, response time and last checked time.
