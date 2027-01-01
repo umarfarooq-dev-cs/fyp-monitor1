@@ -428,6 +428,8 @@ def _ensure_proposal_r10_metadata(cursor):
 
 def _ensure_additional_service_rules(cursor):
     """Add R26-R28 to existing databases without replacing administrator edits."""
+    if not cursor.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='rules'").fetchone():
+        return
     rows = [
         ('R26','HTTPS Service Down',
          'Configured HTTPS endpoint fails for 2 consecutive polls; local configuration errors are not faults',
