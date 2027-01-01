@@ -1095,3 +1095,40 @@ def test_r08_error_and_host_outage_break_consecutive_failure_streak():
 
 
 test_r08_error_and_host_outage_break_consecutive_failure_streak()
+
+
+def test_r01_requires_exact_full_packet_loss():
+    c=sqlite3.connect(':memory:'); c.execute('PRAGMA foreign_keys=ON')
+    c.executescript(schema); c.executescript(seed); _insert_rule_test_devices(c)
+    sample={'device_id':3,'name':'Admin-PC1','ip':'192.168.10.11','device_type':'pc',
+            'vlan':10,'up':False,'status':'DOWN','latency':None,'loss':99.9,'gateway_up':True}
+    state={}; gateways={'10':True,'20':True,'30':True,'40':True}
+    for _ in range(3): evaluate_rules(c,[sample],gateways,state)
+    count=c.execute("SELECT COUNT(*) FROM faults WHERE rule_id='R01'").fetchone()[0]
+    if count:
+        raise AssertionError('R01 requires 100% packet loss, not merely a DOWN status')
+    sample['loss']=100.0
+    for _ in range(3): evaluate_rules(c,[sample],gateways,state)
+    count=c.execute("SELECT COUNT(*) FROM faults WHERE rule_id='R01'").fetchone()[0]
+    if count != 1:
+        raise AssertionError('R01 must fire after three consecutive 100% loss polls')
+    print('R01 exact 100% packet-loss threshold: PASS')
+
+
+def test_r14_is_limited_to_end_devices_not_router_or_core_switch():
+    c=sqlite3.connect(':memory:'); c.execute('PRAGMA foreign_keys=ON')
+    c.executescript(schema); c.executescript(seed); _insert_rule_test_devices(c)
+    sample={'device_id':1,'name':'Main-Router','ip':'192.168.10.1','device_type':'router',
+            'vlan':10,'up':True,'status':'UP','latency':10,'loss':0,'gateway_up':True}
+    state={}; gateways={'10':True,'20':True,'30':True,'40':True}
+    for status in ('DOWN','UP','DOWN','UP','DOWN'):
+        sample.update(up=status=='UP',status=status,loss=0 if status=='UP' else 100)
+        evaluate_rules(c,[sample],gateways,state)
+    count=c.execute("SELECT COUNT(*) FROM faults WHERE rule_id='R14'").fetchone()[0]
+    if count:
+        raise AssertionError('R14 covers end-device flapping; infrastructure interfaces belong to R20')
+    print('R14 end-device-only scope: PASS')
+
+
+test_r01_requires_exact_full_packet_loss()
+test_r14_is_limited_to_end_devices_not_router_or_core_switch()
