@@ -1,4 +1,6 @@
 """Offline Flask/database smoke tests; no EVE-NG or network probes are run."""
+import csv
+import io
 import os
 import sqlite3
 import subprocess
@@ -941,6 +943,62 @@ class FlaskSmokeTests(unittest.TestCase):
                 conn.execute("DELETE FROM fault_history WHERE message='PC fault detected'")
                 conn.execute("DELETE FROM monitoring_logs WHERE message='gateway check'")
                 conn.execute("UPDATE devices SET last_checked_at=NULL WHERE device_id=5")
+
+
+
+    def test_csv_exports_the_five_configured_down_devices_as_offline(self):
+        client = app.test_client()
+        with sqlite3.connect(DB_PATH) as conn:
+            exists = conn.execute(
+                "SELECT 1 FROM users WHERE username='ciadmin'"
+            ).fetchone()
+        if not exists:
+            self.assertEqual(client.post("/register", data={
+                "username":"ciadmin","password":"StrongPass123!","role":"admin"
+            }).status_code,302)
+        self.assertEqual(client.post("/login", data={
+            "username":"ciadmin","password":"StrongPass123!"
+        }).status_code,302)
+        down_ids = (3,4,7,9,10)
+        marker = "2099-12-31 23:59:00"
+        with sqlite3.connect(DB_PATH) as conn:
+            original = conn.execute(
+                "SELECT device_id,status,last_checked_at FROM devices WHERE device_id IN (3,4,7,9,10)"
+            ).fetchall()
+            conn.execute(
+                "UPDATE devices SET status='UP',last_checked_at=? WHERE COALESCE(is_active,1)=1",
+                (marker,),
+            )
+            conn.executemany(
+                "UPDATE devices SET status='DOWN',last_checked_at=? WHERE device_id=?",
+                [(marker, device_id) for device_id in down_ids],
+            )
+            conn.executemany(
+                """INSERT INTO metrics_hourly
+                   (device_id,hour_start,avg_latency_ms,max_packet_loss,up_count,down_count)
+                   VALUES (?, ?, 2.345, 100, 0, 1)""",
+                [(device_id, marker) for device_id in down_ids],
+            )
+        try:
+            response = client.get("/api/export.csv")
+            self.assertEqual(response.status_code,200)
+            rows = list(csv.DictReader(io.StringIO(response.get_data(as_text=True).lstrip("\ufeff"))))
+            by_name = {row["Device Name"]:row for row in rows}
+            expected = ("Admin-PC1","Admin-PC2","Lab-PC3","Library-PC1","Library-PC2")
+            for name in expected:
+                self.assertEqual(by_name[name]["Status"],"Offline")
+                self.assertEqual(by_name[name]["Latency (ms)"],"2.35")
+                self.assertEqual(by_name[name]["Packet Loss (%)"],"100.0")
+                self.assertEqual(by_name[name]["Last Checked"],marker)
+            self.assertEqual(sum(row["Status"]=="Offline" for row in rows),5)
+        finally:
+            with sqlite3.connect(DB_PATH) as conn:
+                conn.execute("DELETE FROM metrics_hourly WHERE hour_start=? AND device_id IN (3,4,7,9,10)",(marker,))
+                for device_id,status,last_checked in original:
+                    conn.execute(
+                        "UPDATE devices SET status=?,last_checked_at=? WHERE device_id=?",
+                        (status,last_checked,device_id),
+                    )
 
 
 
