@@ -425,8 +425,34 @@ def _ensure_proposal_r10_metadata(cursor):
         WHERE rule_id='R10' ''')
 
 
+
+def _ensure_additional_service_rules(cursor):
+    """Add R26-R28 to existing databases without replacing administrator edits."""
+    rows = [
+        ('R26','HTTPS Service Down',
+         'Configured HTTPS endpoint fails for 2 consecutive polls; local configuration errors are not faults',
+         240,2,'Major','Service','Secure web service stopped or unavailable',
+         'Check the HTTPS service and TLS listener on port 443.',
+         'Verify the configured HTTPS URL responds successfully.',1),
+        ('R27','TCP Application Service Down',
+         'Configured non-HTTP/non-HTTPS TCP application port fails for 2 consecutive polls',
+         240,2,'Major','Service','A configured TCP application service is unavailable',
+         'Check the configured application service and listening port.',
+         'Verify the configured TCP port accepts a connection.',1),
+        ('R28','SNMP Agent Unavailable',
+         'Configured SNMP agent/query returns a network failure for 2 consecutive polls; configuration/tool errors are excluded',
+         240,2,'Warning','Service','Configured device SNMP agent or read-only query is unavailable',
+         'Check SNMP agent state, access controls and read-only credentials.',
+         'Verify the configured SNMP query returns a valid response.',1),
+    ]
+    cursor.executemany('''INSERT OR IGNORE INTO rules
+        (rule_id,rule_name,predicate,time_window_seconds,persistence_count,severity,
+         category,probable_cause,recommended_action,verification_step,enabled)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?)''', rows)
+
 def init_db(cursor):
     _ensure_proposal_r10_metadata(cursor)
+    _ensure_additional_service_rules(cursor)
     # Consolidate previous interface-per-row databases into the canonical 11-device model.
     normalize_legacy_device_rows(cursor)
     # Additive migrations keep existing monitoring history and never reset the DB.
