@@ -585,6 +585,15 @@ class FlaskSmokeTests(unittest.TestCase):
 
     def test_pdf_report_period_filters_faults_evaluation_and_services(self):
         client = app.test_client()
+        with sqlite3.connect(DB_PATH) as conn:
+            admin_exists = conn.execute(
+                "SELECT 1 FROM users WHERE username='ciadmin'"
+            ).fetchone()
+        if not admin_exists:
+            registered = client.post("/register", data={
+                "username":"ciadmin","password":"StrongPass123!","role":"admin"
+            })
+            self.assertEqual(registered.status_code,302)
         self.assertEqual(client.post("/login", data={
             "username":"ciadmin","password":"StrongPass123!"
         }).status_code,302)
