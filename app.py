@@ -85,6 +85,12 @@ def admin_required(view):
 def table_exists(conn, table):
     return conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,)).fetchone() is not None
 
+def ensure_fault_history_event_type(conn):
+    if table_exists(conn, 'fault_history'):
+        columns = {row[1] for row in conn.execute('PRAGMA table_info(fault_history)')}
+        if 'event_type' not in columns:
+            conn.execute('ALTER TABLE fault_history ADD COLUMN event_type TEXT')
+
 def user_count():
     try:
         with get_db() as conn:
@@ -332,7 +338,11 @@ def api_faults():
         with get_db() as conn:
             rows = conn.execute('''SELECT f.fault_id AS id, f.fault_id, f.device_id,
                 d.device_name AS device, d.device_name, d.ip_address AS ip, d.device_type,
-                f.rule_id, r.rule_name, COALESCE(f.severity,r.severity) AS severity, r.probable_cause AS description,
+                f.rule_id,
+                CASE WHEN f.rule_id='R02' THEN 'Gateway Unreachable'
+                     WHEN f.rule_id='R01' AND d.device_type IN ('router','core_switch','server') THEN d.device_name || ' Unreachable'
+                     ELSE COALESCE(r.rule_name,'Unknown Diagnosis') END AS rule_name,
+                COALESCE(f.severity,r.severity) AS severity, r.probable_cause AS description,
                 r.probable_cause, r.recommended_action, r.verification_step,
                 f.detected_at, f.resolved_at, f.status, f.evidence
                 FROM faults f JOIN devices d ON f.device_id=d.device_id
@@ -352,7 +362,10 @@ def api_faults():
 @login_required
 def api_fault_detail(fault_id):
     with get_db() as conn:
-        row = conn.execute('''SELECT f.*,d.device_name,d.ip_address,d.device_type,r.rule_name,
+        row = conn.execute('''SELECT f.*,d.device_name,d.ip_address,d.device_type,
+            CASE WHEN f.rule_id='R02' THEN 'Gateway Unreachable'
+                 WHEN f.rule_id='R01' AND d.device_type IN ('router','core_switch','server') THEN d.device_name || ' Unreachable'
+                 ELSE COALESCE(r.rule_name,'Unknown Diagnosis') END AS rule_name,
             COALESCE(f.severity,r.severity) AS severity,
             r.probable_cause,r.recommended_action,r.verification_step
             FROM faults f JOIN devices d ON d.device_id=f.device_id LEFT JOIN rules r ON r.rule_id=f.rule_id
@@ -376,8 +389,9 @@ def api_alerts():
     try:
         limit = min(max(request.args.get('limit', 10, type=int), 1), 200)
         with get_db() as conn:
+            ensure_fault_history_event_type(conn)
             rows = conn.execute('''SELECT fh.alert_id AS id,fh.alert_id,fh.device_id,d.device_name AS device,
-                fh.severity,fh.message,fh.created_at,fh.read_status FROM fault_history fh
+                fh.severity,fh.message,fh.event_type,fh.created_at,fh.read_status FROM fault_history fh
                 JOIN devices d ON d.device_id=fh.device_id ORDER BY fh.created_at DESC LIMIT ?''', (limit,)).fetchall()
             return jsonify([dict(r) for r in rows])
     except Exception as exc:
@@ -526,16 +540,21 @@ def api_rules():
 @admin_required
 def api_acknowledge(fault_id):
     with get_db() as conn:
+        ensure_fault_history_event_type(conn)
         cur = conn.execute("UPDATE faults SET status='acknowledged' WHERE fault_id=? AND status='open'", (fault_id,))
         if cur.rowcount == 0:
             return jsonify({'error':'Fault ID not found or already acknowledged'}), 404
+        device = conn.execute('SELECT device_id,device_name FROM faults JOIN devices USING(device_id) WHERE fault_id=?',(fault_id,)).fetchone()
+        conn.execute("INSERT INTO fault_history(device_id,severity,message,event_type) VALUES (?,'Info',?,'Fault Acknowledged')",
+                     (device['device_id'], f"Fault for {device['device_name']} acknowledged by {session.get('username','admin')}"))
     return jsonify({'status':'acknowledged','id':fault_id})
 
 @app.route('/api/fault/<int:fault_id>/resolve', methods=['POST'])
 @admin_required
 def api_resolve(fault_id):
     with get_db() as conn:
-        # Apply the two additive fields here as well, so the first manual
+        ensure_fault_history_event_type(conn)
+        # Apply the fault metadata fields here as well, so the first manual
         # resolution works even if the monitor service has not polled yet.
         fault_columns = {row[1] for row in conn.execute('PRAGMA table_info(faults)')}
         if 'severity' not in fault_columns:
@@ -575,10 +594,12 @@ def api_resolve(fault_id):
                 f"VLAN {fault['vlan_id']} gateway ({gateway_ip}) did not respond "
                 "during resolution verification."
             )
-            conn.execute("UPDATE faults SET rule_id='R02',severity='Critical',evidence=? WHERE fault_id=? "
-                         "AND status IN ('open','acknowledged')", (diagnosis,fault_id))
-            conn.execute("INSERT INTO fault_history(device_id,severity,message) VALUES (?,'Critical',?)",
-                         (fault['device_id'],diagnosis))
+            changed = conn.execute("UPDATE faults SET rule_id='R02',severity='Critical',evidence=? WHERE fault_id=? "
+                                   "AND status IN ('open','acknowledged') AND (rule_id<>'R02' OR COALESCE(evidence,'')<>?)",
+                                   (diagnosis,fault_id,diagnosis))
+            if changed.rowcount:
+                conn.execute("INSERT INTO fault_history(device_id,severity,message,event_type) VALUES (?,'Critical',?,'Diagnosis Updated')",
+                             (fault['device_id'],diagnosis))
             return jsonify({'error':diagnosis,'verification':'Device and VLAN gateway unreachable.'}), 409
 
         try:
@@ -592,15 +613,15 @@ def api_resolve(fault_id):
             if gateway_reachable else "No separate gateway check was required for this device."
         )
         verification = f"Device {device_ip} replied to 3 verification pings. {gateway_text}"
-        conn.execute('''UPDATE faults SET status='resolved',resolved_at=CURRENT_TIMESTAMP,
+        resolved = conn.execute('''UPDATE faults SET status='resolved',resolved_at=CURRENT_TIMESTAMP,
             resolved_by=?,resolution_verification=?
             WHERE fault_id=? AND status IN ('open','acknowledged')''',
             (session.get('username','admin'),verification,fault_id))
-        if conn.total_changes == 0:
+        if resolved.rowcount != 1:
             return jsonify({'error':'Fault state changed; refresh and try again.'}), 409
         conn.execute("UPDATE devices SET status='UP',last_checked_at=CURRENT_TIMESTAMP WHERE device_id=?",
                      (fault['device_id'],))
-        conn.execute("INSERT INTO fault_history(device_id,severity,message) VALUES (?,'Info',?)",
+        conn.execute("INSERT INTO fault_history(device_id,severity,message,event_type) VALUES (?,'Info',?,'Fault Resolved')",
                      (fault['device_id'], f"Manually resolved in {duration} - {verification}"))
     return jsonify({'status':'resolved','id':fault_id,'verification':verification})
 
