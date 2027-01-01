@@ -62,6 +62,12 @@ class DashboardTemplateTests(unittest.TestCase):
         missing = sorted(referenced_ids - declared_ids)
         self.assertEqual(missing, [], f"Standalone page references missing element IDs: {missing}")
 
+    def test_report_history_table_uses_five_column_empty_and_error_rows(self):
+        source = SECTION_TEMPLATE.read_text(encoding="utf-8")
+        self.assertIn('id="graphRows"><tr><td colspan="5">Loading history', source)
+        self.assertIn("History could not be loaded: '+esc(e.message)", source)
+        self.assertIn("No samples recorded for this period.</td></tr>", source)
+
     def test_topology_device_detail_interaction_is_present(self):
         source = TEMPLATE.read_text(encoding="utf-8")
         self.assertIn("showTopologyDevice", source)
