@@ -109,6 +109,17 @@ def ensure_evaluation_schema(conn):
         if 'baseline_fault_id' not in columns:
             conn.execute('ALTER TABLE test_scenarios ADD COLUMN baseline_fault_id INTEGER DEFAULT 0')
 
+def clean_fault_message(value):
+    message = str(value or '')
+    if message.startswith('[') and '] ' in message:
+        message = message.split('] ', 1)[1]
+    for number in range(1, 26):
+        code = f'R{number:02d}'
+        message = message.replace(f'after {code}:', 'after the fault:')
+        message = message.replace(f'Fault {code} ', 'Fault ')
+        message = message.replace(f'({code})', '')
+    return ' '.join(message.split())
+
 def format_fault_duration(started_at, ended_at=None):
     try:
         start = datetime.fromisoformat(str(started_at).replace('Z', '+00:00'))
@@ -465,10 +476,8 @@ def api_alerts():
             output = []
             for row in rows:
                 item = dict(row)
-                message = str(item.get('message') or '')
-                rule_code = None
-                if message.startswith('[') and '] ' in message:
-                    rule_code, message = message[1:].split('] ', 1)
+                raw_message = str(item.get('message') or '')
+                rule_code = raw_message[1:].split('] ', 1)[0] if raw_message.startswith('[') and '] ' in raw_message else None
                 if item.get('event_type') == 'Fault Detected' and rule_code:
                     fault_severity = conn.execute(
                         'SELECT severity FROM faults WHERE device_id=? AND rule_id=? ORDER BY detected_at DESC,fault_id DESC LIMIT 1',
@@ -476,8 +485,7 @@ def api_alerts():
                     ).fetchone()
                     if fault_severity and fault_severity['severity']:
                         item['severity'] = fault_severity['severity']
-                message = message.replace(' (R10)', '')
-                item['message'] = message
+                item['message'] = clean_fault_message(raw_message)
                 item['event_label'] = item.get('event_type') or 'Monitoring Event'
                 output.append(item)
             return jsonify(output)
@@ -936,9 +944,7 @@ def report_pdf():
     lines += ['', 'FAULT LIFECYCLE HISTORY']
     if event_history:
         for event in event_history:
-            message = str(event['message'] or '').replace(' (R10)', '')
-            if message.startswith('[') and '] ' in message:
-                message = message.split('] ',1)[1]
+            message = clean_fault_message(event['message'])
             event_label = event['event_type'] or 'Monitoring Event'
             lines.append(f"{event['created_at']} | {event['device_name']} | {event_label}")
             if message:
