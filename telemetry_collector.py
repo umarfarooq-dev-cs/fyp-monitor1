@@ -90,7 +90,9 @@ def _parse_specs(variable, fields, allowed_hosts=None):
         label, host, *oids = [part.strip() for part in parts]
         if not label or not host:
             raise ValueError("SNMP collector label and host are required")
-        ipaddress.ip_address(host)
+        host_address = ipaddress.ip_address(host)
+        if host_address.version != 4 or not host_address.is_private:
+            raise ValueError("SNMP collector hosts must be private IPv4 lab addresses")
         if allowed_hosts is not None and host not in allowed_hosts:
             raise ValueError("SNMP collector host is not in the configured allow-list")
         specs.append((label, host, *[_normalise_oid(oid) for oid in oids]))
