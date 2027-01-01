@@ -42,7 +42,7 @@ class FlaskSmokeTests(unittest.TestCase):
     def tearDownClass(cls):
         _TEMP.cleanup()
 
-    def test_legacy_monitor_removal_preserves_history_and_foreign_keys(self):
+    def test_legacy_monitor_is_archived_without_losing_history_or_foreign_keys(self):
         from devices import normalize_legacy_device_rows
         legacy = sqlite3.connect(":memory:")
         legacy.execute("PRAGMA foreign_keys=ON")
@@ -67,20 +67,33 @@ class FlaskSmokeTests(unittest.TestCase):
                 "INSERT INTO devices(device_id,device_name,device_type,ip_address,vlan_id,status) VALUES (?,?,?,?,?,?)",
                 (device_id,row[0],row[1],row[2],row[3],"UNKNOWN"),
             )
+        # Existing network-device history must be re-linked to its canonical ID.
         legacy.execute("INSERT INTO metrics(device_id,icmp_status) VALUES (4,1)")
         legacy.execute("INSERT INTO faults(device_id,rule_id,status,evidence) VALUES (4,'R01','open','legacy test')")
         legacy.execute("INSERT INTO fault_history(device_id,severity,message) VALUES (4,'Critical','legacy alert')")
         legacy.execute("INSERT INTO rule_firings(rule_id,device_id,result,details) VALUES ('R01',4,'fired','legacy')")
         legacy.execute("INSERT INTO metrics_hourly(device_id,hour_start,up_count,down_count) VALUES (4,'2026-12-27 01:00:00',1,0)")
+        # Legacy monitoring-server evidence and evaluation references must also survive.
+        legacy.execute("INSERT INTO metrics(device_id,icmp_status) VALUES (3,1)")
+        legacy.execute("INSERT INTO faults(device_id,rule_id,status,evidence) VALUES (3,'R01','open','legacy monitor fault')")
+        legacy.execute("INSERT INTO fault_history(device_id,severity,message) VALUES (3,'Info','legacy monitor alert')")
+        legacy.execute("INSERT INTO rule_firings(rule_id,device_id,result,details) VALUES ('R01',3,'fired','legacy monitor')")
+        legacy.execute("INSERT INTO metrics_hourly(device_id,hour_start,up_count,down_count) VALUES (3,'2026-12-27 01:00:00',1,0)")
         legacy.execute("INSERT INTO test_scenarios(scenario_name,injected_device_id,expected_rule_id) VALUES ('legacy scenario',3,'R01')")
         scenario_id = legacy.execute("SELECT scenario_id FROM test_scenarios").fetchone()[0]
         legacy.execute("INSERT INTO test_results(scenario_id,run_number,ground_truth,outcome) VALUES (?,1,'fault','TP')",(scenario_id,))
         normalize_legacy_device_rows(legacy.cursor())
-        self.assertEqual(legacy.execute("SELECT COUNT(*) FROM devices").fetchone()[0],11)
-        self.assertEqual(legacy.execute("SELECT COUNT(*) FROM devices WHERE device_name='Monitoring-Node'").fetchone()[0],0)
+        monitor_id = legacy.execute("SELECT device_id FROM devices WHERE device_name='Monitoring-Node'").fetchone()[0]
+        self.assertEqual(legacy.execute("SELECT COUNT(*) FROM devices").fetchone()[0],12)
+        self.assertEqual(legacy.execute("SELECT is_active FROM devices WHERE device_id=?",(monitor_id,)).fetchone()[0],0)
         self.assertEqual(legacy.execute("SELECT device_name FROM devices WHERE device_id=3").fetchone()[0],"Admin-PC1")
         self.assertEqual(legacy.execute("SELECT device_id FROM faults WHERE evidence='legacy test'").fetchone()[0],3)
-        self.assertIsNone(legacy.execute("SELECT injected_device_id FROM test_scenarios WHERE scenario_name='legacy scenario'").fetchone()[0])
+        self.assertEqual(legacy.execute("SELECT device_id FROM faults WHERE evidence='legacy monitor fault'").fetchone()[0],monitor_id)
+        self.assertEqual(legacy.execute("SELECT COUNT(*) FROM metrics WHERE device_id=?",(monitor_id,)).fetchone()[0],1)
+        self.assertEqual(legacy.execute("SELECT COUNT(*) FROM fault_history WHERE device_id=?",(monitor_id,)).fetchone()[0],1)
+        self.assertEqual(legacy.execute("SELECT COUNT(*) FROM rule_firings WHERE device_id=?",(monitor_id,)).fetchone()[0],1)
+        self.assertEqual(legacy.execute("SELECT COUNT(*) FROM metrics_hourly WHERE device_id=?",(monitor_id,)).fetchone()[0],1)
+        self.assertEqual(legacy.execute("SELECT injected_device_id FROM test_scenarios WHERE scenario_name='legacy scenario'").fetchone()[0],monitor_id)
         self.assertEqual(legacy.execute("SELECT COUNT(*) FROM test_results").fetchone()[0],1)
         self.assertEqual(legacy.execute("PRAGMA foreign_key_check").fetchall(),[])
         legacy.close()
