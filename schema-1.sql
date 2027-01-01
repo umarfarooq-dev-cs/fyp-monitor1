@@ -55,6 +55,24 @@ CREATE TABLE metrics (
 CREATE INDEX idx_metrics_device_time ON metrics(device_id, timestamp DESC);
 CREATE INDEX idx_metrics_time ON metrics(timestamp);
 
+-- 3A. MONITORING_LOGS - one record per target for every polling cycle
+CREATE TABLE monitoring_logs (
+    log_id INTEGER PRIMARY KEY AUTOINCREMENT,
+    device_id INTEGER NOT NULL,
+    timestamp TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    ip_address VARCHAR(15) NOT NULL,
+    vlan_id INTEGER,
+    status VARCHAR(10) NOT NULL CHECK(status IN ('UP','DOWN')),
+    sent_count INTEGER NOT NULL DEFAULT 0,
+    received_count INTEGER NOT NULL DEFAULT 0,
+    packet_loss_percent REAL,
+    latency_ms REAL,
+    message TEXT NOT NULL,
+    FOREIGN KEY(device_id) REFERENCES devices(device_id) ON DELETE CASCADE
+);
+CREATE INDEX idx_monitoring_logs_time ON monitoring_logs(timestamp DESC);
+CREATE INDEX idx_monitoring_logs_device_time ON monitoring_logs(device_id,timestamp DESC);
+
 -- 3B. METRICS_HOURLY - Tiered Storage: Normal data as hourly summary only
 -- Reduces storage by ~97%, detailed data kept only for faults
 CREATE TABLE metrics_hourly (
