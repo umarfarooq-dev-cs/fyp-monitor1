@@ -446,6 +446,12 @@ def evaluate_rules(conn, samples, gateways, state, service_results=(), arp_map=N
         _record(conn,'R19',sample['device_id'],f'Router CPU {cpu}% exceeds 80% for 3 polls',state)
     elif router_cpu_complete and all(s['snmp_cpu']<=80 for s in router_cpu_samples):
         _resolve(conn,'R19',router_cpu_samples[0]['device_id'])
+    # A failed/missing SNMP interface query is an observation gap, not a
+    # link-state transition. Break the history so states on either side of an
+    # unavailable poll cannot be miscounted as consecutive flapping evidence.
+    for check_type,target,check_status,*_ in service_results:
+        if check_type == 'SNMP_INTERFACE' and check_status != 'UP':
+            state.setdefault('R20:'+str(target),{'history':[]})['history']=[]
     interface_history={}
     for iface,status in (interface_states or {}).items():
         p=state.setdefault('R20:'+iface,{'history':[]}); p['history']=(p.get('history',[])+[status])[-5:]
