@@ -182,6 +182,7 @@ CREATE TABLE fault_history (
     device_id INTEGER NOT NULL,
     severity VARCHAR(10) CHECK(severity IN ('Critical','Major','Warning','Minor','Info')),
     message TEXT NOT NULL,
+    event_type TEXT,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     read_status INTEGER DEFAULT 0 CHECK(read_status IN (0,1)),
     FOREIGN KEY(device_id) REFERENCES devices(device_id)
