@@ -84,28 +84,29 @@ def normalize_legacy_device_rows(cursor):
     connection.commit()
     connection.execute('PRAGMA foreign_keys=OFF')
     # Preserve the legacy Monitoring-Node and its history as an inactive
-    # archived inventory row. Move it temporarily so its old ID cannot collide
-    # with a canonical network-device ID during re-numbering.
+    # archived inventory row. Move it above every existing ID before canonical
+    # network-device IDs are normalized, so no foreign-key history is discarded.
     monitor_row = cursor.execute("SELECT device_id FROM devices WHERE device_name='Monitoring-Node'").fetchone()
-    monitor_temp_id = None
     if monitor_row:
         monitor_id = int(monitor_row[0])
-        monitor_temp_id = -200000 - monitor_id
+        archived_monitor_id = int(cursor.execute(
+            'SELECT COALESCE(MAX(device_id),0)+1 FROM devices'
+        ).fetchone()[0])
         for table, column in [('metrics','device_id'),('faults','device_id'),
                               ('fault_history','device_id'),('rule_firings','device_id'),
                               ('metrics_hourly','device_id'),('test_scenarios','injected_device_id')]:
             exists = cursor.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,)).fetchone()
             if exists:
                 cursor.execute(f'UPDATE {table} SET {column}=? WHERE {column}=?',
-                               (monitor_temp_id, monitor_id))
+                               (archived_monitor_id, monitor_id))
         device_columns = {row[1] for row in cursor.execute('PRAGMA table_info(devices)')}
         if 'is_active' in device_columns:
             cursor.execute('UPDATE devices SET device_id=?,is_active=0 WHERE device_id=?',
-                           (monitor_temp_id, monitor_id))
+                           (archived_monitor_id, monitor_id))
         else:
             # Older databases receive the is_active column in init_db after this migration.
             cursor.execute('UPDATE devices SET device_id=? WHERE device_id=?',
-                           (monitor_temp_id, monitor_id))
+                           (archived_monitor_id, monitor_id))
 
     canonical_ids = {device.name: index for index, device in enumerate(DEVICES, start=1)}
     rows = cursor.execute('SELECT device_id,device_name FROM devices').fetchall()
@@ -159,58 +160,6 @@ def normalize_legacy_device_rows(cursor):
             else:
                 cursor.execute('UPDATE metrics_hourly SET device_id=? WHERE hourly_id=?',(new_id,hourly_id))
         cursor.execute('DELETE FROM devices WHERE device_id=?',(temp_id,))
-
-    # Restore the archived monitor row at a non-conflicting ID and keep
-    # all linked metrics, faults, alerts, rule logs and evaluation references.
-    if monitor_temp_id is not None:
-        new_monitor_id = int(cursor.execute(
-            'SELECT COALESCE(MAX(device_id),0)+1 FROM devices'
-        ).fetchone()[0])
-        for table, column in [('metrics','device_id'),('faults','device_id'),
-                              ('fault_history','device_id'),('rule_firings','device_id'),
-                              ('test_scenarios','injected_device_id')]:
-            exists = cursor.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,)).fetchone()
-            if exists:
-                cursor.execute(f'UPDATE {table} SET {column}=? WHERE {column}=?',
-                               (new_monitor_id, monitor_temp_id))
-        # Merge any same-hour rows if the archived ID overlaps a historical
-        # device ID in an older database; the UNIQUE(device_id,hour_start)
-        # constraint must never cause migration to discard either sample.
-        monitor_hourly = cursor.execute('''SELECT hourly_id,hour_start,avg_latency_ms,max_packet_loss,
-            up_count,down_count FROM metrics_hourly WHERE device_id=?''',
-            (monitor_temp_id,)).fetchall()
-        for hourly_id, hour_start, avg_latency, max_loss, up_count, down_count in monitor_hourly:
-            existing = cursor.execute('''SELECT hourly_id,avg_latency_ms,max_packet_loss,up_count,down_count
-                FROM metrics_hourly WHERE device_id=? AND hour_start=?''',
-                (new_monitor_id, hour_start)).fetchone()
-            if existing:
-                dest_id, dest_avg, dest_loss, dest_up, dest_down = existing
-                source_count = (up_count or 0) + (down_count or 0)
-                dest_count = (dest_up or 0) + (dest_down or 0)
-                if avg_latency is None:
-                    merged_avg = dest_avg
-                elif dest_avg is None:
-                    merged_avg = avg_latency
-                elif source_count + dest_count:
-                    merged_avg = (avg_latency * source_count + dest_avg * dest_count) / (source_count + dest_count)
-                else:
-                    merged_avg = avg_latency
-                merged_loss = max(x for x in (max_loss, dest_loss, 0) if x is not None)
-                cursor.execute('''UPDATE metrics_hourly SET avg_latency_ms=?,max_packet_loss=?,
-                    up_count=?,down_count=? WHERE hourly_id=?''',
-                    (merged_avg, merged_loss, (up_count or 0) + (dest_up or 0),
-                     (down_count or 0) + (dest_down or 0), dest_id))
-                cursor.execute('DELETE FROM metrics_hourly WHERE hourly_id=?', (hourly_id,))
-            else:
-                cursor.execute('UPDATE metrics_hourly SET device_id=? WHERE hourly_id=?',
-                               (new_monitor_id, hourly_id))
-        device_columns = {row[1] for row in cursor.execute('PRAGMA table_info(devices)')}
-        if 'is_active' in device_columns:
-            cursor.execute('UPDATE devices SET device_id=?,is_active=0 WHERE device_id=?',
-                           (new_monitor_id, monitor_temp_id))
-        else:
-            cursor.execute('UPDATE devices SET device_id=? WHERE device_id=?',
-                           (new_monitor_id, monitor_temp_id))
 
     # Insert/update canonical device rows, preserving their existing history.
     for device_id, device in enumerate(DEVICES, start=1):
