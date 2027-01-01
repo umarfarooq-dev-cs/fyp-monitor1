@@ -56,34 +56,53 @@ LOCKED_TARGETS = [
 ]
 
 def ping_ip(ip):
-    """Ping one address using the host OS command-line syntax."""
+    """Ping one address and return status, average latency, loss, sent and received."""
     try:
         is_windows = platform.system().lower() == 'windows'
         if is_windows:
             command = ['ping', '-n', str(PING_COUNT), '-w', str(PING_TIMEOUT * 1000), ip]
         else:
             command = ['ping', '-c', str(PING_COUNT), '-W', str(PING_TIMEOUT), ip]
-        result = subprocess.run(command, capture_output=True, text=True, timeout=max(5, PING_COUNT * PING_TIMEOUT + 3))
-        output = (result.stdout or '') + '\n' + (result.stderr or '')
-        if result.returncode != 0:
-            return 0, None, 100.0
+        result = subprocess.run(command, capture_output=True, text=True,
+                                timeout=max(5, PING_COUNT * PING_TIMEOUT + 3))
+        output = (result.stdout or '') + '\\n' + (result.stderr or '')
 
-        latency = None
-        loss = 0.0
-        # Windows: time=12ms, time<1ms; Linux/macOS: time=12.3 ms
-        time_match = re.search(r'time[=<]\s*(\d+(?:\.\d+)?)\s*ms', output, re.I)
-        if time_match:
-            latency = float(time_match.group(1))
+        # Prefer the packet counters printed by ping; derive loss from the
+        # transmitted/received counts rather than trusting a rounded display.
+        sent, received = PING_COUNT, 0
+        unix_counts = re.search(
+            r'(\\d+)\\s+packets transmitted,\\s*(\\d+)\\s+(?:packets )?received',
+            output, re.I)
+        windows_counts = re.search(
+            r'Packets:\\s*Sent\\s*=\\s*(\\d+),\\s*Received\\s*=\\s*(\\d+)',
+            output, re.I)
+        counts = unix_counts or windows_counts
+        if counts:
+            sent, received = int(counts.group(1)), int(counts.group(2))
         else:
-            unix_match = re.search(r'time[=]\s*(\d+(?:\.\d+)?)\s*ms', output, re.I)
-            if unix_match:
-                latency = float(unix_match.group(1))
-        loss_match = re.search(r'(\d+(?:\.\d+)?)%\s*(?:packet loss|loss)', output, re.I)
-        if loss_match:
-            loss = float(loss_match.group(1))
-        return 1, latency, loss
+            loss_match = re.search(r'(\\d+(?:\\.\\d+)?)%\\s*(?:packet loss|loss)', output, re.I)
+            if loss_match:
+                loss_value = float(loss_match.group(1))
+                received = round(sent * (100.0 - loss_value) / 100.0)
+            elif result.returncode == 0:
+                received = sent
+
+        loss = ((sent - received) * 100.0 / sent) if sent > 0 else 100.0
+        latency = None
+        # Linux/macOS summary reports min/avg/max; Windows reports Average.
+        unix_average = re.search(
+            r'(?:rtt|round-trip).*?=\\s*[\\d.]+/([\\d.]+)/[\\d.]+', output, re.I)
+        windows_average = re.search(r'Average\\s*=\\s*([\\d.]+)\\s*ms', output, re.I)
+        average_match = unix_average or windows_average
+        if average_match:
+            latency = float(average_match.group(1))
+        else:
+            reply_times = re.findall(r'time[=<]\\s*([\\d.]+)\\s*ms', output, re.I)
+            if reply_times:
+                latency = sum(float(value) for value in reply_times) / len(reply_times)
+        return (1 if received > 0 else 0), latency, loss, sent, received
     except (OSError, subprocess.SubprocessError):
-        return 0, None, 100.0
+        return 0, None, 100.0, PING_COUNT, 0
 
 def ping_many(ips, max_workers=8):
     """Probe unique targets concurrently so five-packet loss checks stay bounded."""
@@ -221,23 +240,68 @@ def resolve_one(cursor, device_id, rule_id):
                        (device_id,f'Condition OK - Resolved in {duration} - Fault {rule_id} (R10)'))
         log(cursor,'R10',device_id,'fired',f'{rule_id} auto-resolved in {duration}')
 
-def hourly(cursor, device_id, up, latency, packet_loss):
-    cursor.execute('''INSERT INTO metrics_hourly(device_id,hour_start,avg_latency_ms,max_packet_loss,up_count,down_count)
-        VALUES (?,strftime('%Y-%m-%d %H:00:00','now'),?,?,?,?)
+def hourly(cursor, device_id, up, latency, packet_loss, sent, received):
+    """Accumulate weighted hourly telemetry without averaging averages."""
+    latency_value = float(latency) if latency is not None else 0.0
+    latency_samples = 1 if up and latency is not None else 0
+    cursor.execute('''INSERT INTO metrics_hourly(
+            device_id,hour_start,avg_latency_ms,max_packet_loss,up_count,down_count,
+            latency_total_ms,latency_samples,packet_loss_total,packet_loss_samples,
+            sent_count,received_count)
+        VALUES (?,strftime('%Y-%m-%d %H:00:00','now'),?,?,?, ?,?,?,?,?,?,?)
         ON CONFLICT(device_id,hour_start) DO UPDATE SET
+        latency_total_ms=COALESCE(metrics_hourly.latency_total_ms,0)+excluded.latency_total_ms,
+        latency_samples=COALESCE(metrics_hourly.latency_samples,0)+excluded.latency_samples,
         avg_latency_ms=CASE
-          WHEN excluded.avg_latency_ms IS NULL THEN metrics_hourly.avg_latency_ms
-          WHEN COALESCE(metrics_hourly.avg_latency_ms,0)=0 THEN excluded.avg_latency_ms
-          ELSE ((metrics_hourly.avg_latency_ms*COALESCE(metrics_hourly.up_count,0))+excluded.avg_latency_ms)/
-               (COALESCE(metrics_hourly.up_count,0)+1) END,
+          WHEN COALESCE(metrics_hourly.latency_samples,0)+excluded.latency_samples>0
+          THEN (COALESCE(metrics_hourly.latency_total_ms,0)+excluded.latency_total_ms)/
+               (COALESCE(metrics_hourly.latency_samples,0)+excluded.latency_samples)
+          ELSE NULL END,
+        packet_loss_total=COALESCE(metrics_hourly.packet_loss_total,0)+excluded.packet_loss_total,
+        packet_loss_samples=COALESCE(metrics_hourly.packet_loss_samples,0)+excluded.packet_loss_samples,
         max_packet_loss=MAX(COALESCE(metrics_hourly.max_packet_loss,0),COALESCE(excluded.max_packet_loss,0)),
+        sent_count=COALESCE(metrics_hourly.sent_count,0)+excluded.sent_count,
+        received_count=COALESCE(metrics_hourly.received_count,0)+excluded.received_count,
         up_count=COALESCE(metrics_hourly.up_count,0)+excluded.up_count,
         down_count=COALESCE(metrics_hourly.down_count,0)+excluded.down_count''',
-        (device_id,latency,packet_loss,1 if up else 0,0 if up else 1))
+        (device_id,latency,packet_loss,1 if up else 0,0 if up else 1,
+         latency_value,latency_samples,float(packet_loss or 0),1,sent,received))
+
 
 def init_db(cursor):
     # Consolidate previous interface-per-row databases into the canonical 11-device model.
     normalize_legacy_device_rows(cursor)
+    # Additive migrations keep existing monitoring history and never reset the DB.
+    migrations = {
+        'metrics': {
+            'sent_count': 'INTEGER',
+            'received_count': 'INTEGER',
+        },
+        'metrics_hourly': {
+            'latency_total_ms': 'REAL DEFAULT 0',
+            'latency_samples': 'INTEGER DEFAULT 0',
+            'packet_loss_total': 'REAL DEFAULT 0',
+            'packet_loss_samples': 'INTEGER DEFAULT 0',
+            'sent_count': 'INTEGER DEFAULT 0',
+            'received_count': 'INTEGER DEFAULT 0',
+        },
+    }
+    for table, columns in migrations.items():
+        exists = cursor.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,)
+        ).fetchone()
+        if not exists:
+            continue
+        existing = {row[1] for row in cursor.execute(f'PRAGMA table_info({table})')}
+        for column, declaration in columns.items():
+            if column not in existing:
+                cursor.execute(f'ALTER TABLE {table} ADD COLUMN {column} {declaration}')
+    # Preserve the old latency average as a weighted starting point when possible.
+    cursor.execute('''UPDATE metrics_hourly
+        SET latency_total_ms=avg_latency_ms*COALESCE(up_count,0),
+            latency_samples=COALESCE(up_count,0)
+        WHERE COALESCE(latency_samples,0)=0 AND avg_latency_ms IS NOT NULL
+          AND COALESCE(up_count,0)>0''')
 
 def fails3(cursor, device_id, ip):
     cursor.execute('SELECT packet_loss_percent FROM metrics WHERE device_id=? AND ip_address_assigned=? ORDER BY metric_id DESC LIMIT 3',
@@ -272,7 +336,7 @@ def main():
             # A router interface can only be diagnosed as unreachable when at least
             # one of its other VLAN gateway interfaces remains reachable.
             gateway_up = any(state_up for other_vlan,state_up in gateway_status.items() if other_vlan != vlan)
-        up, latency, loss = probe_results[ip]
+        up, latency, loss, sent, received = probe_results[ip]
         status = 'UP' if up else 'DOWN'
         print(f'{status} {name} [{ip}] latency={latency} loss={loss}%',flush=True)
         aggregate[device_id].append(up)
@@ -282,15 +346,16 @@ def main():
         previous['down_count'] = previous.get('down_count',0)+1 if up == 0 else 0
         was_down = previous.get('last') == 'DOWN'
         previous['last'] = status; state[key] = previous
-        samples.append({'device_id':device_id,'name':name,'ip':ip,'device_type':device_type,'vlan':int(vlan),'up':bool(up),'status':status,'latency':latency,'loss':loss,'gateway_up':bool(gateway_up),'was_down':was_down,'assigned_ip':None})
+        samples.append({'device_id':device_id,'name':name,'ip':ip,'device_type':device_type,'vlan':int(vlan),'up':bool(up),'status':status,'latency':latency,'loss':loss,'sent':sent,'received':received,'gateway_up':bool(gateway_up),'was_down':was_down,'assigned_ip':None})
         is_fault_sample = (up == 0) or (loss > 5) or (latency is not None and latency > 200)
         if is_fault_sample:
-            cursor.execute('''INSERT INTO metrics(device_id,icmp_status,latency_ms,packet_loss_percent,http_status,
-                snmp_cpu_percent,interface_status,port_status,dns_status,ip_address_assigned)
-                VALUES (?,?,?,?,?,?,?,?,?,?)''',
-                (device_id,up,latency,loss,None,None,status,status,None,ip))
+            cursor.execute('''INSERT INTO metrics(device_id,icmp_status,latency_ms,packet_loss_percent,
+                sent_count,received_count,http_status,snmp_cpu_percent,interface_status,port_status,
+                dns_status,ip_address_assigned)
+                VALUES (?,?,?,?,?,?,?,?,?,?,?,?)''',
+                (device_id,up,latency,loss,sent,received,None,None,status,status,None,ip))
         else:
-            hourly(cursor,device_id,up,latency,loss)
+            hourly(cursor,device_id,up,latency,loss,sent,received)
 
 
     # Aggregate 4 router/switch interfaces into one device status. A device is fully UP
@@ -325,8 +390,8 @@ def main():
     login_failures=get_recent_login_failures(cursor)
     cross_vlan=json_setting('CROSS_VLAN_TELEMETRY')
     if not cross_vlan and os.getenv('INTER_VLAN_PROBE') and os.getenv('INTRA_VLAN_PROBE'):
-        inter_up, inter_ms, _ = ping_ip(os.getenv('INTER_VLAN_PROBE').strip())
-        intra_up, intra_ms, _ = ping_ip(os.getenv('INTRA_VLAN_PROBE').strip())
+        inter_up, inter_ms, _, _, _ = ping_ip(os.getenv('INTER_VLAN_PROBE').strip())
+        intra_up, intra_ms, _, _, _ = ping_ip(os.getenv('INTRA_VLAN_PROBE').strip())
         cross_vlan={'reachable':bool(inter_up),'inter_latency':inter_ms,'intra_latency':intra_ms}
     evaluate_rules(connection, samples, gateway_status, state, service_results,
                    arp_map=get_arp_entries(), cross_vlan=cross_vlan,
