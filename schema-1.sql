@@ -26,7 +26,7 @@ CREATE TABLE rules (
     time_window_seconds INTEGER DEFAULT 60,
     persistence_count INTEGER DEFAULT 3,
     severity VARCHAR(10) CHECK(severity IN ('Critical','Major','Warning','Minor','Info')),
-    category VARCHAR(30) CHECK(category IN ('Connectivity','Routing','Performance','Correlation','Switching','Service','VLAN status','Stability','Addressing','Configuration','Security')),
+    category VARCHAR(30) CHECK(category IN ('Connectivity','Routing','Performance','Correlation','Switching','Service','VLAN status','Stability','Addressing','Configuration','Security','Isolation')),
     probable_cause TEXT NOT NULL,
     recommended_action TEXT NOT NULL,
     verification_step TEXT NOT NULL,
