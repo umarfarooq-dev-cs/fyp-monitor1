@@ -17,7 +17,7 @@
  <nav class="nav">
   <a href="{{ url_for('index') }}"><span>▦</span> Dashboard</a>
   <a href="{{ url_for('devices_page') }}" class="{{ 'active' if page == 'devices' else '' }}"><span>▣</span> Devices</a>
-  <a href="{{ url_for('faults_page') }}" class="{{ 'active' if page == 'faults' else '' }}"><span>⚠</span> Faults</a>
+  <a href="{{ url_for('faults_page') }}" class="{{ 'active' if page in ['faults','fault_detail'] else '' }}"><span>⚠</span> Faults</a>
   <a href="{{ url_for('reports_page') }}" class="{{ 'active' if page == 'reports' else '' }}"><span>▤</span> Reports</a>
   <a href="{{ url_for('evaluation_page') }}" class="{{ 'active' if page == 'evaluation' else '' }}"><span>◎</span> Evaluation</a>
   <a href="{{ url_for('services_page') }}" class="{{ 'active' if page == 'services' else '' }}"><span>◉</span> Services</a>
