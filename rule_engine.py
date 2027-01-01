@@ -330,7 +330,7 @@ def evaluate_rules(conn, samples, gateways, state, service_results=(), arp_map=N
         interface_history[iface]=(len(p['history'])==5 and changes>3)
         if interface_history[iface]: _record(conn,'R20',1,f'Router/switch interface {iface} changed state {changes} times in 5 polls',state)
     known_interfaces={key[4:] for key in state if key.startswith('R20:')}
-    if len(known_interfaces)>=4 and interface_history and known_interfaces.issubset(interface_history) and not any(interface_history.values()) and all(len(state['R20:'+iface]['history'])==5 for iface in interface_history):
+    if interface_history and known_interfaces.issubset(interface_history) and not any(interface_history.values()) and all(len(state['R20:'+iface]['history'])==5 for iface in interface_history):
         _resolve(conn,'R20',1)
     # R23 broadcast traffic and latency evidence must both be present.
     broadcast_data=broadcast or {}
