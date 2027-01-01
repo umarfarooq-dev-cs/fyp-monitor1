@@ -61,8 +61,8 @@ class TelemetryCollectorTests(unittest.TestCase):
         def fake_run(command, **kwargs):
             oid = command[-1]
             if oid.endswith(".1"):
-                return SimpleNamespace(returncode=0, stdout=oid + ".1 = IpAddress: 192.168.10.11\n", stderr="")
-            return SimpleNamespace(returncode=0, stdout=oid + ".1 = IpAddress: 192.168.10.100\n" + oid + ".2 = IpAddress: 192.168.10.11\n", stderr="")
+                return SimpleNamespace(returncode=0, stdout=oid + ".1 = IpAddress: 192.168.10.11\n" + oid + ".2 = IpAddress: 192.168.10.11\n", stderr="")
+            return SimpleNamespace(returncode=0, stdout=oid + ".1 = IpAddress: 192.168.10.100\n" + oid + ".2 = IpAddress: 192.168.10.120\n", stderr="")
         arp, dhcp, errors = collector.collect_from_environment(
             env, runner=fake_run, which=lambda _: "/usr/bin/snmpwalk"
         )
