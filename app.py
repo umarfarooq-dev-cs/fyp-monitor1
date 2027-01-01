@@ -849,7 +849,8 @@ def api_resolve(fault_id):
 
         try:
             detected = datetime.fromisoformat(str(fault['detected_at']).replace('Z',''))
-            seconds = max(0,int((datetime.now()-detected).total_seconds()))
+            # Fault timestamps are stored by SQLite in UTC; compare them using UTC as well.
+            seconds = max(0,int((datetime.utcnow()-detected).total_seconds()))
         except Exception:
             seconds = 0
         duration = f'{seconds // 60} min {seconds % 60} sec'
