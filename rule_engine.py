@@ -84,7 +84,7 @@ def _suppress(conn, rule_id, device_id, evidence):
     if cur.rowcount:
         cur.execute(
             'INSERT INTO rule_firings(rule_id,device_id,result,details) VALUES (?,?,?,?)',
-            (rule_id,device_id,'suppressed',evidence)
+            (rule_id,device_id,'not_fired','Suppressed by higher-priority correlation: '+evidence)
         )
         cur.execute(
             "INSERT INTO fault_history(device_id,severity,message,event_type) VALUES (?, 'Info', ?, 'Fault Suppressed')",
