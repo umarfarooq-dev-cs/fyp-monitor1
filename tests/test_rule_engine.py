@@ -432,7 +432,7 @@ def test_r09_vlan_wide_fault_needs_all_targets_recovered():
     child_alerts=c.execute("SELECT COUNT(*) FROM faults WHERE rule_id='R01' AND status IN ('open','acknowledged')").fetchone()[0]
     if child_alerts:
         raise AssertionError('R09 must suppress child R01 alerts in the failed VLAN')
-    suppressed=c.execute("SELECT COUNT(*) FROM rule_firings WHERE rule_id='R01' AND result='suppressed'").fetchone()[0]
+    suppressed=c.execute("SELECT COUNT(*) FROM rule_firings WHERE rule_id='R01' AND result='not_fired' AND details LIKE 'Suppressed by higher-priority correlation:%'").fetchone()[0]
     if suppressed != 1:
         raise AssertionError('R09 must explicitly suppress an already-open child R01 fault')
     evaluate_rules(c,[dict(samples[0],up=True,status='UP'),samples[1],samples[2]],gateways,state)
