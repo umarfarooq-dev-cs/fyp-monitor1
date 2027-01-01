@@ -497,3 +497,63 @@ def test_optional_telemetry_with_invalid_values_does_not_crash_or_clear_faults()
 
 
 test_optional_telemetry_with_invalid_values_does_not_crash_or_clear_faults()
+
+
+def test_r01_severity_matches_device_and_vlan_impact():
+    def setup():
+        conn = sqlite3.connect(':memory:')
+        conn.execute('PRAGMA foreign_keys=ON')
+        conn.executescript(schema)
+        conn.executescript(seed)
+        _insert_rule_test_devices(conn)
+        return conn
+
+    gateways = {'10': True, '20': True, '30': True, '40': True}
+
+    one_pc = setup()
+    sample = {
+        'device_id': 3, 'name': 'Admin-PC1', 'ip': '192.168.10.11',
+        'device_type': 'pc', 'vlan': 10, 'up': False, 'status': 'DOWN',
+        'latency': None, 'loss': 100, 'gateway_up': True,
+    }
+    state = {}
+    for _ in range(3):
+        evaluate_rules(one_pc, [sample], gateways, state)
+    severity = one_pc.execute(
+        "SELECT severity FROM faults WHERE rule_id='R01'"
+    ).fetchone()[0]
+    if severity != 'Minor':
+        raise AssertionError(f'One unreachable PC should be Minor, got {severity}')
+    one_pc.close()
+
+    two_pcs = setup()
+    samples = [
+        dict(sample, device_id=3, name='Admin-PC1', ip='192.168.10.11'),
+        dict(sample, device_id=4, name='Admin-PC2', ip='192.168.10.12'),
+    ]
+    state = {}
+    for _ in range(3):
+        evaluate_rules(two_pcs, samples, gateways, state)
+    severities = [row[0] for row in two_pcs.execute(
+        "SELECT severity FROM faults WHERE rule_id='R01' ORDER BY device_id"
+    ).fetchall()]
+    if severities != ['Major', 'Major']:
+        raise AssertionError(f'Multiple unreachable PCs in one VLAN should be Major, got {severities}')
+    two_pcs.close()
+
+    infrastructure = setup()
+    server = dict(sample, device_id=11, name='Server-PC', ip='192.168.40.11',
+                  device_type='server', vlan=40)
+    state = {}
+    for _ in range(3):
+        evaluate_rules(infrastructure, [server], gateways, state)
+    severity = infrastructure.execute(
+        "SELECT severity FROM faults WHERE rule_id='R01'"
+    ).fetchone()[0]
+    if severity != 'Critical':
+        raise AssertionError(f'Server unreachability should be Critical, got {severity}')
+    infrastructure.close()
+    print('R01 severity by device/VLAN impact: PASS')
+
+
+test_r01_severity_matches_device_and_vlan_impact()
