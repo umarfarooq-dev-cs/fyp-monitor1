@@ -562,7 +562,7 @@ def api_graph():
                  THEN ROUND((SUM(COALESCE(sent_count,0))-SUM(COALESCE(received_count,0)))*100.0/
                       SUM(COALESCE(sent_count,0)),2)
                  ELSE ROUND(AVG(packet_loss_percent),2) END AS packet_loss,
-            NULL AS availability
+            NULL AS availability, NULL AS online, NULL AS total
             FROM metrics WHERE timestamp>=?
             GROUP BY strftime('%Y-%m-%d %H:%M',timestamp) ORDER BY time''', (cutoff,)).fetchall()
         hourly = conn.execute('''SELECT hour_start AS time,
@@ -587,7 +587,13 @@ def api_graph():
                  WHEN SUM(COALESCE(up_count,0)+COALESCE(down_count,0))>0
                  THEN ROUND(SUM(COALESCE(up_count,0))*100.0/
                       SUM(COALESCE(up_count,0)+COALESCE(down_count,0)),1)
-                 ELSE NULL END AS availability
+                 ELSE NULL END AS availability,
+            CASE WHEN SUM(COALESCE(device_sample_count,0))>0
+                 THEN SUM(COALESCE(device_up_count,0))
+                 ELSE SUM(COALESCE(up_count,0)) END AS online,
+            CASE WHEN SUM(COALESCE(device_sample_count,0))>0
+                 THEN SUM(COALESCE(device_sample_count,0))
+                 ELSE SUM(COALESCE(up_count,0)+COALESCE(down_count,0)) END AS total
             FROM metrics_hourly WHERE hour_start>=? GROUP BY hour_start ORDER BY hour_start''', (cutoff,)).fetchall()
     points = [dict(r) for r in hourly] + [dict(r) for r in detailed]
     points.sort(key=lambda p: p.get('time') or '')
