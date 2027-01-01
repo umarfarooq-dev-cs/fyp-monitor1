@@ -345,9 +345,12 @@ def evaluate_rules(conn, samples, gateways, state, service_results=(), arp_map=N
         except (KeyError,TypeError,ValueError):
             continue
         normalized_broadcast[str(vlan)]={'percent':percent,'latency_ms':latency}
+        p=state.setdefault('R23:'+str(vlan),{'count':0})
         if percent>50 and latency>200:
-            p=state.setdefault('R23:'+str(vlan),{'count':0}); p['count']+=1
-            if p['count']>=2: _record(conn,'R23',1,f"VLAN {vlan}: broadcast traffic {percent}% and latency {latency} ms for 2 polls",state)
+            p['count']+=1
+            if p['count']>=2: _record(conn,'R23',1,f"VLAN {vlan}: broadcast traffic {percent}% and latency {latency} ms for 2 consecutive polls",state)
+        else:
+            p['count']=0
     known_broadcast_vlans={key[4:] for key in state if key.startswith('R23:')}
     if normalized_broadcast and known_broadcast_vlans.issubset(normalized_broadcast) and all(
             info['percent']<=50 or info['latency_ms']<=200
