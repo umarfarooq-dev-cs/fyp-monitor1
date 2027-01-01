@@ -855,5 +855,49 @@ class FlaskSmokeTests(unittest.TestCase):
                           "January resolved fault","February resolved fault"))
 
 
+    def test_logs_pagination_and_vlan_status_filters_cover_8726_records(self):
+        client = app.test_client()
+        self.assertEqual(client.post("/login", data={
+            "username": "ciadmin", "password": "StrongPass123!"
+        }).status_code, 302)
+        base_time = "2027-01-01 12:00:"
+        with sqlite3.connect(DB_PATH) as conn:
+            conn.executemany(
+                """INSERT INTO monitoring_logs
+                   (device_id,timestamp,ip_address,vlan_id,status,sent_count,received_count,
+                    packet_loss_percent,latency_ms,message)
+                   VALUES (?,?,?,?,?,?,?,?,?,?)""",
+                [
+                    (3, base_time + f"{i % 60:02d}", "192.168.10.11", 10,
+                     "UP" if i % 2 == 0 else "DOWN", 5, 5 if i % 2 == 0 else 0,
+                     0 if i % 2 == 0 else 100, 1.2345 if i % 2 == 0 else None,
+                     "acceptance pagination test")
+                    for i in range(8726)
+                ],
+            )
+        try:
+            first = client.get("/api/logs?page=1").get_json()
+            last = client.get("/api/logs?page=137").get_json()
+            self.assertEqual((first["total"], first["pages"], first["per_page"]), (8726, 137, 64))
+            self.assertEqual(len(first["items"]), 64)
+            self.assertEqual(len(last["items"]), 22)
+            self.assertEqual(last["page"], 137)
+            clamped = client.get("/api/logs?page=999").get_json()
+            self.assertEqual(clamped["page"], 137)
+            vlan = client.get("/api/logs?vlan=10").get_json()
+            self.assertEqual(vlan["total"], 8726)
+            offline = client.get("/api/logs?status=DOWN").get_json()
+            self.assertEqual(offline["total"], 4363)
+            combined = client.get("/api/logs?vlan=10&status=UP").get_json()
+            self.assertEqual(combined["total"], 4363)
+            self.assertEqual(combined["items"][0]["latency_ms"], 1.23)
+            self.assertEqual(combined["items"][0]["packet_loss_percent"], 0.0)
+            self.assertEqual(client.get("/api/logs?status=INVALID").status_code, 400)
+        finally:
+            with sqlite3.connect(DB_PATH) as conn:
+                conn.execute("DELETE FROM monitoring_logs WHERE message='acceptance pagination test'")
+
+
+
 if __name__ == "__main__":
     unittest.main()
