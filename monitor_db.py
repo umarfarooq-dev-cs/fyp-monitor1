@@ -123,6 +123,17 @@ def ping_many(ips, max_workers=8, include_counts=False):
     return dict(zip(unique_ips, results))
 
 
+def probe_cross_vlan(inter_vlan_probe, intra_vlan_probe):
+    """Measure configured inter-/intra-VLAN probe targets using the 3-value ping API."""
+    inter_up, inter_latency, _ = ping_ip(str(inter_vlan_probe).strip())
+    intra_up, intra_latency, _ = ping_ip(str(intra_vlan_probe).strip())
+    return {
+        'reachable': bool(inter_up),
+        'inter_latency': inter_latency,
+        'intra_latency': intra_latency,
+    }
+
+
 def get_arp():
     found = {}
     try:
@@ -696,9 +707,9 @@ def main():
     login_failures=get_recent_login_failures(cursor)
     cross_vlan=json_setting('CROSS_VLAN_TELEMETRY')
     if not cross_vlan and os.getenv('INTER_VLAN_PROBE') and os.getenv('INTRA_VLAN_PROBE'):
-        inter_up, inter_ms, _, _, _ = ping_ip(os.getenv('INTER_VLAN_PROBE').strip())
-        intra_up, intra_ms, _, _, _ = ping_ip(os.getenv('INTRA_VLAN_PROBE').strip())
-        cross_vlan={'reachable':bool(inter_up),'inter_latency':inter_ms,'intra_latency':intra_ms}
+        cross_vlan=probe_cross_vlan(
+            os.getenv('INTER_VLAN_PROBE'),os.getenv('INTRA_VLAN_PROBE')
+        )
     evaluate_rules(connection, samples, gateway_status, state, service_results,
                    arp_map=get_arp_entries(), cross_vlan=cross_vlan,
                    interface_states=interface_states,
