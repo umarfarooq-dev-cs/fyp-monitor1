@@ -131,6 +131,7 @@ CREATE TABLE test_scenarios (
     expected_rule_id TEXT,
     start_time TIMESTAMP,
     end_time TIMESTAMP,
+    baseline_fault_id INTEGER DEFAULT 0,
     FOREIGN KEY(injected_device_id) REFERENCES devices(device_id),
     FOREIGN KEY(expected_rule_id) REFERENCES rules(rule_id)
 );
