@@ -159,7 +159,8 @@ def normalize_legacy_device_rows(cursor):
         cursor.execute('''INSERT INTO devices(device_id,device_name,ip_address,device_type,vlan_id,location,status)
             VALUES (?,?,?,?,?,?,?) ON CONFLICT(device_id) DO UPDATE SET
             device_name=excluded.device_name,ip_address=excluded.ip_address,
-            device_type=excluded.device_type,vlan_id=excluded.vlan_id,location=excluded.location''',
+            device_type=excluded.device_type,vlan_id=excluded.vlan_id,location=excluded.location
+            WHERE devices.device_name IN ('Core-Switch')''',
             (device_id,device.name,device.ip,device.type,device.vlan,device.name,status))
     connection.commit()
     connection.execute('PRAGMA foreign_keys=ON')
