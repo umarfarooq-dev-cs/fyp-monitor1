@@ -414,9 +414,9 @@ def api_logs():
             ' ORDER BY m.timestamp DESC,m.metric_id DESC LIMIT ? OFFSET ?',
             params + [per_page, (page-1)*per_page]).fetchall()
         available = conn.execute('''SELECT
-            COUNT(m.ip_address_assigned), COUNT(m.icmp_status), COUNT(m.sent_count),
-            COUNT(m.received_count), COUNT(m.latency_ms), COUNT(m.packet_loss_percent),
-            COUNT(m.http_status), COUNT(m.dns_status)
+            COUNT(m.ip_address_assigned), COUNT(d.vlan_id), COUNT(m.icmp_status),
+            COUNT(m.sent_count), COUNT(m.received_count), COUNT(m.latency_ms),
+            COUNT(m.packet_loss_percent), COUNT(m.http_status), COUNT(m.dns_status)
             FROM metrics m JOIN devices d ON d.device_id=m.device_id''' + clause, params).fetchone()
     pages = max((total + per_page - 1)//per_page, 1)
     columns = [{'key':'timestamp','label':'Timestamp'}, {'key':'device','label':'Device'}]
