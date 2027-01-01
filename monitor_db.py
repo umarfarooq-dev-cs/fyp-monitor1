@@ -346,6 +346,9 @@ def init_db(cursor):
         for column, declaration in columns.items():
             if column not in existing:
                 cursor.execute(f'ALTER TABLE {table} ADD COLUMN {column} {declaration}')
+    # The legacy monitoring server is retained for history but excluded from
+    # active network-device totals and polling after the additive migration.
+    cursor.execute("UPDATE devices SET is_active=0 WHERE device_name='Monitoring-Node'")
     # Preserve the old latency average as a weighted starting point when possible.
     cursor.execute('''UPDATE metrics_hourly
         SET latency_total_ms=avg_latency_ms*COALESCE(up_count,0),
