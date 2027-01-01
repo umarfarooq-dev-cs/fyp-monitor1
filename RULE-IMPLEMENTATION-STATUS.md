@@ -8,6 +8,7 @@
 - Gateway reachability for VLANs 10, 20, 30 and 40.
 - Local ARP table observations (R16 is limited to entries visible from the monitoring host).
 - Explicitly configured TCP, HTTP/HTTPS and DNS checks.
+- Optional read-only SNMP CPU, interface operational-state, switch-port VLAN and broadcast-percentage collectors using vendor/model-specific OIDs; fresh values are passed into R19, R20, R23 and R24.
 - DHCPINFORM check when `dhcping`, `DHCP_SERVER`, `DHCP_CLIENT_IP` and `DHCP_CLIENT_MAC` are configured; the monitor uses its own explicitly configured lab identity.
 - Login failure counters from the dashboard users table.
 - Cross-VLAN and same-VLAN probes when `INTER_VLAN_PROBE` and `INTRA_VLAN_PROBE` are configured.
@@ -17,9 +18,9 @@
 The rule conditions are implemented, but these rules cannot be validated live without the listed network-side inputs:
 
 - R19: router CPU percentage from a supported SNMP CPU OID/collector.
-- R20: router/switch interface state history from SNMP or device CLI collector.
-- R23: broadcast percentage/counter and per-VLAN latency from switch telemetry.
-- R24: actual switch-port VLAN configuration (not merely the endpoint IP subnet).
+- R20: configure `SNMP_INTERFACE_CHECKS` with the relevant IF-MIB `ifOperStatus` OIDs; vendor/model support and interface index mapping still need lab verification.
+- R23: configure `SNMP_BROADCAST_CHECKS` with a vendor-specific OID that returns broadcast percentage; the monitor combines it with current measured per-VLAN latency.
+- R24: configure `SNMP_PORT_VLAN_CHECKS` with the switch's actual access-port VLAN OID and endpoint-IP mapping.
 - R03/R21: cross-VLAN and intra-VLAN probe targets must be configured.
 - R18: a real DHCP client/lease observation is stronger than a DHCPINFORM service probe; APIPA observations must be supplied by a client-side collector.
 - R16: network-wide duplicate IP detection requires ARP/MAC-table information from the relevant VLANs/switches; the local ARP table alone cannot see every VLAN.
