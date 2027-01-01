@@ -1105,7 +1105,7 @@ def report_pdf():
             printable_lines.append('')
             continue
         printable_lines.extend(textwrap.wrap(
-            str(line), width=96, break_long_words=True, break_on_hyphens=False
+            str(line), width=86, break_long_words=True, break_on_hyphens=False
         ) or [''])
 
     page_size = 48
