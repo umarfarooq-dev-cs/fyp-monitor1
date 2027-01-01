@@ -650,8 +650,10 @@ def report_pdf():
               WHEN SUM(COALESCE(up_count,0)+COALESCE(down_count,0))>0
               THEN SUM(up_count)*100.0/SUM(up_count+down_count)
               ELSE NULL END AS availability,
-            SUM(COALESCE(device_sent_count,sent_count,0)) AS packets_sent,
-            SUM(COALESCE(device_received_count,received_count,0)) AS packets_received
+            CASE WHEN SUM(COALESCE(device_sent_count,0))>0
+                 THEN SUM(device_sent_count) ELSE SUM(COALESCE(sent_count,0)) END AS packets_sent,
+            CASE WHEN SUM(COALESCE(device_sent_count,0))>0
+                 THEN SUM(device_received_count) ELSE SUM(COALESCE(received_count,0)) END AS packets_received
             FROM metrics_hourly''' + hourly_where, hourly_params).fetchone()
     period_start = date_range[0] or (start_date or 'No metric history recorded')
     period_end = date_range[1] or (end_date or 'No metric history recorded')
