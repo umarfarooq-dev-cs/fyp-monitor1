@@ -952,3 +952,59 @@ def test_r17_requires_dns_server_ip_to_respond_to_ping():
 
 
 test_r17_requires_dns_server_ip_to_respond_to_ping()
+
+
+def _additional_service_rule_fixture():
+    c=sqlite3.connect(':memory:'); c.execute('PRAGMA foreign_keys=ON')
+    c.executescript(schema); c.executescript(seed); _insert_rule_test_devices(c)
+    samples=[{'device_id':11,'name':'Server-PC','ip':'192.168.40.11','device_type':'server',
+              'vlan':40,'up':True,'status':'UP','latency':10,'loss':0,'gateway_up':True}]
+    return c,samples,{'10':True,'20':True,'30':True,'40':True},{}
+
+
+def test_r26_https_service_failure_and_recovery():
+    c,samples,gateways,state=_additional_service_rule_fixture()
+    down=[('HTTP','https://192.168.40.11/health','DOWN',10,'connection refused')]
+    evaluate_rules(c,samples,gateways,state,down)
+    if c.execute("SELECT COUNT(*) FROM faults WHERE rule_id='R26'").fetchone()[0]:
+        raise AssertionError('R26 must wait for two failed polls')
+    evaluate_rules(c,samples,gateways,state,down)
+    if c.execute("SELECT COUNT(*) FROM faults WHERE rule_id='R26' AND status='open'").fetchone()[0]!=1:
+        raise AssertionError('R26 must fire after two HTTPS failures')
+    evaluate_rules(c,samples,gateways,state,[('HTTP','https://192.168.40.11/health','UP',10,'200')])
+    if c.execute("SELECT COUNT(*) FROM faults WHERE rule_id='R26' AND status='resolved'").fetchone()[0]!=1:
+        raise AssertionError('R26 must resolve after successful HTTPS verification')
+    print('R26 HTTPS detection/recovery: PASS')
+
+
+def test_r27_non_http_tcp_service_failure_and_error_is_not_fault():
+    c,samples,gateways,state=_additional_service_rule_fixture()
+    error=[('TCP','192.168.40.11:22','ERROR',0,'invalid configuration')]
+    evaluate_rules(c,samples,gateways,state,error)
+    evaluate_rules(c,samples,gateways,state,error)
+    if c.execute("SELECT COUNT(*) FROM faults WHERE rule_id='R27'").fetchone()[0]:
+        raise AssertionError('R27 must not treat configuration ERROR as a network outage')
+    down=[('TCP','192.168.40.11:22','DOWN',10,'connection refused')]
+    evaluate_rules(c,samples,gateways,state,down)
+    evaluate_rules(c,samples,gateways,state,down)
+    if c.execute("SELECT COUNT(*) FROM faults WHERE rule_id='R27' AND status='open'").fetchone()[0]!=1:
+        raise AssertionError('R27 must detect a configured non-HTTP TCP service outage')
+    print('R27 TCP detection and ERROR handling: PASS')
+
+
+def test_r28_snmp_agent_failure_requires_two_polls_and_recovers():
+    c,samples,gateways,state=_additional_service_rule_fixture()
+    down=[('SNMP','192.168.40.11','DOWN',10,'timeout')]
+    evaluate_rules(c,samples,gateways,state,down)
+    evaluate_rules(c,samples,gateways,state,down)
+    if c.execute("SELECT COUNT(*) FROM faults WHERE rule_id='R28' AND status='open'").fetchone()[0]!=1:
+        raise AssertionError('R28 must fire after two failed SNMP agent queries')
+    evaluate_rules(c,samples,gateways,state,[('SNMP','192.168.40.11','UP',10,'sysDescr response')])
+    if c.execute("SELECT COUNT(*) FROM faults WHERE rule_id='R28' AND status='resolved'").fetchone()[0]!=1:
+        raise AssertionError('R28 must resolve after successful SNMP query')
+    print('R28 SNMP detection/recovery: PASS')
+
+
+test_r26_https_service_failure_and_recovery()
+test_r27_non_http_tcp_service_failure_and_error_is_not_fault()
+test_r28_snmp_agent_failure_requires_two_polls_and_recovers()
