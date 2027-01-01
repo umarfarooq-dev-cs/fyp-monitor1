@@ -315,7 +315,7 @@ class FlaskSmokeTests(unittest.TestCase):
         self.assertEqual(pdf_response.status_code, 200)
         self.assertTrue(pdf_response.data.startswith(b"%PDF-1.4"))
         self.assertIn(b"Report Period:", pdf_response.data)
-        self.assertIn(b"Device Summary:", pdf_response.data)
+        self.assertIn(b"DEVICE INVENTORY", pdf_response.data)
         self.assertIn(b"Average Availability:", pdf_response.data)
         self.assertIn(b"Average Latency:", pdf_response.data)
         self.assertIn(b"Packet Loss:", pdf_response.data)
