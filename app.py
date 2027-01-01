@@ -1248,7 +1248,8 @@ def export_csv():
             status = 'Inactive' if not row['is_active'] else ('Online' if raw_status in ('UP', 'ONLINE', 'ON') else (
                 'Offline' if raw_status in ('DOWN', 'OFFLINE', 'FAULT', 'OFF') else 'Unknown'
             ))
-            device_type = str(row['device_type'] or 'Unknown').replace('_', ' ').title()
+            device_type = {'pc':'Workstation','router':'Router','core_switch':'Core Switch','server':'Server'}.get(
+                str(row['device_type'] or '').lower(), 'Network Device') 
             latency = round(float(row['latency_ms']), 2) if row['latency_ms'] is not None else ''
             packet_loss = round(float(row['packet_loss']), 2) if row['packet_loss'] is not None else ''
             writer.writerow([
