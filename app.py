@@ -978,7 +978,7 @@ def api_stats():
             total = tp + fp + tn + fn
             precision = round(tp/(tp+fp)*100,2) if tp+fp else None
             recall = round(tp/(tp+fn)*100,2) if tp+fn else None
-            f1 = round(2*precision*recall/(precision+recall),2) if precision is not None and recall is not None and precision+recall else None
+            f1 = (round(2*precision*recall/(precision+recall),2) if precision+recall else 0.0) if precision is not None and recall is not None else None
             accuracy = round((tp+tn)/total*100,2) if total else None
             firings = {r['result']:r['c'] for r in conn.execute('SELECT result,COUNT(*) AS c FROM rule_firings GROUP BY result').fetchall()}
             return jsonify({'TP':tp,'FP':fp,'TN':tn,'FN':fn,'total_tests':total,
