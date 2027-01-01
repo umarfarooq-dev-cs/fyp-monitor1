@@ -65,7 +65,20 @@ def run(rule):
   for v in ['UP','DOWN','UP','DOWN','UP']: kw['interface_states']={'e0/0.10':v}; evaluate_rules(c,samples,gw,st,**kw)
  elif rule=='R21': kw['cross_vlan']={'reachable':True,'inter_latency':250,'intra_latency':10}; [evaluate_rules(c,samples,gw,st,**kw) for _ in range(3)]
  elif rule=='R22': samples=[dict(good,device_id=11,name='Server-PC',ip='192.168.40.11',device_type='server',vlan=40)]; sv=[('TCP','192.168.40.11:80','DOWN',1,'fail')]; [evaluate_rules(c,samples,gw,st,sv) for _ in range(2)]
- elif rule=='R23': kw['broadcast']={10:{'percent':60,'latency_ms':250}}; [evaluate_rules(c,samples,gw,st,**kw) for _ in range(2)]
+ elif rule=='R23':
+  rows=[(1,'Main-Router','192.168.10.1','router',10),(1,'Main-Router','192.168.20.1','router',20),
+        (1,'Main-Router','192.168.30.1','router',30),(1,'Main-Router','192.168.40.1','router',40),
+        (2,'Core-Switch-SW1','192.168.10.2','core_switch',10),(2,'Core-Switch-SW1','192.168.20.2','core_switch',20),
+        (2,'Core-Switch-SW1','192.168.30.2','core_switch',30),(2,'Core-Switch-SW1','192.168.40.2','core_switch',40),
+        (3,'Admin-PC1','192.168.10.11','pc',10),(4,'Admin-PC2','192.168.10.12','pc',10),
+        (5,'Lab-PC1','192.168.20.15','pc',20),(6,'Lab-PC2','192.168.20.12','pc',20),
+        (7,'Lab-PC3','192.168.20.13','pc',20),(8,'Lab-PC4','192.168.20.14','pc',20),
+        (9,'Library-PC1','192.168.30.11','pc',30),(10,'Library-PC2','192.168.30.12','pc',30),
+        (11,'Server-PC','192.168.40.11','server',40)]
+  samples=[dict(good,device_id=did,name=name,ip=ip,device_type=dtype,vlan=v,
+                up=True,status='UP',latency=250,loss=0) for did,name,ip,dtype,v in rows]
+  kw['broadcast']={10:{'percent':60,'latency_ms':250}}
+  [evaluate_rules(c,samples,gw,st,**kw) for _ in range(2)]
  elif rule=='R24': kw['switch_port_vlans']={'192.168.10.11':20}; evaluate_rules(c,samples,gw,st,**kw)
  elif rule=='R25': kw['login_failures']=[(1,'demo',6)]; evaluate_rules(c,samples,gw,st,**kw)
  count=c.execute('select count(*) from faults where rule_id=?',(rule,)).fetchone()[0]
