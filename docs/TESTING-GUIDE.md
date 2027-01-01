@@ -22,6 +22,22 @@ Expected:
 - Network health equals online devices divided by total devices × 100.
 - No false active fault should be created for a stable reachable device.
 
+## Test 2 — Device inventory management (administrator)
+
+1. Sign in with an administrator account and open Devices.
+2. Add a test workstation using an unused IPv4 address from the selected VLAN subnet.
+3. Confirm the new record appears in the inventory and is included after the next server polling cycle.
+4. Edit its name or IP address and confirm the saved values remain after a monitoring cycle.
+5. Deactivate the test device. Confirm it is labelled Inactive and excluded from active health totals.
+6. Check CSV and PDF exports: the device should be labelled Inactive, while its previous history remains available.
+7. Reactivate it. Its current state should show Unknown until the next successful monitoring cycle.
+
+Expected:
+- Duplicate IPs, IPv6 addresses, wrong-VLAN subnet addresses and reserved infrastructure IPs are rejected.
+- Router and core-switch management actions are protected.
+- Viewer accounts cannot add, edit or deactivate devices.
+- Deactivation preserves history; no database reset or manual record deletion is needed.
+
 ## Test 2 — Single workstation unavailable
 
 1. Choose one workstation in the lab.
