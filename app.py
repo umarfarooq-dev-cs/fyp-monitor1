@@ -1157,7 +1157,6 @@ def report_pdf():
     )
     pdf = bytearray(b'%PDF-1.4\\n')
     offsets = [0]
-   offsets = [0]
     for object_id, obj in enumerate(objects,1):
         offsets.append(len(pdf))
         pdf.extend(f'{object_id} 0 obj\n'.encode('latin-1'))
