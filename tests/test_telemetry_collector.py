@@ -27,6 +27,8 @@ class TelemetryCollectorTests(unittest.TestCase):
         )
         with self.assertRaises(ValueError):
             collector._extract_mac("00 00 00 00 00 00")
+        with self.assertRaises(ValueError):
+            collector._extract_mac("01 00 5e 00 00 01")
 
     def test_collector_joins_arp_and_dhcp_tables(self):
         env = {
