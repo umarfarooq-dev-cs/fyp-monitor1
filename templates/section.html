@@ -59,12 +59,19 @@
  <div class="panel-head"><h2>{{ fault.device_name }} — {{ fault.rule_name }}</h2><a class="btn" href="{{ url_for('faults_page') }}">Back to Faults</a></div>
  <div class="kpis"><div class="kpi"><small>Current status</small><strong>{{ fault.status_label }}</strong><small>{{ fault.severity }} severity</small></div><div class="kpi"><small>Device</small><strong>{{ fault.device_type_label }}</strong><small>VLAN {{ fault.vlan_id }}</small></div><div class="kpi"><small>Incident duration</small><strong>{{ fault.duration }}</strong><small>{{ fault.detected_at }}</small></div><div class="kpi"><small>Resolution</small><strong>{{ 'Verified' if fault.resolved_at else 'Pending' }}</strong><small>{{ fault.resolved_at or 'Not resolved' }}</small></div></div>
  <p><b>IP Address:</b> {{ fault.ip_address }}</p>
+ <p><b>Last Seen:</b> {{ fault.last_seen or 'No successful poll timestamp recorded.' }}</p>
+ <p><b>Gateway:</b> {{ fault.gateway_ip or '—' }} · <b>Gateway Status:</b> {{ fault.gateway_status or 'Unknown' }}{% if fault.gateway_last_checked_at %} · Last checked {{ fault.gateway_last_checked_at }}{% endif %}</p>
  <p><b>Evidence:</b> {{ fault.evidence or 'No additional evidence recorded.' }}</p>
  <p><b>Probable Cause:</b> {{ fault.probable_cause or 'Insufficient evidence; inspect the device and network path.' }}</p>
  <p><b>Recommended Action:</b> {{ fault.recommended_action or 'Inspect the device, link and related network configuration.' }}</p>
  <p><b>How to Verify:</b> {{ fault.verification_step or 'Repeat the reachability and service checks.' }}</p>
  <p><b>Resolved By:</b> {{ fault.resolved_by or '—' }}</p>
  <p><b>Verification Result:</b> {{ fault.resolution_verification or 'Pending resolution verification.' }}</p>
+ <section class="panel" style="margin-top:12px"><h2>Recent Device History</h2>
+ {% if fault.recent_history %}<div class="table-wrap"><table><thead><tr><th>Event</th><th>Details</th><th>Time</th><th>Severity</th></tr></thead><tbody>
+ {% for event in fault.recent_history %}<tr><td>{{ event.event_type or 'Monitoring Event' }}</td><td>{{ event.message }}</td><td>{{ event.created_at }}</td><td>{{ event.severity or '—' }}</td></tr>{% endfor %}
+ </tbody></table></div>{% else %}<div class="empty">No recent fault-history events are recorded for this device.</div>{% endif %}
+ </section>
  <div class="toolbar">
   {% if user.role == 'admin' and fault.status in ['open','acknowledged'] %}
   {% if fault.status == 'open' %}<button class="btn" onclick="ackFault({{ fault.fault_id }},this)">Acknowledge</button>{% endif %}
