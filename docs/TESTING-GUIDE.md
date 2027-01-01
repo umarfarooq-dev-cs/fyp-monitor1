@@ -37,6 +37,7 @@ Expected:
 - Router and core-switch management actions are protected.
 - Viewer accounts cannot add, edit or deactivate devices.
 - Deactivation preserves history; no database reset or manual record deletion is needed.
+- After an IP/VLAN inventory edit, current status and exported latency/loss remain Unknown/blank until a fresh monitoring poll; historical records remain stored.
 
 ## Test 3 — Single workstation unavailable
 
