@@ -298,12 +298,6 @@ def resolve_all(cursor, device_id):
             "INSERT INTO fault_history(device_id,severity,message,event_type) VALUES (?, 'Info', ?, 'Fault Resolved')",
             (device_id, f'Fault {rule_id} resolved in {duration}')
         )
-        cursor.execute(
-            "INSERT INTO fault_history(device_id,severity,message,event_type) VALUES (?, 'Info', ?, 'Device Recovered')",
-            (device_id, f'Device recovered after fault {rule_id}')
-        )
-        log(cursor,'R10',device_id,'fired',
-            f'Device recovered in {duration}; prior fault {rule_id}')
 
 def resolve_one(cursor, device_id, rule_id):
     cursor.execute("SELECT fault_id,detected_at FROM faults WHERE device_id=? AND rule_id=? AND status IN ('open','acknowledged')",
@@ -319,7 +313,6 @@ def resolve_one(cursor, device_id, rule_id):
         duration = f'{elapsed // 60} min {elapsed % 60} sec'
         cursor.execute('INSERT INTO fault_history(device_id,severity,message,event_type) VALUES (?,\'Info\',?,\'Fault Resolved\')',
                        (device_id,f'Condition OK - Resolved in {duration} - Fault {rule_id}'))
-        log(cursor,'R10',device_id,'fired',f'{rule_id} auto-resolved in {duration}')
 
 def hourly(cursor, device_id, up, latency, packet_loss, sent=None, received=None):
     """Accumulate weighted hourly telemetry without averaging averages."""
