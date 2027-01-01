@@ -133,6 +133,12 @@ class FlaskSmokeTests(unittest.TestCase):
         self.assertEqual(saved["device_name"],"Lab-PC5-Updated")
         with sqlite3.connect(DB_PATH) as conn:
             self.assertEqual(conn.execute("SELECT is_active FROM devices WHERE device_id=?",(device_id,)).fetchone()[0],0)
+        csv_export = admin.get("/api/export.csv")
+        self.assertEqual(csv_export.status_code,200)
+        self.assertIn(b"Inactive",csv_export.data)
+        pdf_export = admin.get("/api/report.pdf")
+        self.assertEqual(pdf_export.status_code,200)
+        self.assertIn(b"Inactive",pdf_export.data)
         self.assertEqual(admin.post(f"/api/devices/2/active",json={"is_active":False}).status_code,403)
         self.assertEqual(admin.post(f"/api/devices/{device_id}/active",json={"is_active":True}).status_code,200)
         viewer = app.test_client()
