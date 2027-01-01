@@ -320,8 +320,8 @@ def api_overview():
         with get_db() as conn:
             total = conn.execute('SELECT COUNT(*) FROM devices').fetchone()[0]
             online = conn.execute("SELECT COUNT(*) FROM devices WHERE UPPER(status) IN ('UP','ONLINE','ON')").fetchone()[0]
-            critical = conn.execute("SELECT COUNT(*) FROM faults f LEFT JOIN rules r ON f.rule_id=r.rule_id WHERE f.status IN ('open','acknowledged') AND r.severity='Critical'").fetchone()[0]
-            warning = conn.execute("SELECT COUNT(*) FROM faults f LEFT JOIN rules r ON f.rule_id=r.rule_id WHERE f.status IN ('open','acknowledged') AND r.severity='Warning'").fetchone()[0]
+            critical = conn.execute("SELECT COUNT(*) FROM faults f LEFT JOIN rules r ON f.rule_id=r.rule_id WHERE f.status IN ('open','acknowledged') AND COALESCE(f.severity,r.severity)='Critical'").fetchone()[0]
+            warning = conn.execute("SELECT COUNT(*) FROM faults f LEFT JOIN rules r ON f.rule_id=r.rule_id WHERE f.status IN ('open','acknowledged') AND COALESCE(f.severity,r.severity) IN ('Major','Minor','Warning')").fetchone()[0]
             active = conn.execute("SELECT COUNT(*) FROM faults WHERE status IN ('open','acknowledged')").fetchone()[0]
             last_checked = conn.execute('SELECT MAX(last_checked_at) FROM devices').fetchone()[0]
             detailed = conn.execute('SELECT AVG(latency_ms), COUNT(latency_ms) FROM metrics WHERE latency_ms IS NOT NULL').fetchone()
