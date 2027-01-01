@@ -13,6 +13,7 @@ CREATE TABLE devices (
     vlan_id INTEGER,
     location VARCHAR(50),
     status VARCHAR(10) DEFAULT 'unknown',
+    last_checked_at TIMESTAMP,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
