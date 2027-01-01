@@ -616,19 +616,65 @@ def report_pdf():
         total = conn.execute('SELECT COUNT(*) FROM devices').fetchone()[0]
         offline = max(total - online, 0)
         active_faults = conn.execute("SELECT COUNT(*) FROM faults WHERE status IN ('open','acknowledged')").fetchone()[0]
+        resolved_faults = conn.execute("SELECT COUNT(*) FROM faults WHERE status='resolved'").fetchone()[0]
         date_range = conn.execute(metric_sql, metric_params).fetchone()
+        hourly_clauses = []
+        hourly_params = []
+        if start_date:
+            hourly_clauses.append('date(hour_start) >= date(?)')
+            hourly_params.append(start_date)
+        if end_date:
+            hourly_clauses.append('date(hour_start) <= date(?)')
+            hourly_params.append(end_date)
+        hourly_where = (' WHERE ' + ' AND '.join(hourly_clauses)) if hourly_clauses else ''
+        metric_summary = conn.execute('''SELECT
+            CASE
+              WHEN SUM(COALESCE(device_latency_samples,0))>0
+              THEN SUM(COALESCE(device_latency_total_ms,0))/SUM(device_latency_samples)
+              WHEN SUM(COALESCE(latency_samples,0))>0
+              THEN SUM(COALESCE(latency_total_ms,0))/SUM(latency_samples)
+              ELSE AVG(avg_latency_ms) END AS avg_latency,
+            CASE
+              WHEN SUM(COALESCE(device_sent_count,0))>0
+              THEN (SUM(device_sent_count)-SUM(device_received_count))*100.0/SUM(device_sent_count)
+              WHEN SUM(COALESCE(sent_count,0))>0
+              THEN (SUM(sent_count)-SUM(received_count))*100.0/SUM(sent_count)
+              WHEN SUM(COALESCE(device_packet_loss_samples,0))>0
+              THEN SUM(device_packet_loss_total)/SUM(device_packet_loss_samples)
+              WHEN SUM(COALESCE(packet_loss_samples,0))>0
+              THEN SUM(packet_loss_total)/SUM(packet_loss_samples)
+              ELSE MAX(max_packet_loss) END AS packet_loss,
+            CASE
+              WHEN SUM(COALESCE(device_sample_count,0))>0
+              THEN SUM(device_up_count)*100.0/SUM(device_sample_count)
+              WHEN SUM(COALESCE(up_count,0)+COALESCE(down_count,0))>0
+              THEN SUM(up_count)*100.0/SUM(up_count+down_count)
+              ELSE NULL END AS availability,
+            SUM(COALESCE(device_sent_count,sent_count,0)) AS packets_sent,
+            SUM(COALESCE(device_received_count,received_count,0)) AS packets_received
+            FROM metrics_hourly''' + hourly_where, hourly_params).fetchone()
     period_start = date_range[0] or (start_date or 'No metric history recorded')
     period_end = date_range[1] or (end_date or 'No metric history recorded')
     if start_date or end_date:
         requested_period = f"{start_date or 'Beginning'} to {end_date or 'Present'}"
     else:
         requested_period = f"{period_start} to {period_end}"
+    avg_latency = metric_summary['avg_latency']
+    packet_loss = metric_summary['packet_loss']
+    availability = metric_summary['availability']
+    packets_sent = metric_summary['packets_sent']
+    packets_received = metric_summary['packets_received']
     lines = ['COLLEGE NETWORK MONITORING REPORT', f'Generated: {datetime.now().strftime("%Y-%m-%d %H:%M:%S")}',
              f'Report Period: {requested_period}',
              f'Metric History: {period_start} to {period_end}',
              f'Device Summary: {online} Online | {offline} Offline | {total} Total',
-             f'Active Fault Summary: {active_faults} Open/Acknowledged',
-             f'Network Health: {online}/{total} x 100 = {(online/total*100 if total else 0):.1f}%', '', 'DEVICES']
+             f'Active Faults: {active_faults} | Resolved Faults: {resolved_faults}',
+             f'Current Network Health: {online}/{total} x 100 = {(online/total*100 if total else 0):.1f}%',
+             f'Average Availability: {availability:.1f}%' if availability is not None else 'Average Availability: —',
+             f'Average Latency: {avg_latency:.2f} ms' if avg_latency is not None else 'Average Latency: —',
+             f'Packet Loss: {packet_loss:.2f}%' if packet_loss is not None else 'Packet Loss: —',
+             f'ICMP Packets: {packets_received or 0}/{packets_sent or 0} received',
+             '', 'DEVICES']
     lines += [f"{r['device_name']} | {r['ip_address']} | {r['device_type']} | VLAN {r['vlan_id']} | {r['status']}" for r in devices]
     lines += ['', 'FAULT HISTORY']
     lines += [f"{r['device_name']} | {r['rule_id']} | {r['status']} | {r['detected_at']} | {r['evidence'] or ''}" for r in faults]
