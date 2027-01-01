@@ -314,6 +314,46 @@ class FlaskSmokeTests(unittest.TestCase):
             ).fetchall()
         self.assertEqual(dict(lifecycle_events), {"Fault Resolved": 1, "Device Recovered": 1})
 
+    def test_fault_duration_uses_utc_like_sqlite_timestamps(self):
+        client = app.test_client()
+        self.assertEqual(client.post("/login", data={
+            "username": "ciadmin", "password": "StrongPass123!"
+        }).status_code, 302)
+        with sqlite3.connect(DB_PATH) as conn:
+            fault_id = conn.execute(
+                "INSERT INTO faults(device_id,rule_id,status,detected_at,evidence) "
+                "VALUES (5,'R01','open','2027-01-01 13:00:00','UTC duration regression')"
+            ).lastrowid
+
+        class OffsetClock(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                # Simulate the server's UTC+5 local clock.
+                return cls(2027, 1, 1, 18, 0, 0)
+
+            @classmethod
+            def utcnow(cls):
+                return cls(2027, 1, 1, 13, 0, 0)
+
+        try:
+            with patch.object(app_module, "datetime", OffsetClock):
+                with patch.object(app_module, "ping_ip_details", side_effect=[
+                    (1, 2.1, 0.0, 3, 3), (1, 1.0, 0.0, 1, 1)
+                ]):
+                    response = client.post(f"/api/fault/{fault_id}/resolve")
+            self.assertEqual(response.status_code, 200)
+            with sqlite3.connect(DB_PATH) as conn:
+                message = conn.execute(
+                    "SELECT message FROM fault_history WHERE device_id=5 "
+                    "AND event_type='Fault Resolved' ORDER BY alert_id DESC LIMIT 1"
+                ).fetchone()[0]
+            self.assertIn("0 min 0 sec", message)
+        finally:
+            with sqlite3.connect(DB_PATH) as conn:
+                conn.execute("DELETE FROM fault_history WHERE message LIKE '%UTC duration regression%' "
+                             "OR message LIKE '%Manually resolved in 0 min 0 sec%'")
+                conn.execute("DELETE FROM faults WHERE evidence='UTC duration regression'")
+
     def test_graph_uses_complete_device_level_poll_logs_without_fault_bias(self):
         timestamp = datetime.utcnow().strftime("%Y-%m-%d %H:%M:%S")
         with sqlite3.connect(DB_PATH) as conn:
