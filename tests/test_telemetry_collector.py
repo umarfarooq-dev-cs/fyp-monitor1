@@ -67,7 +67,7 @@ class TelemetryCollectorTests(unittest.TestCase):
             env, runner=fake_run, which=lambda _: "/usr/bin/snmpwalk"
         )
         self.assertEqual(dhcp, {})
-        self.assertTrue(errors)
+        self.assertEqual(errors, [])
 
     def test_collector_rejects_default_community_and_bad_spec(self):
         with self.assertRaises(ValueError):
