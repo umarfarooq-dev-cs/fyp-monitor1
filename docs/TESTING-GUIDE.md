@@ -194,6 +194,16 @@ Expected:
 - Invalid addresses and absent collector data do not fabricate recovery.
 - Live R18 validation requires a working collector with client coverage.
 
+## Cisco IOSv / IOSvL2 compatibility note
+
+The lab is believed to use Cisco IOSv for Layer 3 and Cisco IOSvL2 for Layer 2. Treat this as a provisional platform profile until the exact EVE-NG template and image versions are confirmed.
+
+- Keep SNMP collection read-only and optional. Enable/configure SNMP on each lab node using its supported IOS feature set; restrict access to the monitoring host and use a dedicated read-only community.
+- Prefer standard IF-MIB objects only after confirming the image exposes them and verifying the returned interface indexes. The collector configuration accepts numeric OIDs, so use the exact numeric OID and index confirmed on the running node.
+- Do not assume that IOSv and IOSvL2 expose identical MIBs. CPU, VLAN membership, ARP and broadcast-related objects may differ by image/version or may not be implemented.
+- Do not enter guessed Cisco enterprise OIDs. If an object is unavailable, leave that telemetry unconfigured; the application must report it as unavailable/check error and must not infer a healthy state or create a network fault from a configuration error.
+- IOSv/IOSvL2 compatibility is not live-validated until read-only queries succeed on the actual EVE-NG nodes and controlled rule scenarios have been tested.
+
 ## Test 14 — Optional SNMP telemetry collectors
 
 Only run these checks on devices in the authorized lab with SNMP read-only access enabled. Obtain the correct OIDs and interface indexes from the device model documentation; do not assume that vendor-specific VLAN or broadcast OIDs are interchangeable.
