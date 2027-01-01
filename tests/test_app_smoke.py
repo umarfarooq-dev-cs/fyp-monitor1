@@ -5,6 +5,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 from datetime import datetime
 from pathlib import Path
 
@@ -17,6 +18,7 @@ os.environ["SECRET_KEY"] = "ci-only-test-secret-not-for-deployment"
 os.environ["MONITOR_POLL_INTERVAL"] = "90"
 
 from devices import DEVICES, get_ping_targets
+import app as app_module
 from app import app
 
 
@@ -82,6 +84,71 @@ class FlaskSmokeTests(unittest.TestCase):
         self.assertEqual(legacy.execute("SELECT COUNT(*) FROM test_results").fetchone()[0],1)
         self.assertEqual(legacy.execute("PRAGMA foreign_key_check").fetchall(),[])
         legacy.close()
+
+    def test_fault_resolve_requires_device_and_gateway_verification(self):
+        client = app.test_client()
+        registered = client.post("/register", data={
+            "username": "resolveadmin", "password": "StrongPass123!", "role": "admin"
+        })
+        self.assertEqual(registered.status_code, 302)
+        logged_in = client.post("/login", data={
+            "username": "resolveadmin", "password": "StrongPass123!"
+        })
+        self.assertEqual(logged_in.status_code, 302)
+
+        def create_fault():
+            with sqlite3.connect(DB_PATH) as conn:
+                cur = conn.execute(
+                    "INSERT INTO faults(device_id,rule_id,status,evidence) VALUES (5,'R01','open','test evidence')"
+                )
+                return cur.lastrowid
+
+        fault_id = create_fault()
+        with patch.object(app_module, "ping_ip_details", side_effect=[
+            (0, None, 100.0, 3, 0), (1, 1.2, 0.0, 1, 1)
+        ]) as ping:
+            response = client.post(f"/api/fault/{fault_id}/resolve")
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(
+            response.get_json()["error"],
+            "Lab-PC1 is still unreachable. Fault cannot be resolved yet.",
+        )
+        self.assertEqual(ping.call_args_list[0].kwargs["count"], 3)
+        self.assertEqual(ping.call_args_list[1].kwargs["count"], 1)
+        with sqlite3.connect(DB_PATH) as conn:
+            self.assertEqual(conn.execute(
+                "SELECT status FROM faults WHERE fault_id=?", (fault_id,)
+            ).fetchone()[0], "open")
+
+        fault_id = create_fault()
+        with patch.object(app_module, "ping_ip_details", side_effect=[
+            (0, None, 100.0, 3, 0), (0, None, 100.0, 1, 0)
+        ]):
+            response = client.post(f"/api/fault/{fault_id}/resolve")
+        self.assertEqual(response.status_code, 409)
+        with sqlite3.connect(DB_PATH) as conn:
+            status, rule_id, evidence = conn.execute(
+                "SELECT status,rule_id,evidence FROM faults WHERE fault_id=?", (fault_id,)
+            ).fetchone()
+        self.assertEqual(status, "open")
+        self.assertEqual(rule_id, "R02")
+        self.assertIn("Gateway Unreachable", evidence)
+
+        fault_id = create_fault()
+        with patch.object(app_module, "ping_ip_details", side_effect=[
+            (1, 2.1, 0.0, 3, 3), (1, 1.0, 0.0, 1, 1)
+        ]):
+            response = client.post(f"/api/fault/{fault_id}/resolve")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.get_json()["status"], "resolved")
+        with sqlite3.connect(DB_PATH) as conn:
+            status, resolved_by, verification = conn.execute(
+                "SELECT status,resolved_by,resolution_verification FROM faults WHERE fault_id=?",
+                (fault_id,),
+            ).fetchone()
+        self.assertEqual(status, "resolved")
+        self.assertEqual(resolved_by, "resolveadmin")
+        self.assertIn("replied to 3 verification pings", verification)
 
     def test_topology_and_http_routes(self):
         self.assertEqual(len(DEVICES), 11)
