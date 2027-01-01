@@ -556,6 +556,38 @@ class FlaskSmokeTests(unittest.TestCase):
         self.assertIn(b"VLAN SUMMARY", pdf.data)
         self.assertIn(b"CONFIGURED SERVICE CHECKS", pdf.data)
 
+    def test_pdf_report_wraps_long_fault_evidence_without_truncation(self):
+        client = app.test_client()
+        with sqlite3.connect(DB_PATH) as conn:
+            admin_exists = conn.execute(
+                "SELECT 1 FROM users WHERE username='ciadmin'"
+            ).fetchone()
+        if not admin_exists:
+            registered = client.post("/register", data={
+                "username":"ciadmin","password":"StrongPass123!","role":"admin"
+            })
+            self.assertEqual(registered.status_code,302)
+        self.assertEqual(client.post("/login", data={
+            "username":"ciadmin","password":"StrongPass123!"
+        }).status_code,302)
+
+        evidence = "Evidence " + ("diagnostic detail " * 12) + "FINAL-EVIDENCE-MARKER"
+        with sqlite3.connect(DB_PATH) as conn:
+            cursor = conn.execute(
+                "INSERT INTO faults(device_id,rule_id,status,evidence) VALUES (3,'R01','open',?)",
+                (evidence,),
+            )
+            fault_id = cursor.lastrowid
+        try:
+            response = client.get("/api/report.pdf")
+            self.assertEqual(response.status_code,200)
+            self.assertTrue(response.data.startswith(b"%PDF-1.4"))
+            self.assertIn(b"Evidence diagnostic detail",response.data)
+            self.assertIn(b"FINAL-EVIDENCE-MARKER",response.data)
+        finally:
+            with sqlite3.connect(DB_PATH) as conn:
+                conn.execute("DELETE FROM faults WHERE fault_id=?",(fault_id,))
+
     def test_relative_database_path_is_shared_by_app_and_monitor(self):
         env = os.environ.copy()
         env["DB_PATH"] = "relative-db-check.sqlite3"
