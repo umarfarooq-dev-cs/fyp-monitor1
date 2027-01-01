@@ -102,6 +102,19 @@ class DashboardTemplateTests(unittest.TestCase):
         self.assertIn("The dashboard will use '+value+' second browser refresh intervals", source)
         self.assertNotIn("Dashboard and analytics will use", source)
 
+
+    def test_reports_display_ground_truth_metrics_and_confusion_matrix(self):
+        source = SECTION_TEMPLATE.read_text(encoding="utf-8")
+        for element_id in (
+            "reportPrecision", "reportRecall", "reportF1", "reportAccuracy",
+            "reportTP", "reportFP", "reportTN", "reportFN",
+            "reportEvaluationSummary",
+        ):
+            self.assertIn('id="' + element_id + '"', source)
+        self.assertIn("api('/api/stats')", source)
+        self.assertIn("Metrics are not estimated when no test data exists.", source)
+
+
     def test_report_history_table_uses_five_column_empty_and_error_rows(self):
         source = SECTION_TEMPLATE.read_text(encoding="utf-8")
         self.assertIn('id="graphRows"><tr><td colspan="5">Loading history', source)
