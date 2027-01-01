@@ -206,14 +206,17 @@ def evaluate_rules(conn, samples, gateways, state, service_results=(), arp_map=N
                 state)
     elif all(str(v) in gateways and gateways[str(v)] is True for v in (10,20,30,40)):
         _resolve(conn, 'R02', 1)
-    if cross_vlan:
+    gateways_healthy=all(str(v) in gateways and gateways[str(v)] is True for v in (10,20,30,40))
+    if cross_vlan and gateways_healthy:
         if cross_vlan.get('reachable') is False:
             p=state.setdefault('R03',{'count':0}); p['count']+=1
-            if p['count']>=3: _record(conn,'R03',1,'Gateways respond but cross-VLAN probe fails for 3 polls',state)
+            if p['count']>=3: _record(conn,'R03',1,'All VLAN gateways are UP but cross-VLAN probe fails for 3 polls',state)
         elif cross_vlan.get('reachable') is True:
             state.setdefault('R03',{})['count']=0
             _resolve(conn,'R03',1)
-        if cross_vlan.get('inter_latency') is not None and cross_vlan.get('intra_latency') is not None:
+        else:
+            state.setdefault('R03',{})['count']=0
+        if cross_vlan.get('reachable') is True and cross_vlan.get('inter_latency') is not None and cross_vlan.get('intra_latency') is not None:
             if cross_vlan['inter_latency']>200 and cross_vlan['intra_latency']<20:
                 p=state.setdefault('R21',{'count':0}); p['count']+=1
                 if p['count']>=3: _record(conn,'R21',1,f"Inter-VLAN {cross_vlan['inter_latency']} ms; intra-VLAN {cross_vlan['intra_latency']} ms",state)
@@ -221,10 +224,11 @@ def evaluate_rules(conn, samples, gateways, state, service_results=(), arp_map=N
                 state.setdefault('R21',{})['count']=0
                 _resolve(conn,'R21',1)
         else:
-            # A missing latency pair breaks consecutive confirmation; it is not recovery.
+            # R21 requires a reachable cross-VLAN path and both measured latencies.
             state.setdefault('R21',{})['count']=0
     else:
-        # Missing cross-VLAN telemetry must not let separated samples accumulate.
+        # Missing/failed gateways cannot prove an inter-VLAN routing fault.
+        state.setdefault('R03',{})['count']=0
         state.setdefault('R21',{})['count']=0
     # R06 root uplink: router interfaces and all VLAN endpoints unavailable.
     gateway_data_complete=all(str(v) in gateways for v in (10,20,30,40))
@@ -311,12 +315,19 @@ def evaluate_rules(conn, samples, gateways, state, service_results=(), arp_map=N
         _resolve(conn,'R16',1)
     # R17 DNS failure: resolve only when DNS checks are configured and all report UP.
     dns_checks=[x for x in service_results if x[0]=='DNS']
+    def dns_server_reachable(target):
+        server_ip=str(target).split('->',1)[0].strip()
+        return any(s['ip']==server_ip and s['up'] for s in samples)
     for typ,target,status,*_ in dns_checks:
-        p=state.setdefault('R17:'+target,{'count':0}); p['count']=p['count']+1 if status=='DOWN' else 0
-        if p['count']>=2: _record(conn,'R17',1,f'DNS lookup failed for {target} for 2 polls',state)
+        reachable=dns_server_reachable(target)
+        p=state.setdefault('R17:'+target,{'count':0})
+        p['count']=p['count']+1 if status=='DOWN' and reachable else 0
+        if p['count']>=2:
+            _record(conn,'R17',1,f'DNS lookup failed for {target} while DNS server IP responds to ping for 2 polls',state)
     known_dns_targets={key[4:] for key in state if key.startswith('R17:')}
     current_dns_targets={x[1] for x in dns_checks}
-    if dns_checks and known_dns_targets.issubset(current_dns_targets) and all(x[2]=='UP' for x in dns_checks):
+    if dns_checks and known_dns_targets.issubset(current_dns_targets) and all(
+            x[2]=='UP' and dns_server_reachable(x[1]) for x in dns_checks):
         _resolve(conn,'R17',1)
     # R18 DHCP: explicit DHCP check fails or observed APIPA address.
     dhcp_checks=[x for x in service_results if x[0]=='DHCP']
