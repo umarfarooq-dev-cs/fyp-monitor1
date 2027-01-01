@@ -485,10 +485,10 @@ def api_graph():
                  THEN ROUND(SUM(COALESCE(packet_loss_total,0))/SUM(packet_loss_samples),2)
                  ELSE ROUND(MAX(max_packet_loss),2) END AS packet_loss,
             CASE WHEN SUM(COALESCE(device_sample_count,0))>0
-                 THEN SUM(COALESCE(device_up_count,0))*100.0/SUM(device_sample_count)
+                 THEN ROUND(SUM(COALESCE(device_up_count,0))*100.0/SUM(device_sample_count),1)
                  WHEN SUM(COALESCE(up_count,0)+COALESCE(down_count,0))>0
-                 THEN SUM(COALESCE(up_count,0))*100.0/
-                      SUM(COALESCE(up_count,0)+COALESCE(down_count,0))
+                 THEN ROUND(SUM(COALESCE(up_count,0))*100.0/
+                      SUM(COALESCE(up_count,0)+COALESCE(down_count,0)),1)
                  ELSE NULL END AS availability
             FROM metrics_hourly WHERE hour_start>=? GROUP BY hour_start ORDER BY hour_start''', (cutoff,)).fetchall()
     points = [dict(r) for r in hourly] + [dict(r) for r in detailed]
