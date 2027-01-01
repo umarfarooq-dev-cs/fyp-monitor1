@@ -263,6 +263,18 @@ def logs_page():
     return render_template('section.html', page='logs',
                            page_title='Monitoring Logs', user=current_user())
 
+@app.route('/services')
+@login_required
+def services_page():
+    return render_template('section.html', page='services',
+                           page_title='Service Monitoring', user=current_user())
+
+@app.route('/settings')
+@login_required
+def settings_page():
+    return render_template('section.html', page='settings',
+                           page_title='Application Settings', user=current_user())
+
 @app.route('/health')
 def health():
     # Do not disclose filesystem paths through a public health endpoint.
@@ -278,7 +290,7 @@ def api_settings():
         return jsonify({
             'server_poll_interval': int(POLLING_INTERVAL),
             'browser_refresh_options': [15, 30, 60, 120],
-            'server_poll_configurable': True,
+            'server_poll_configurable': False,
         })
     except Exception:
         logger.exception('settings status unavailable')
@@ -559,7 +571,16 @@ def api_service_checks():
             if not table_exists(conn, 'service_checks'):
                 return jsonify([])
             rows = conn.execute('SELECT check_type,target,status,latency_ms,details,checked_at FROM service_checks ORDER BY checked_at DESC,check_id DESC LIMIT 100').fetchall()
-        return jsonify([dict(row) for row in rows])
+        labels = {'TCP':'TCP Port','HTTP':'HTTP / HTTPS','DNS':'DNS','DHCP':'DHCP','SNMP':'SNMP','SNMP_CPU':'SNMP CPU'}
+        output = []
+        for row in rows:
+            item = dict(row)
+            item['service_label'] = labels.get(str(item.get('check_type') or '').upper(), 'Other Service')
+            state = str(item.get('status') or '').upper()
+            item['status_label'] = 'Online' if state == 'UP' else ('Unavailable' if state == 'DOWN' else 'Check error')
+            item['response_label'] = f"{float(item['latency_ms']):.2f} ms" if item.get('latency_ms') is not None else '—'
+            output.append(item)
+        return jsonify(output)
     except sqlite3.Error:
         logger.exception('service checks query failed')
         return jsonify({'error':'Could not read service-check history'}), 500
@@ -672,8 +693,8 @@ def api_scan():
                                 env=env, capture_output=True, text=True, timeout=60)
         if result.returncode != 0:
             return jsonify({'error':'Scan failed, try again'}), 500
-        return jsonify({'success': True, 'returncode': result.returncode,
-                        'stdout': result.stdout[-12000:]}), 200
+        return jsonify({'success': True,
+                        'message':'Scan completed. Device and configured service results have been refreshed.'}), 200
     except subprocess.TimeoutExpired:
         return jsonify({'error':'Scan failed, try again'}), 504
     except Exception:
