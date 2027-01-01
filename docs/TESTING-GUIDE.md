@@ -10,6 +10,23 @@
 
 The current code contains 11 logical devices and 17 ICMP targets. Live network behavior must be validated in EVE-NG; automated synthetic tests alone are not proof of live behavior.
 
+## Monitoring Logs pagination and filters
+
+The Logs API uses 64 records per page. For an 8,726-record history, the expected page count is 137 (136 full pages plus 22 records on the final page).
+
+1. Open Monitoring Logs and confirm the page summary reports the correct total and page count.
+2. Navigate to the final page and confirm it contains the remaining records.
+3. Filter by device name, date, VLAN and Online/Offline status; combine VLAN and status filters.
+4. Clear filters and confirm the complete record set returns.
+5. Request a page number beyond the last page and confirm the API clamps it to the final page.
+
+Expected:
+- The 8,726-record fixture reports 137 pages at 64 records per page.
+- VLAN and status filters are applied by the server, including when combined.
+- Invalid VLAN or status filters return a clear HTTP 400 response.
+- Packet loss is displayed to one decimal place and latency to two decimal places.
+- The automated acceptance test uses synthetic SQLite rows only; it does not replace live log verification.
+
 ## Test 1 — Normal operation
 
 1. Ensure the expected lab devices are reachable.
