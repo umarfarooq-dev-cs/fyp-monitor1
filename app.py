@@ -466,8 +466,16 @@ def api_alerts():
             for row in rows:
                 item = dict(row)
                 message = str(item.get('message') or '')
+                rule_code = None
                 if message.startswith('[') and '] ' in message:
-                    message = message.split('] ', 1)[1]
+                    rule_code, message = message[1:].split('] ', 1)
+                if item.get('event_type') == 'Fault Detected' and rule_code:
+                    fault_severity = conn.execute(
+                        'SELECT severity FROM faults WHERE device_id=? AND rule_id=? ORDER BY detected_at DESC,fault_id DESC LIMIT 1',
+                        (item['device_id'], rule_code)
+                    ).fetchone()
+                    if fault_severity and fault_severity['severity']:
+                        item['severity'] = fault_severity['severity']
                 message = message.replace(' (R10)', '')
                 item['message'] = message
                 item['event_label'] = item.get('event_type') or 'Monitoring Event'
@@ -916,7 +924,7 @@ def report_pdf():
             if message.startswith('[') and '] ' in message:
                 message = message.split('] ',1)[1]
             event_label = event['event_type'] or 'Monitoring Event'
-            lines.append(f"{event['created_at']} | {event['device_name']} | {event_label} | {event['severity']}")
+            lines.append(f"{event['created_at']} | {event['device_name']} | {event_label}")
             if message:
                 lines.append(f"  {message}")
     else:
