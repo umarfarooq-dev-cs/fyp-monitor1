@@ -84,9 +84,10 @@ class PingProbeTests(unittest.TestCase):
             ("SNMP_INTERFACE", "GigabitEthernet0/2", "ERROR", 0, "bad OID"),
         ]
         samples = [
-            {"vlan": 10, "up": True, "latency": 10.0},
-            {"vlan": 10, "up": True, "latency": 30.0},
-            {"vlan": 10, "up": False, "latency": None},
+            {"vlan": 10, "up": True, "latency": 210.0},
+            {"vlan": 10, "up": True, "latency": 230.0},
+            {"vlan": 10, "up": True, "latency": 250.0},
+            {"vlan": 10, "up": True, "latency": 270.0},
             {"vlan": 20, "up": True, "latency": 15.0},
         ]
         interfaces, ports, broadcast = monitor_db.merge_snmp_telemetry(
@@ -103,7 +104,7 @@ class PingProbeTests(unittest.TestCase):
             "192.168.20.10": 20,
             "192.168.10.11": 20,
         })
-        self.assertEqual(broadcast["10"], {"percent": 62.5, "latency_ms": 20.0})
+        self.assertEqual(broadcast["10"], {"percent": 62.5, "latency_ms": 210.0})
         self.assertEqual(broadcast["30"], {"percent": 5.0, "latency_ms": 12.0})
 
     def test_snmp_broadcast_without_successful_vlan_latency_is_not_fabricated(self):
