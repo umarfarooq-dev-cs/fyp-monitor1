@@ -257,7 +257,12 @@ def api_overview():
             warning = conn.execute("SELECT COUNT(*) FROM faults f LEFT JOIN rules r ON f.rule_id=r.rule_id WHERE f.status IN ('open','acknowledged') AND r.severity='Warning'").fetchone()[0]
             active = conn.execute("SELECT COUNT(*) FROM faults WHERE status IN ('open','acknowledged')").fetchone()[0]
             detailed = conn.execute('SELECT AVG(latency_ms), COUNT(latency_ms) FROM metrics WHERE latency_ms IS NOT NULL').fetchone()
-            hourly = conn.execute('SELECT SUM(avg_latency_ms * COALESCE(up_count,0)), SUM(CASE WHEN avg_latency_ms IS NOT NULL THEN COALESCE(up_count,0) ELSE 0 END) FROM metrics_hourly').fetchone()
+            hourly = conn.execute('''SELECT
+                SUM(CASE WHEN COALESCE(latency_samples,0)>0 THEN COALESCE(latency_total_ms,0)
+                         ELSE COALESCE(avg_latency_ms,0)*COALESCE(up_count,0) END),
+                SUM(CASE WHEN COALESCE(latency_samples,0)>0 THEN latency_samples
+                         WHEN avg_latency_ms IS NOT NULL THEN COALESCE(up_count,0) ELSE 0 END)
+                FROM metrics_hourly''').fetchone()
             total_latency = (detailed[0] or 0) * detailed[1] + (hourly[0] or 0)
             total_samples = detailed[1] + (hourly[1] or 0)
             avg = total_latency / total_samples if total_samples else 0
@@ -402,19 +407,22 @@ def api_logs():
     clause = (' WHERE ' + ' AND '.join(where)) if where else ''
     with get_db() as conn:
         total = conn.execute('SELECT COUNT(*) FROM metrics m JOIN devices d ON d.device_id=m.device_id' + clause, params).fetchone()[0]
-        rows = conn.execute('''SELECT m.metric_id,m.timestamp,d.device_name AS device,m.ip_address_assigned,
-            m.icmp_status,m.latency_ms,m.packet_loss_percent,m.http_status,m.dns_status
+        rows = conn.execute('''SELECT m.metric_id,m.timestamp,d.device_name AS device,
+            m.ip_address_assigned,d.vlan_id,m.icmp_status,m.sent_count,m.received_count,
+            m.latency_ms,m.packet_loss_percent,m.http_status,m.dns_status
             FROM metrics m JOIN devices d ON d.device_id=m.device_id''' + clause +
             ' ORDER BY m.timestamp DESC,m.metric_id DESC LIMIT ? OFFSET ?',
             params + [per_page, (page-1)*per_page]).fetchall()
         available = conn.execute('''SELECT
-            COUNT(m.ip_address_assigned), COUNT(m.icmp_status), COUNT(m.latency_ms),
-            COUNT(m.packet_loss_percent), COUNT(m.http_status), COUNT(m.dns_status)
+            COUNT(m.ip_address_assigned), COUNT(m.icmp_status), COUNT(m.sent_count),
+            COUNT(m.received_count), COUNT(m.latency_ms), COUNT(m.packet_loss_percent),
+            COUNT(m.http_status), COUNT(m.dns_status)
             FROM metrics m JOIN devices d ON d.device_id=m.device_id''' + clause, params).fetchone()
     pages = max((total + per_page - 1)//per_page, 1)
     columns = [{'key':'timestamp','label':'Timestamp'}, {'key':'device','label':'Device'}]
     optional_columns = [
-        ('ip_address_assigned','Assigned IP'), ('icmp_status','ICMP'),
+        ('ip_address_assigned','IP Address'), ('vlan_id','VLAN'), ('icmp_status','ICMP'),
+        ('sent_count','Packets Sent'), ('received_count','Packets Received'),
         ('latency_ms','Latency (ms)'), ('packet_loss_percent','Packet Loss (%)'),
         ('http_status','HTTP'), ('dns_status','DNS'),
     ]
@@ -442,13 +450,29 @@ def api_graph():
         return jsonify({'error':'range must be 1h, 6h, 24h or 7d'}), 400
     cutoff = (datetime.now() - timedelta(hours=ranges[selected])).isoformat(sep=' ')
     with get_db() as conn:
-        detailed = conn.execute('''SELECT timestamp AS time, AVG(latency_ms) AS latency,
-            AVG(packet_loss_percent) AS packet_loss, AVG(icmp_status)*100 AS availability
-            FROM metrics WHERE timestamp>=? GROUP BY strftime('%Y-%m-%d %H:%M',timestamp) ORDER BY time''', (cutoff,)).fetchall()
-        hourly = conn.execute('''SELECT hour_start AS time, AVG(avg_latency_ms) AS latency,
-            MAX(max_packet_loss) AS packet_loss,
+        detailed = conn.execute('''SELECT strftime('%Y-%m-%d %H:%M:00',timestamp) AS time,
+            AVG(latency_ms) AS latency,
+            CASE WHEN SUM(COALESCE(sent_count,0))>0
+                 THEN (SUM(COALESCE(sent_count,0))-SUM(COALESCE(received_count,0)))*100.0/
+                      SUM(COALESCE(sent_count,0))
+                 ELSE AVG(packet_loss_percent) END AS packet_loss,
+            AVG(icmp_status)*100 AS availability
+            FROM metrics WHERE timestamp>=?
+            GROUP BY strftime('%Y-%m-%d %H:%M',timestamp) ORDER BY time''', (cutoff,)).fetchall()
+        hourly = conn.execute('''SELECT hour_start AS time,
+            CASE WHEN SUM(COALESCE(latency_samples,0))>0
+                 THEN SUM(COALESCE(latency_total_ms,0))/SUM(latency_samples)
+                 ELSE AVG(avg_latency_ms) END AS latency,
+            CASE WHEN SUM(COALESCE(sent_count,0))>0
+                 THEN (SUM(COALESCE(sent_count,0))-SUM(COALESCE(received_count,0)))*100.0/
+                      SUM(COALESCE(sent_count,0))
+                 WHEN SUM(COALESCE(packet_loss_samples,0))>0
+                 THEN SUM(COALESCE(packet_loss_total,0))/SUM(packet_loss_samples)
+                 ELSE MAX(max_packet_loss) END AS packet_loss,
             CASE WHEN SUM(COALESCE(up_count,0)+COALESCE(down_count,0))>0
-            THEN SUM(COALESCE(up_count,0))*100.0/SUM(COALESCE(up_count,0)+COALESCE(down_count,0)) ELSE NULL END AS availability
+                 THEN SUM(COALESCE(up_count,0))*100.0/
+                      SUM(COALESCE(up_count,0)+COALESCE(down_count,0))
+                 ELSE NULL END AS availability
             FROM metrics_hourly WHERE hour_start>=? GROUP BY hour_start ORDER BY hour_start''', (cutoff,)).fetchall()
     points = [dict(r) for r in hourly] + [dict(r) for r in detailed]
     points.sort(key=lambda p: p.get('time') or '')
