@@ -140,6 +140,17 @@ class FlaskSmokeTests(unittest.TestCase):
         self.assertEqual(admin.post("/api/devices",json=wrong_vlan).status_code,400)
         reserved = dict(payload,device_name="Reserved Gateway",ip_address="192.168.20.1")
         self.assertEqual(admin.post("/api/devices",json=reserved).status_code,409)
+        with sqlite3.connect(DB_PATH) as conn:
+            conn.execute(
+                """INSERT INTO metrics_hourly(
+                    device_id,hour_start,avg_latency_ms,max_packet_loss,up_count,down_count
+                ) VALUES (?,CURRENT_TIMESTAMP,5.0,10.0,1,0)""",
+                (device_id,),
+            )
+            conn.execute(
+                "UPDATE devices SET status='UP',last_checked_at=CURRENT_TIMESTAMP WHERE device_id=?",
+                (device_id,),
+            )
         edited = dict(payload,device_name="Lab-PC5-Updated",ip_address="192.168.20.26")
         self.assertEqual(admin.put(f"/api/devices/{device_id}",json=edited).status_code,200)
         paused = admin.post(f"/api/devices/{device_id}/active",json={"is_active":False})
@@ -153,6 +164,11 @@ class FlaskSmokeTests(unittest.TestCase):
         csv_export = admin.get("/api/export.csv")
         self.assertEqual(csv_export.status_code,200)
         self.assertIn(b"Inactive",csv_export.data)
+        csv_text = csv_export.get_data(as_text=True).lstrip("\ufeff")
+        self.assertIn(
+            "Lab-PC5-Updated,192.168.20.26,Workstation,20,Inactive,,,",
+            csv_text,
+        )
         pdf_export = admin.get("/api/report.pdf")
         self.assertEqual(pdf_export.status_code,200)
         self.assertIn(b"Inactive",pdf_export.data)
