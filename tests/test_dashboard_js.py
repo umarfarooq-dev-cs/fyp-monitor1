@@ -38,6 +38,14 @@ class DashboardTemplateTests(unittest.TestCase):
         self.assertIn("v!==null&&v!==undefined&&v!==''", source)
         self.assertIn("raw===null||raw===undefined||raw===''", source)
 
+    def test_topology_vlan_controls_are_keyboard_accessible(self):
+        source = TEMPLATE.read_text(encoding="utf-8")
+        for vlan in (10, 20, 30, 40):
+            marker = 'class="topo-node vlan v' + str(vlan) + '" role="button" tabindex="0"'
+            self.assertIn(marker, source)
+            self.assertIn("filterVlan(" + str(vlan) + ")", source)
+        self.assertIn(".topo-node.vlan:focus-visible", source)
+
     def test_performance_chart_uses_separate_percent_and_latency_axes(self):
         source = TEMPLATE.read_text(encoding="utf-8")
         self.assertIn("percent+'%'", source)
