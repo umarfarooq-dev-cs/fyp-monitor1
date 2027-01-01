@@ -70,6 +70,15 @@ CREATE TABLE metrics_hourly (
     packet_loss_samples INTEGER DEFAULT 0,
     sent_count INTEGER DEFAULT 0,
     received_count INTEGER DEFAULT 0,
+    device_sample_count INTEGER DEFAULT 0,
+    device_up_count INTEGER DEFAULT 0,
+    device_down_count INTEGER DEFAULT 0,
+    device_latency_total_ms REAL DEFAULT 0,
+    device_latency_samples INTEGER DEFAULT 0,
+    device_packet_loss_total REAL DEFAULT 0,
+    device_packet_loss_samples INTEGER DEFAULT 0,
+    device_sent_count INTEGER DEFAULT 0,
+    device_received_count INTEGER DEFAULT 0,
     UNIQUE(device_id, hour_start),
     FOREIGN KEY(device_id) REFERENCES devices(device_id) ON DELETE CASCADE
 );
