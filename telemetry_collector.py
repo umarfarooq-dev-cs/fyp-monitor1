@@ -14,6 +14,10 @@ import subprocess
 import sys
 import tempfile
 from collections import defaultdict
+from dotenv import load_dotenv
+
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+load_dotenv(os.path.join(BASE_DIR, '.env'))
 
 
 def _normalise_oid(value):
@@ -194,10 +198,24 @@ def main(argv=None):
     except Exception as exc:
         print("Telemetry collection configuration error: " + str(exc), file=sys.stderr)
         return 2
-    if os.getenv("SNMP_ARP_TABLE_CHECKS", "").strip():
-        write_json_atomic(os.getenv("ARP_OBSERVATIONS_FILE", ""), arp)
-    if os.getenv("SNMP_DHCP_LEASE_CHECKS", "").strip():
-        write_json_atomic(os.getenv("DHCP_CLIENT_OBSERVATIONS_FILE", ""), dhcp)
+    arp_configured = os.getenv("SNMP_ARP_TABLE_CHECKS", "").strip()
+    dhcp_configured = os.getenv("SNMP_DHCP_LEASE_CHECKS", "").strip()
+    arp_path = os.getenv("ARP_OBSERVATIONS_FILE", "").strip()
+    dhcp_path = os.getenv("DHCP_CLIENT_OBSERVATIONS_FILE", "").strip()
+    if arp_configured and not arp_path:
+        print("Telemetry collection configuration error: set ARP_OBSERVATIONS_FILE.", file=sys.stderr)
+        return 2
+    if dhcp_configured and not dhcp_path:
+        print("Telemetry collection configuration error: set DHCP_CLIENT_OBSERVATIONS_FILE.", file=sys.stderr)
+        return 2
+    if arp_configured:
+        if not os.path.isabs(os.path.expanduser(arp_path)):
+            arp_path = os.path.join(BASE_DIR, arp_path)
+        write_json_atomic(arp_path, arp)
+    if dhcp_configured:
+        if not os.path.isabs(os.path.expanduser(dhcp_path)):
+            dhcp_path = os.path.join(BASE_DIR, dhcp_path)
+        write_json_atomic(dhcp_path, dhcp)
     print("SNMP telemetry collection: " + str(len(arp)) + " ARP IP(s), " +
           str(len(dhcp)) + " DHCP lease(s), " + str(len(errors)) + " collector warning(s).")
     for error in errors:
