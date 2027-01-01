@@ -1148,8 +1148,16 @@ def report_pdf():
         objects.append(f'<< /Length {len(stream)} >>\\nstream\\n'.encode('latin-1') + stream + b'\\nendstream')
     objects[0] = b'<< /Type /Catalog /Pages 2 0 R >>'
     objects[1] = f"<< /Type /Pages /Kids [{' '.join(f'{page_id} 0 R' for page_id in page_ids)}] /Count {len(page_ids)} >>".encode('latin-1')
-    pdf = bytearray(b'%PDF-1.4\n')
+    info_id = len(objects) + 1
+    objects.append(
+        b'<< /Title (College Network Monitoring Report) '
+        b'/Author (Server-Installed Explainable Rule-Based Fault Diagnosis System) '
+        b'/Subject (College network health, monitoring and fault diagnosis) '
+        b'/Creator (College Network Monitoring System) >>'
+    )
+    pdf = bytearray(b'%PDF-1.4\\n')
     offsets = [0]
+   offsets = [0]
     for object_id, obj in enumerate(objects,1):
         offsets.append(len(pdf))
         pdf.extend(f'{object_id} 0 obj\n'.encode('latin-1'))
@@ -1159,7 +1167,7 @@ def report_pdf():
     pdf.extend(f'xref\n0 {len(objects)+1}\n0000000000 65535 f \n'.encode('latin-1'))
     for offset in offsets[1:]:
         pdf.extend(f'{offset:010d} 00000 n \n'.encode('latin-1'))
-    pdf.extend(f'trailer\n<< /Size {len(objects)+1} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF'.encode('latin-1'))
+    pdf.extend(f'trailer\\n<< /Size {len(objects)+1} /Root 1 0 R /Info {info_id} 0 R >>\\nstartxref\\n{xref}\\n%%EOF'.encode('latin-1'))
     response = make_response(bytes(pdf))
     response.headers['Content-Type'] = 'application/pdf'
     response.headers['Content-Disposition'] = 'attachment; filename=college_network_report.pdf'
