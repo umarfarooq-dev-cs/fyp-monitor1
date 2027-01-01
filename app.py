@@ -347,7 +347,7 @@ def api_devices():
         sql = 'SELECT * FROM devices WHERE 1=1'
         params = []
         if vlan and vlan.isdigit():
-            sql += " AND (vlan_id=? OR device_type IN ('router','core_switch'))"; params.append(int(vlan))
+            sql += " AND vlan_id=?"; params.append(int(vlan))
         if search:
             sql += ' AND (device_name LIKE ? OR ip_address LIKE ?)'
             params.extend([f'%{search}%', f'%{search}%'])
@@ -507,7 +507,7 @@ def api_logs():
         ).fetchone()[0]
         rows = conn.execute('''SELECT l.log_id AS metric_id,l.timestamp,d.device_name AS device,
             l.ip_address AS ip_address_assigned,l.vlan_id,
-            CASE WHEN l.status='UP' THEN 1 ELSE 0 END AS icmp_status,
+            CASE WHEN l.status='UP' THEN 'Online' ELSE 'Offline' END AS icmp_status,
             l.sent_count,l.received_count,ROUND(l.latency_ms,2) AS latency_ms,
             ROUND(l.packet_loss_percent,2) AS packet_loss_percent,l.message
             FROM monitoring_logs l JOIN devices d ON d.device_id=l.device_id''' + clause +
