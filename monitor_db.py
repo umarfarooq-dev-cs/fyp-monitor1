@@ -302,6 +302,7 @@ def init_db(cursor):
             'last_checked_at': 'TIMESTAMP',
         },
         'faults': {
+            'severity': 'TEXT',
             'resolved_by': 'TEXT',
             'resolution_verification': 'TEXT',
         },
