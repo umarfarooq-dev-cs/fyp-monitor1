@@ -332,7 +332,7 @@ def api_faults():
         with get_db() as conn:
             rows = conn.execute('''SELECT f.fault_id AS id, f.fault_id, f.device_id,
                 d.device_name AS device, d.device_name, d.ip_address AS ip, d.device_type,
-                f.rule_id, r.rule_name, r.severity, r.probable_cause AS description,
+                f.rule_id, r.rule_name, COALESCE(f.severity,r.severity) AS severity, r.probable_cause AS description,
                 r.probable_cause, r.recommended_action, r.verification_step,
                 f.detected_at, f.resolved_at, f.status, f.evidence
                 FROM faults f JOIN devices d ON f.device_id=d.device_id
@@ -352,7 +352,8 @@ def api_faults():
 @login_required
 def api_fault_detail(fault_id):
     with get_db() as conn:
-        row = conn.execute('''SELECT f.*,d.device_name,d.ip_address,d.device_type,r.rule_name,r.severity,
+        row = conn.execute('''SELECT f.*,d.device_name,d.ip_address,d.device_type,r.rule_name,
+            COALESCE(f.severity,r.severity) AS severity,
             r.probable_cause,r.recommended_action,r.verification_step
             FROM faults f JOIN devices d ON d.device_id=f.device_id LEFT JOIN rules r ON r.rule_id=f.rule_id
             WHERE f.fault_id=?''', (fault_id,)).fetchone()
