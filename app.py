@@ -332,6 +332,7 @@ def api_overview():
             critical = conn.execute("SELECT COUNT(*) FROM faults f LEFT JOIN rules r ON f.rule_id=r.rule_id WHERE f.status IN ('open','acknowledged') AND COALESCE(f.severity,r.severity)='Critical'").fetchone()[0]
             warning = conn.execute("SELECT COUNT(*) FROM faults f LEFT JOIN rules r ON f.rule_id=r.rule_id WHERE f.status IN ('open','acknowledged') AND COALESCE(f.severity,r.severity) IN ('Major','Minor','Warning')").fetchone()[0]
             active = conn.execute("SELECT COUNT(*) FROM faults WHERE status IN ('open','acknowledged')").fetchone()[0]
+            resolved = conn.execute("SELECT COUNT(*) FROM faults WHERE status='resolved'").fetchone()[0]
             last_checked = conn.execute('SELECT MAX(last_checked_at) FROM devices WHERE COALESCE(is_active,1)=1').fetchone()[0]
             device_hourly = conn.execute('''SELECT SUM(device_latency_total_ms),SUM(device_latency_samples)
                 FROM metrics_hourly WHERE COALESCE(device_sample_count,0)>0''').fetchone()
@@ -350,7 +351,8 @@ def api_overview():
             return jsonify({'total': total, 'online': online, 'offline': max(total-online, 0),
                             'ping_targets': int(active_targets), 'health': round(online / total * 100, 1) if total else 0,
                             'critical': critical, 'warning': warning, 'open_faults': active,
-                            'active_faults': active, 'avg_latency': round(avg, 2) if avg is not None else None,
+                            'active_faults': active, 'resolved_faults': resolved,
+                            'avg_latency': round(avg, 2) if avg is not None else None,
                             'last_updated': last_checked})
     except Exception as exc:
         logger.exception('overview failed')
