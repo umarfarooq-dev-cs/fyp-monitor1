@@ -55,20 +55,21 @@ LOCKED_TARGETS = [
     (10,'Library-PC2','192.168.30.12','pc','30'),
 ]
 
-def ping_ip_details(ip):
+def ping_ip_details(ip, count=None):
     """Ping one address and return status, average latency, loss, sent and received."""
+    count = max(1, int(count or PING_COUNT))
     try:
         is_windows = platform.system().lower() == 'windows'
         if is_windows:
-            command = ['ping', '-n', str(PING_COUNT), '-w', str(PING_TIMEOUT * 1000), ip]
+            command = ['ping', '-n', str(count), '-w', str(PING_TIMEOUT * 1000), ip]
         else:
-            command = ['ping', '-c', str(PING_COUNT), '-W', str(PING_TIMEOUT), ip]
+            command = ['ping', '-c', str(count), '-W', str(PING_TIMEOUT), ip]
         result = subprocess.run(command, capture_output=True, text=True,
-                                timeout=max(5, PING_COUNT * PING_TIMEOUT + 3))
+                                timeout=max(5, count * PING_TIMEOUT + 3))
         output = (result.stdout or '') + '\n' + (result.stderr or '')
 
         # Prefer actual packet counters and calculate loss from sent/received.
-        sent, received = PING_COUNT, 0
+        sent, received = count, 0
         unix_counts = re.search(
             r'(\d+)\s+packets transmitted,\s*(\d+)\s+(?:packets )?received',
             output, re.I)
@@ -105,7 +106,7 @@ def ping_ip_details(ip):
 
 def ping_ip(ip):
     """Backward-compatible three-value ping result for existing rule/test callers."""
-    up, latency, loss, _, _ = ping_ip_details(ip)
+    up, latency, loss, _, _ = ping_ip_details(ip, count=PING_COUNT)
     return up, latency, loss
 
 
