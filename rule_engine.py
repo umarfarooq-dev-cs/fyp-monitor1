@@ -340,18 +340,30 @@ def evaluate_rules(conn, samples, gateways, state, service_results=(), arp_map=N
         matching_web_checks=[(typ,t,st) for typ,t,st,*_ in service_results
                              if typ in ('HTTP','TCP') and matches_web_target(typ,t)]
         http_down=any(st == 'DOWN' for _,_,st in matching_web_checks)
+        tcp80_checks=[(typ,target,status) for typ,target,status in matching_web_checks
+                      if typ=='TCP' and target.rsplit(':',1)[-1].strip()== '80']
+        tcp80_down=any(status=='DOWN' for _,_,status in tcp80_checks)
         if http_down:
             p=state.setdefault(key,{'count':0}); p['count']+=1
             if p['count']>=2:
                 _record(conn,'R08',s['device_id'],f"Configured HTTP/TCP port 80 check failed for reachable host {s['ip']}",state)
-                if s['device_type']=='server': _record(conn,'R22',s['device_id'],f"ICMP succeeds for server {s['ip']} but TCP port 80 fails",state)
         elif matching_web_checks and all(st == 'UP' for _,_,st in matching_web_checks):
             state.setdefault(key,{'count':0})['count']=0
             _resolve(conn,'R08',s['device_id'])
-            if s['device_type']=='server': _resolve(conn,'R22',s['device_id'])
         else:
             # ERROR or missing check data cannot be counted as a consecutive failure.
             state.setdefault(key,{'count':0})['count']=0
+        # R22 is the specific TCP/80 case: ICMP must be fully healthy (0% loss).
+        r22_key='R22:'+str(s['ip'])
+        if tcp80_down and float(s.get('loss') or 0)==0:
+            p=state.setdefault(r22_key,{'count':0}); p['count']+=1
+            if p['count']>=2:
+                _record(conn,'R22',s['device_id'],f"ICMP succeeds with 0% loss for {s['ip']} but TCP port 80 connection fails",state)
+        elif tcp80_checks and all(status=='UP' for _,_,status in tcp80_checks) and float(s.get('loss') or 0)==0:
+            state.setdefault(r22_key,{'count':0})['count']=0
+            _resolve(conn,'R22',s['device_id'])
+        else:
+            state.setdefault(r22_key,{'count':0})['count']=0
     core_vlan_coverage={int(x['vlan']) for x in core_targets}
     if len(core_targets)==4 and core_vlan_coverage=={10,20,30,40} and all(x['up'] for x in core_targets):
         _resolve(conn,'R07',2)
