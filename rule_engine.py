@@ -260,33 +260,41 @@ def evaluate_rules(conn, samples, gateways, state, service_results=(), arp_map=N
             state.setdefault('R07:'+str(s['vlan']),{'count':0})['count']=0
     # R08/R22 service checks tied to each reachable endpoint by target string/IP.
     for s in samples:
-        if s['up']:
-            def matches_web_target(check_type, target):
-                try:
-                    if check_type == 'TCP':
-                        host, port = target.rsplit(':', 1)
-                        return host.strip('[]').lower() == str(s['ip']).lower() and int(port) == 80
-                    if check_type == 'HTTP':
-                        parsed = urlsplit(target)
-                        host = parsed.hostname
-                        return bool(parsed.scheme == 'http' and host and
-                                    host.lower() in {str(s['ip']).lower(), str(s['name']).lower()})
-                except (ValueError, TypeError):
-                    return False
+        key='R08:'+str(s['ip'])
+        if not s['up']:
+            # A host outage interrupts the consecutive HTTP-service failure streak.
+            state.setdefault(key,{'count':0})['count']=0
+            continue
+        def matches_web_target(check_type, target):
+            try:
+                if check_type == 'TCP':
+                    host, port = target.rsplit(':', 1)
+                    return host.strip('[]').lower() == str(s['ip']).lower() and int(port) == 80
+                if check_type == 'HTTP':
+                    parsed = urlsplit(target)
+                    host = parsed.hostname
+                    return bool(parsed.scheme == 'http' and host and
+                                host.lower() in {str(s['ip']).lower(), str(s['name']).lower()})
+            except (ValueError, TypeError):
                 return False
-            # Only failed HTTP checks or TCP/80 failures count. A failed SSH/other
-            # TCP port or a malformed configuration must not create an HTTP fault.
-            matching_web_checks=[(typ,t,st) for typ,t,st,*_ in service_results
-                                 if typ in ('HTTP','TCP') and matches_web_target(typ,t)]
-            http_down=any(st == 'DOWN' for _,_,st in matching_web_checks)
-            if http_down:
-                p=state.setdefault('R08:'+s['ip'],{'count':0}); p['count']+=1
-                if p['count']>=2:
-                    _record(conn,'R08',s['device_id'],f"Configured HTTP/TCP port 80 check failed for reachable host {s['ip']}",state)
-                    if s['device_type']=='server': _record(conn,'R22',s['device_id'],f"ICMP succeeds for server {s['ip']} but TCP port 80 fails",state)
-            elif matching_web_checks and all(st == 'UP' for _,_,st in matching_web_checks):
-                _resolve(conn,'R08',s['device_id'])
-                if s['device_type']=='server': _resolve(conn,'R22',s['device_id'])
+            return False
+        # Only failed HTTP checks or TCP/80 failures count. A failed SSH/other
+        # TCP port or a malformed configuration must not create an HTTP fault.
+        matching_web_checks=[(typ,t,st) for typ,t,st,*_ in service_results
+                             if typ in ('HTTP','TCP') and matches_web_target(typ,t)]
+        http_down=any(st == 'DOWN' for _,_,st in matching_web_checks)
+        if http_down:
+            p=state.setdefault(key,{'count':0}); p['count']+=1
+            if p['count']>=2:
+                _record(conn,'R08',s['device_id'],f"Configured HTTP/TCP port 80 check failed for reachable host {s['ip']}",state)
+                if s['device_type']=='server': _record(conn,'R22',s['device_id'],f"ICMP succeeds for server {s['ip']} but TCP port 80 fails",state)
+        elif matching_web_checks and all(st == 'UP' for _,_,st in matching_web_checks):
+            state.setdefault(key,{'count':0})['count']=0
+            _resolve(conn,'R08',s['device_id'])
+            if s['device_type']=='server': _resolve(conn,'R22',s['device_id'])
+        else:
+            # ERROR or missing check data cannot be counted as a consecutive failure.
+            state.setdefault(key,{'count':0})['count']=0
     core_vlan_coverage={int(x['vlan']) for x in core_targets}
     if len(core_targets)==4 and core_vlan_coverage=={10,20,30,40} and all(x['up'] for x in core_targets):
         _resolve(conn,'R07',2)
