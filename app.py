@@ -1015,7 +1015,10 @@ def api_evaluation_scenarios():
         with get_db() as conn:
             rows = conn.execute('''SELECT s.scenario_id,s.scenario_name,s.fault_type,s.start_time,s.end_time,
                 d.device_name,d.ip_address,
-                tr.outcome,tr.detected_rule_id,tr.detection_time_seconds,tr.tested_at
+                tr.outcome,tr.detected_rule_id,tr.detection_time_seconds,tr.tested_at,
+                CASE WHEN s.end_time IS NULL THEN 'In progress'
+                     WHEN tr.result_id IS NULL THEN 'Cancelled'
+                     ELSE 'Completed' END AS scenario_status
                 FROM test_scenarios s
                 LEFT JOIN devices d ON d.device_id=s.injected_device_id
                 LEFT JOIN test_results tr ON tr.scenario_id=s.scenario_id
@@ -1061,6 +1064,20 @@ def api_evaluation_start():
     return jsonify({'scenario_id':scenario_id,'device_name':device['device_name'],
                     'expected_status':expected_status,'started_at':stamp,
                     'message':'Test started. Apply the selected state in EVE-NG, wait for the monitoring poll, then complete the test.'}), 201
+
+@app.route('/api/evaluation/<int:scenario_id>/cancel', methods=['POST'])
+@admin_required
+def api_evaluation_cancel(scenario_id):
+    with get_db() as conn:
+        scenario = conn.execute('SELECT scenario_id,end_time FROM test_scenarios WHERE scenario_id=?',
+                                (scenario_id,)).fetchone()
+        if not scenario:
+            return jsonify({'error':'Evaluation test not found.'}), 404
+        if scenario['end_time']:
+            return jsonify({'error':'This evaluation test is already closed.'}), 409
+        conn.execute('UPDATE test_scenarios SET end_time=CURRENT_TIMESTAMP WHERE scenario_id=?',
+                     (scenario_id,))
+    return jsonify({'scenario_id':scenario_id,'message':'Evaluation test cancelled. No score was added.'})
 
 @app.route('/api/evaluation/<int:scenario_id>/complete', methods=['POST'])
 @admin_required
