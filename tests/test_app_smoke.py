@@ -234,6 +234,10 @@ class FlaskSmokeTests(unittest.TestCase):
         first_device = device_response.get_json()[0]
         self.assertEqual(first_device["device_type_label"], "Router")
         self.assertIn(first_device["status_label"], ("Unknown", "Online", "Offline"))
+        vlan20_devices = client.get("/api/devices?vlan=20").get_json()
+        self.assertTrue(vlan20_devices)
+        self.assertTrue(all(device["vlan_id"] == 20 for device in vlan20_devices))
+        self.assertFalse(any(device["device_type"] in ("router", "core_switch") for device in vlan20_devices))
         with sqlite3.connect(DB_PATH) as conn:
             conn.execute(
                 """INSERT INTO monitoring_logs(
@@ -254,6 +258,7 @@ class FlaskSmokeTests(unittest.TestCase):
         )
         self.assertEqual(logs.get_json()["items"][0]["sent_count"], 5)
         self.assertEqual(logs.get_json()["items"][0]["received_count"], 4)
+        self.assertEqual(logs.get_json()["items"][0]["icmp_status"], "Online")
         self.assertEqual(logs.get_json()["items"][0]["message"],
                          "ICMP reachable; 20.00% packet loss")
         section_titles = {
