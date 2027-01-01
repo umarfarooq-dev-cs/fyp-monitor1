@@ -98,8 +98,14 @@ def normalize_legacy_device_rows(cursor):
             if exists:
                 cursor.execute(f'UPDATE {table} SET {column}=? WHERE {column}=?',
                                (monitor_temp_id, monitor_id))
-        cursor.execute('UPDATE devices SET device_id=?,is_active=0 WHERE device_id=?',
-                       (monitor_temp_id, monitor_id))
+        device_columns = {row[1] for row in cursor.execute('PRAGMA table_info(devices)')}
+        if 'is_active' in device_columns:
+            cursor.execute('UPDATE devices SET device_id=?,is_active=0 WHERE device_id=?',
+                           (monitor_temp_id, monitor_id))
+        else:
+            # Older databases receive the is_active column in init_db after this migration.
+            cursor.execute('UPDATE devices SET device_id=? WHERE device_id=?',
+                           (monitor_temp_id, monitor_id))
 
     canonical_ids = {device.name: index for index, device in enumerate(DEVICES, start=1)}
     rows = cursor.execute('SELECT device_id,device_name FROM devices').fetchall()
@@ -167,8 +173,13 @@ def normalize_legacy_device_rows(cursor):
             if exists:
                 cursor.execute(f'UPDATE {table} SET {column}=? WHERE {column}=?',
                                (new_monitor_id, monitor_temp_id))
-        cursor.execute('UPDATE devices SET device_id=?,is_active=0 WHERE device_id=?',
-                       (new_monitor_id, monitor_temp_id))
+        device_columns = {row[1] for row in cursor.execute('PRAGMA table_info(devices)')}
+        if 'is_active' in device_columns:
+            cursor.execute('UPDATE devices SET device_id=?,is_active=0 WHERE device_id=?',
+                           (new_monitor_id, monitor_temp_id))
+        else:
+            cursor.execute('UPDATE devices SET device_id=? WHERE device_id=?',
+                           (new_monitor_id, monitor_temp_id))
 
     # Insert/update canonical device rows, preserving their existing history.
     for device_id, device in enumerate(DEVICES, start=1):
