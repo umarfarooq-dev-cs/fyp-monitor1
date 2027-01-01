@@ -1021,7 +1021,7 @@ def api_evaluation_start():
         stamp = conn.execute('SELECT CURRENT_TIMESTAMP').fetchone()[0]
         baseline_fault_id = conn.execute('SELECT COALESCE(MAX(fault_id),0) FROM faults WHERE device_id=?',
                                          (device_id,)).fetchone()[0]
-        scenario_name = f"{device['device_name']} {expected_status} test · {datetime.now().strftime('%Y%m%d-%H%M%S')}"
+        scenario_name = f"{device['device_name']} {expected_status} test · {datetime.now().strftime('%Y%m%d-%H%M%S-%f')}"
         conn.execute('''INSERT INTO test_scenarios
             (scenario_name,fault_type,injected_device_id,expected_rule_id,start_time,baseline_fault_id)
             VALUES (?,?,?,?,?,?)''',
