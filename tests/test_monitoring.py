@@ -76,6 +76,42 @@ class PingProbeTests(unittest.TestCase):
         self.assertEqual((device_sent, device_received), (15, 10))
         connection.close()
 
+    def test_snmp_telemetry_is_merged_with_current_successful_vlan_latency(self):
+        results = [
+            ("SNMP_INTERFACE", "GigabitEthernet0/1", "UP", 4.0, "INTERFACE_STATE=DOWN"),
+            ("SNMP_PORT_VLAN", "192.168.10.11", "UP", 5.0, "PORT_VLAN=20"),
+            ("SNMP_BROADCAST", "10", "UP", 6.0, "BROADCAST_PERCENT=62.5"),
+            ("SNMP_INTERFACE", "GigabitEthernet0/2", "ERROR", 0, "bad OID"),
+        ]
+        samples = [
+            {"vlan": 10, "up": True, "latency": 10.0},
+            {"vlan": 10, "up": True, "latency": 30.0},
+            {"vlan": 10, "up": False, "latency": None},
+            {"vlan": 20, "up": True, "latency": 15.0},
+        ]
+        interfaces, ports, broadcast = monitor_db.merge_snmp_telemetry(
+            results, samples,
+            {"existing-interface": "UP"},
+            {"192.168.20.10": 20},
+            {"30": {"percent": 5.0, "latency_ms": 12.0}},
+        )
+        self.assertEqual(interfaces, {
+            "existing-interface": "UP",
+            "GigabitEthernet0/1": "DOWN",
+        })
+        self.assertEqual(ports, {
+            "192.168.20.10": 20,
+            "192.168.10.11": 20,
+        })
+        self.assertEqual(broadcast["10"], {"percent": 62.5, "latency_ms": 20.0})
+        self.assertEqual(broadcast["30"], {"percent": 5.0, "latency_ms": 12.0})
+
+    def test_snmp_broadcast_without_successful_vlan_latency_is_not_fabricated(self):
+        results = [("SNMP_BROADCAST", "20", "UP", 5.0, "BROADCAST_PERCENT=70")]
+        samples = [{"vlan": 20, "up": False, "latency": None}]
+        _, _, broadcast = monitor_db.merge_snmp_telemetry(results, samples)
+        self.assertEqual(broadcast, {})
+
     def test_ping_many_deduplicates_targets_and_returns_each_result(self):
         def fake_ping(ip):
             return (1, 2.0, 0.0) if ip.endswith(".1") else (0, None, 100.0)
