@@ -42,6 +42,36 @@ class ServiceCheckTests(unittest.TestCase):
         self.assertEqual(results[0][0:3], ("DHCP", "192.0.2.54", "DOWN"))
         self.assertIn("dhcping", results[0][4])
 
+    def test_dhcp_uses_inform_packet_with_validated_client_identity(self):
+        config = {
+            "DHCP_SERVER": "192.0.2.54",
+            "DHCP_CLIENT_IP": "192.0.2.55",
+            "DHCP_CLIENT_MAC": "02:00:00:00:00:01",
+        }
+        with patch.dict(os.environ, config, clear=True):
+            with patch("service_checks.shutil.which", return_value="/usr/sbin/dhcping"):
+                with patch("service_checks._run_external", return_value="DHCPINFORM response received") as run:
+                    results = service_checks.run_configured_checks()
+        run.assert_called_once_with([
+            "/usr/sbin/dhcping", "-i", "-s", "192.0.2.54",
+            "-c", "192.0.2.55", "-h", "02:00:00:00:00:01",
+        ])
+        self.assertEqual(results[0][0:3], ("DHCP", "192.0.2.54", "UP"))
+
+    def test_dhcp_rejects_missing_or_invalid_client_identity(self):
+        config = {
+            "DHCP_SERVER": "192.0.2.54",
+            "DHCP_CLIENT_IP": "not-an-ip",
+            "DHCP_CLIENT_MAC": "invalid-mac",
+        }
+        with patch.dict(os.environ, config, clear=True):
+            with patch("service_checks.shutil.which", return_value="/usr/sbin/dhcping"):
+                with patch("service_checks._run_external") as run:
+                    results = service_checks.run_configured_checks()
+        run.assert_not_called()
+        self.assertEqual(results[0][0:3], ("DHCP", "192.0.2.54", "DOWN"))
+        self.assertIn("DHCPINFORM requires", results[0][4])
+
     def test_service_timeout_reads_environment_and_is_bounded(self):
         original = service_checks.TIMEOUT
         try:
