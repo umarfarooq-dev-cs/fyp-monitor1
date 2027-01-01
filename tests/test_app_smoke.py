@@ -543,7 +543,7 @@ class FlaskSmokeTests(unittest.TestCase):
             )
         logs = client.get("/api/logs?page=1&search=Lab&date=2026-12-27")
         self.assertEqual(logs.status_code, 200)
-        self.assertEqual(logs.get_json()["per_page"], 20)
+        self.assertEqual(logs.get_json()["per_page"], 64)
         self.assertIn("items", logs.get_json())
         self.assertEqual(
             [column["key"] for column in logs.get_json()["columns"]],
