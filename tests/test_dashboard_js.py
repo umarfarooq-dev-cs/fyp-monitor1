@@ -38,6 +38,13 @@ class DashboardTemplateTests(unittest.TestCase):
         self.assertIn("v!==null&&v!==undefined&&v!==''", source)
         self.assertIn("raw===null||raw===undefined||raw===''", source)
 
+    def test_performance_chart_uses_separate_percent_and_latency_axes(self):
+        source = TEMPLATE.read_text(encoding="utf-8")
+        self.assertIn("percent+'%'", source)
+        self.assertIn("latencyMax.toFixed", source)
+        self.assertIn("right axis", source)
+        self.assertIn("toLocaleString", source)
+
     def test_dashboard_log_status_and_scan_feedback_use_api_labels(self):
         source = TEMPLATE.read_text(encoding="utf-8")
         self.assertIn("r.icmp_status??'—'", source)
