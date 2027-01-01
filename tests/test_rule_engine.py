@@ -1034,3 +1034,35 @@ def test_service_extensions_do_not_duplicate_http_rules_or_accumulate_across_hos
 
 
 test_service_extensions_do_not_duplicate_http_rules_or_accumulate_across_host_outage()
+
+
+def test_r08_error_and_host_outage_break_consecutive_failure_streak():
+    c=sqlite3.connect(':memory:'); c.execute('PRAGMA foreign_keys=ON')
+    c.executescript(schema); c.executescript(seed); _insert_rule_test_devices(c)
+    sample={'device_id':3,'name':'Admin-PC1','ip':'192.168.10.11','device_type':'pc',
+            'vlan':10,'up':True,'status':'UP','latency':10,'loss':0,'gateway_up':True}
+    gateways={'10':True,'20':True,'30':True,'40':True}
+    state={}
+    down=('HTTP','http://192.168.10.11/health','DOWN',1,'503')
+    error=('HTTP','http://192.168.10.11/health','ERROR',0,'local check error')
+    evaluate_rules(c,[sample],gateways,state,[down])
+    evaluate_rules(c,[sample],gateways,state,[error])
+    evaluate_rules(c,[sample],gateways,state,[down])
+    active=c.execute("SELECT COUNT(*) FROM faults WHERE rule_id='R08' AND status IN ('open','acknowledged')").fetchone()[0]
+    if active:
+        raise AssertionError('An ERROR poll must break the R08 consecutive failure streak')
+    sample.update(up=False,status='DOWN')
+    evaluate_rules(c,[sample],gateways,state,[down])
+    sample.update(up=True,status='UP')
+    evaluate_rules(c,[sample],gateways,state,[down])
+    active=c.execute("SELECT COUNT(*) FROM faults WHERE rule_id='R08' AND status IN ('open','acknowledged')").fetchone()[0]
+    if active:
+        raise AssertionError('A host outage must break the R08 consecutive failure streak')
+    evaluate_rules(c,[sample],gateways,state,[down])
+    active=c.execute("SELECT COUNT(*) FROM faults WHERE rule_id='R08' AND status IN ('open','acknowledged')").fetchone()[0]
+    if active != 1:
+        raise AssertionError('R08 must fire after two consecutive failed HTTP checks on a reachable host')
+    print('R08 consecutive-failure reset on ERROR/host outage: PASS')
+
+
+test_r08_error_and_host_outage_break_consecutive_failure_streak()
