@@ -398,6 +398,9 @@ def test_r06_root_uplink_requires_full_recovery_before_resolution():
     def active():
         return c.execute("SELECT COUNT(*) FROM faults WHERE rule_id='R06' AND status IN ('open','acknowledged')").fetchone()[0]
     if active()!=1: raise AssertionError('R06 should fire when all four gateways and endpoints are down')
+    child_alerts=c.execute("SELECT COUNT(*) FROM faults WHERE rule_id='R01' AND status IN ('open','acknowledged')").fetchone()[0]
+    if child_alerts:
+        raise AssertionError('R06 must suppress child R01 alerts during a root-uplink outage')
     partial={'10':True,'20':False,'30':False,'40':False}
     evaluate_rules(c,endpoints,partial,state)
     if active()!=1: raise AssertionError('One recovered gateway must not clear the root-uplink fault')
@@ -421,6 +424,9 @@ def test_r09_vlan_wide_fault_needs_all_targets_recovered():
     def active():
         return c.execute("SELECT COUNT(*) FROM faults WHERE rule_id='R09' AND status IN ('open','acknowledged')").fetchone()[0]
     if active()!=1: raise AssertionError('R09 should fire when all VLAN targets are down')
+    child_alerts=c.execute("SELECT COUNT(*) FROM faults WHERE rule_id='R01' AND status IN ('open','acknowledged')").fetchone()[0]
+    if child_alerts:
+        raise AssertionError('R09 must suppress child R01 alerts in the failed VLAN')
     evaluate_rules(c,[dict(samples[0],up=True,status='UP'),samples[1],samples[2]],gateways,state)
     if active()!=1: raise AssertionError('A single recovered target must not clear a VLAN-wide fault')
     evaluate_rules(c,[dict(x,up=True,status='UP',latency=10,loss=0) for x in samples],gateways,state)
