@@ -1,6 +1,6 @@
 # Proposal-aligned R01-R25 implementation
 
-`rule_engine.py` contains the executable conditions for all 25 rules from Appendix C of `FYP_Proposal_Corrected_12Devices_17Targets.docx`. `seed-rules.sql` now uses the proposal's rule names, thresholds, severities, causes, actions and verification wording. The rule engine records evidence in `faults`, `fault_history` and `rule_firings`.
+`rule_engine.py` contains the executable conditions for all 25 rules from Appendix C of `FYP_Proposal_Final.docx`. `seed-rules.sql` now uses the proposal's rule names, thresholds, severities, causes, actions and verification wording. The rule engine records evidence in `faults`, `fault_history` and `rule_firings`.
 
 ## Inputs that are collected by the monitor now
 
@@ -19,13 +19,23 @@ The rule conditions are implemented, but these rules cannot be validated live wi
 
 - R19: router CPU percentage from a supported SNMP CPU OID/collector.
 - R20: configure `SNMP_INTERFACE_CHECKS` with the relevant IF-MIB `ifOperStatus` OIDs; vendor/model support and interface index mapping still need lab verification.
-- R23: configure `SNMP_BROADCAST_CHECKS` with a vendor-specific OID that returns broadcast percentage; the monitor combines it with current measured per-VLAN latency.
+- R23: configure `SNMP_BROADCAST_CHECKS` with a vendor-specific OID that returns broadcast percentage; the monitor requires complete, current same-VLAN target samples and checks that every monitored device exceeds 200 ms before the two-poll rule can fire.
 - R24: configure `SNMP_PORT_VLAN_CHECKS` with the switch's actual access-port VLAN OID and endpoint-IP mapping.
-- R03/R21: cross-VLAN and intra-VLAN probe targets must be configured.
+- R03/R21: cross-VLAN and intra-VLAN probe targets must be configured. R03 also requires the configured VLAN gateways to be healthy before attributing a failed cross-VLAN probe to routing.
 - R18: a real DHCP client/lease observation is stronger than a DHCPINFORM service probe; APIPA observations must be supplied by a client-side collector.
 - R16: configure `ARP_OBSERVATIONS_FILE` with fresh observations collected from the relevant VLANs/switches. The built-in local ARP cache is only a fallback and cannot see every VLAN. The JSON input is validated but does not itself collect switch data.
 
 Optional collector inputs are documented in `.env.example`. Empty/missing telemetry is treated as unavailable, never as a successful measurement. The system remains advise-only and does not execute network repairs.
+
+
+## Proposal-alignment corrections
+
+- R09 uses the proposal's immediate VLAN-wide failure condition; it does not wait three polls.
+- R10 is Admin VLAN Isolation: only VLAN 10 is down for three consecutive polls while the other VLANs remain UP. Device-recovery timeline entries are lifecycle events, not R10 rule firings.
+- R13 uses the proposal's immediate Server Room Failure condition for the VLAN 40 gateway, core-switch SVI and Server-PC.
+- R17 requires the configured DNS server IP to remain reachable by ICMP while the DNS lookup fails for two polls.
+- R21 requires a reachable cross-VLAN path plus the proposal's inter-/intra-VLAN latency thresholds.
+- R23 requires broadcast traffic above 50% and latency above 200 ms on every monitored device in that VLAN for two consecutive polls.
 
 ## Synthetic rule tests
 
