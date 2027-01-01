@@ -190,26 +190,20 @@ def write_json_atomic(path, value):
             os.unlink(temp_path)
 
 
-def main(argv=None):
-    parser = argparse.ArgumentParser(description="Collect configured read-only SNMP ARP and DHCP table observations.")
-    parser.add_argument("--once", action="store_true", help="perform one collection cycle (default)")
-    args = parser.parse_args(argv)
-    del args
-    try:
-        arp, dhcp, errors = collect_from_environment()
-    except Exception as exc:
-        print("Telemetry collection configuration error: " + str(exc), file=sys.stderr)
-        return 2
-    arp_configured = os.getenv("SNMP_ARP_TABLE_CHECKS", "").strip()
-    dhcp_configured = os.getenv("SNMP_DHCP_LEASE_CHECKS", "").strip()
-    arp_path = os.getenv("ARP_OBSERVATIONS_FILE", "").strip()
-    dhcp_path = os.getenv("DHCP_CLIENT_OBSERVATIONS_FILE", "").strip()
+def refresh_configured_telemetry(env=None, runner=subprocess.run, which=shutil.which):
+    """Refresh configured JSON observations; safe to call once per monitor poll."""
+    env = os.environ if env is None else env
+    arp_configured = str(env.get("SNMP_ARP_TABLE_CHECKS", "")).strip()
+    dhcp_configured = str(env.get("SNMP_DHCP_LEASE_CHECKS", "")).strip()
+    if not arp_configured and not dhcp_configured:
+        return {"arp_ips": 0, "dhcp_leases": 0, "errors": []}
+    arp, dhcp, errors = collect_from_environment(env, runner=runner, which=which)
+    arp_path = str(env.get("ARP_OBSERVATIONS_FILE", "")).strip()
+    dhcp_path = str(env.get("DHCP_CLIENT_OBSERVATIONS_FILE", "")).strip()
     if arp_configured and not arp_path:
-        print("Telemetry collection configuration error: set ARP_OBSERVATIONS_FILE.", file=sys.stderr)
-        return 2
+        raise ValueError("Set ARP_OBSERVATIONS_FILE for configured SNMP_ARP_TABLE_CHECKS")
     if dhcp_configured and not dhcp_path:
-        print("Telemetry collection configuration error: set DHCP_CLIENT_OBSERVATIONS_FILE.", file=sys.stderr)
-        return 2
+        raise ValueError("Set DHCP_CLIENT_OBSERVATIONS_FILE for configured SNMP_DHCP_LEASE_CHECKS")
     if arp_configured:
         if not os.path.isabs(os.path.expanduser(arp_path)):
             arp_path = os.path.join(BASE_DIR, arp_path)
@@ -218,11 +212,24 @@ def main(argv=None):
         if not os.path.isabs(os.path.expanduser(dhcp_path)):
             dhcp_path = os.path.join(BASE_DIR, dhcp_path)
         write_json_atomic(dhcp_path, dhcp)
-    print("SNMP telemetry collection: " + str(len(arp)) + " ARP IP(s), " +
-          str(len(dhcp)) + " DHCP lease(s), " + str(len(errors)) + " collector warning(s).")
-    for error in errors:
+    return {"arp_ips": len(arp), "dhcp_leases": len(dhcp), "errors": errors}
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description="Collect configured read-only SNMP ARP and DHCP table observations.")
+    parser.add_argument("--once", action="store_true", help="perform one collection cycle (default)")
+    parser.parse_args(argv)
+    try:
+        summary = refresh_configured_telemetry()
+    except Exception as exc:
+        print("Telemetry collection configuration error: " + str(exc), file=sys.stderr)
+        return 2
+    print("SNMP telemetry collection: " + str(summary["arp_ips"]) + " ARP IP(s), " +
+          str(summary["dhcp_leases"]) + " DHCP lease(s), " +
+          str(len(summary["errors"])) + " collector warning(s).")
+    for error in summary["errors"]:
         print("WARNING: " + error, file=sys.stderr)
-    return 1 if errors else 0
+    return 1 if summary["errors"] else 0
 
 
 if __name__ == "__main__":
