@@ -649,11 +649,53 @@ def report_pdf():
 @app.route('/api/export.csv')
 @login_required
 def export_csv():
-    output = io.StringIO(); writer = csv.writer(output)
-    writer.writerow(['Device ID','Device Name','IP Address','Device Type','VLAN','Status'])
+    output = io.StringIO()
+    writer = csv.writer(output)
+    writer.writerow([
+        'Device Name', 'IP Address', 'Type', 'VLAN', 'Status',
+        'Latency (ms)', 'Packet Loss (%)', 'Last Checked'
+    ])
     with get_db() as conn:
-        rows = conn.execute('SELECT device_id,device_name,ip_address,device_type,vlan_id,status FROM devices ORDER BY device_id').fetchall()
-        for row in rows: writer.writerow(list(row))
+        rows = conn.execute('''
+            SELECT d.device_name, d.ip_address, d.device_type, d.vlan_id, d.status,
+                (SELECT CASE
+                    WHEN COALESCE(mh.device_latency_samples,0)>0
+                    THEN mh.device_latency_total_ms/mh.device_latency_samples
+                    WHEN COALESCE(mh.latency_samples,0)>0
+                    THEN mh.latency_total_ms/mh.latency_samples
+                    ELSE mh.avg_latency_ms END
+                 FROM metrics_hourly mh WHERE mh.device_id=d.device_id
+                 ORDER BY mh.hour_start DESC LIMIT 1) AS latency_ms,
+                (SELECT CASE
+                    WHEN COALESCE(mh.device_sent_count,0)>0
+                    THEN (mh.device_sent_count-mh.device_received_count)*100.0/mh.device_sent_count
+                    WHEN COALESCE(mh.sent_count,0)>0
+                    THEN (mh.sent_count-mh.received_count)*100.0/mh.sent_count
+                    WHEN COALESCE(mh.device_packet_loss_samples,0)>0
+                    THEN mh.device_packet_loss_total/mh.device_packet_loss_samples
+                    WHEN COALESCE(mh.packet_loss_samples,0)>0
+                    THEN mh.packet_loss_total/mh.packet_loss_samples
+                    ELSE mh.max_packet_loss END
+                 FROM metrics_hourly mh WHERE mh.device_id=d.device_id
+                 ORDER BY mh.hour_start DESC LIMIT 1) AS packet_loss,
+                COALESCE(d.last_checked_at,
+                    (SELECT MAX(m.timestamp) FROM metrics m WHERE m.device_id=d.device_id),
+                    (SELECT MAX(mh.hour_start) FROM metrics_hourly mh WHERE mh.device_id=d.device_id)
+                ) AS last_checked
+            FROM devices d ORDER BY d.device_id
+        ''').fetchall()
+        for row in rows:
+            raw_status = str(row['status'] or '').upper()
+            status = 'Online' if raw_status in ('UP', 'ONLINE', 'ON') else (
+                'Offline' if raw_status in ('DOWN', 'OFFLINE') else 'Unknown'
+            )
+            device_type = str(row['device_type'] or 'Unknown').replace('_', ' ').title()
+            latency = round(float(row['latency_ms']), 2) if row['latency_ms'] is not None else ''
+            packet_loss = round(float(row['packet_loss']), 2) if row['packet_loss'] is not None else ''
+            writer.writerow([
+                row['device_name'], row['ip_address'], device_type, row['vlan_id'],
+                status, latency, packet_loss, row['last_checked'] or ''
+            ])
     response = make_response('\ufeff' + output.getvalue())
     response.headers['Content-Type'] = 'text/csv; charset=utf-8'
     response.headers['Content-Disposition'] = 'attachment; filename=college_network_devices.csv'
