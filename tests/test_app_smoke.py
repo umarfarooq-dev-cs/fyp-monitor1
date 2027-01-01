@@ -375,6 +375,26 @@ class FlaskSmokeTests(unittest.TestCase):
                     "UPDATE devices SET status='UNKNOWN',last_checked_at=NULL WHERE device_id=5"
                 )
 
+    def test_overview_never_uses_fault_only_metrics_as_network_latency(self):
+        with sqlite3.connect(DB_PATH) as conn:
+            cursor = conn.execute(
+                "INSERT INTO metrics(device_id,icmp_status,latency_ms,packet_loss_percent,sent_count,received_count) "
+                "VALUES (5,0,999.0,100.0,5,0)"
+            )
+            metric_id = cursor.lastrowid
+        try:
+            client = app.test_client()
+            with client.session_transaction() as session:
+                session["user_id"] = 999
+                session["username"] = "analytics-test"
+                session["role"] = "admin"
+            response = client.get("/api/overview")
+            self.assertEqual(response.status_code, 200)
+            self.assertIsNone(response.get_json()["avg_latency"])
+        finally:
+            with sqlite3.connect(DB_PATH) as conn:
+                conn.execute("DELETE FROM metrics WHERE metric_id=?", (metric_id,))
+
     def test_graph_uses_complete_device_level_poll_logs_without_fault_bias(self):
         timestamp = datetime.utcnow().strftime("%Y-%m-%d %H:%M:%S")
         with sqlite3.connect(DB_PATH) as conn:
