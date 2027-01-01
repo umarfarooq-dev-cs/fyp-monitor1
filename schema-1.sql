@@ -111,6 +111,8 @@ CREATE TABLE faults (
     status VARCHAR(15) CHECK(status IN ('open','acknowledged','resolved','reopened')),
     detected_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     resolved_at TIMESTAMP,
+    resolved_by TEXT,
+    resolution_verification TEXT,
     evidence TEXT,
     FOREIGN KEY(device_id) REFERENCES devices(device_id),
     FOREIGN KEY(rule_id) REFERENCES rules(rule_id)
