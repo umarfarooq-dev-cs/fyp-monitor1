@@ -534,6 +534,13 @@ def api_acknowledge(fault_id):
 @admin_required
 def api_resolve(fault_id):
     with get_db() as conn:
+        # Apply the two additive fields here as well, so the first manual
+        # resolution works even if the monitor service has not polled yet.
+        fault_columns = {row[1] for row in conn.execute('PRAGMA table_info(faults)')}
+        if 'resolved_by' not in fault_columns:
+            conn.execute('ALTER TABLE faults ADD COLUMN resolved_by TEXT')
+        if 'resolution_verification' not in fault_columns:
+            conn.execute('ALTER TABLE faults ADD COLUMN resolution_verification TEXT')
         fault = conn.execute('''SELECT f.fault_id,f.device_id,f.rule_id,f.detected_at,
                 d.device_name,d.ip_address,d.vlan_id
             FROM faults f JOIN devices d ON d.device_id=f.device_id
