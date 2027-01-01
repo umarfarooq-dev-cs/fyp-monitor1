@@ -297,6 +297,9 @@ def init_db(cursor):
     normalize_legacy_device_rows(cursor)
     # Additive migrations keep existing monitoring history and never reset the DB.
     migrations = {
+        'devices': {
+            'last_checked_at': 'TIMESTAMP',
+        },
         'metrics': {
             'sent_count': 'INTEGER',
             'received_count': 'INTEGER',
@@ -406,7 +409,7 @@ def main():
         ) if received_for_latency else None
         device_up = all(results)
         hourly(cursor,device_id,device_up,device_latency,device_loss,sent_total,received_total)
-        cursor.execute('UPDATE devices SET status=? WHERE device_id=?',
+        cursor.execute('UPDATE devices SET status=?,last_checked_at=CURRENT_TIMESTAMP WHERE device_id=?',
                        ('UP' if device_up else 'DOWN',device_id))
         if device_up:
             resolve_all(cursor,device_id)
