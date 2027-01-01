@@ -14,6 +14,7 @@ from flask import (Flask, jsonify, render_template, render_template_string,
                    request, redirect, url_for, session, flash, make_response)
 from flask_wtf.csrf import CSRFProtect
 from dotenv import load_dotenv
+from monitor_db import ping_ip_details
 try:
     import bcrypt
 except ImportError:
@@ -533,19 +534,63 @@ def api_acknowledge(fault_id):
 @admin_required
 def api_resolve(fault_id):
     with get_db() as conn:
-        cur = conn.execute("UPDATE faults SET status='resolved',resolved_at=CURRENT_TIMESTAMP WHERE fault_id=? AND status IN ('open','acknowledged')", (fault_id,))
-        if cur.rowcount == 0:
-            return jsonify({'error':'Fault ID not found'}), 404
-        fault = conn.execute('SELECT device_id,rule_id,detected_at FROM faults WHERE fault_id=?', (fault_id,)).fetchone()
+        fault = conn.execute('''SELECT f.fault_id,f.device_id,f.rule_id,f.detected_at,
+                d.device_name,d.ip_address,d.vlan_id
+            FROM faults f JOIN devices d ON d.device_id=f.device_id
+            WHERE f.fault_id=? AND f.status IN ('open','acknowledged')''',
+            (fault_id,)).fetchone()
+        if fault is None:
+            return jsonify({'error':'Fault ID not found or already resolved'}), 404
+
+        device_ip = str(fault['ip_address'])
+        gateway_ip = f"192.168.{int(fault['vlan_id'])}.1"
+        try:
+            device_result = ping_ip_details(device_ip, count=3)
+            device_reachable = bool(device_result[4] > 0)
+            gateway_reachable = None
+            if gateway_ip != device_ip:
+                gateway_result = ping_ip_details(gateway_ip, count=1)
+                gateway_reachable = bool(gateway_result[4] > 0)
+        except Exception:
+            logger.exception('fault resolution verification failed for fault %s', fault_id)
+            return jsonify({'error':'Verification scan failed. Fault remains open.'}), 503
+
+        if not device_reachable:
+            if gateway_reachable:
+                message = f"{fault['device_name']} is still unreachable. Fault cannot be resolved yet."
+                return jsonify({'error':message,'verification':'Device unreachable; VLAN gateway reachable.'}), 409
+
+            diagnosis = (
+                f"Gateway Unreachable: {fault['device_name']} ({device_ip}) and "
+                f"VLAN {fault['vlan_id']} gateway ({gateway_ip}) did not respond "
+                "during resolution verification."
+            )
+            conn.execute("UPDATE faults SET rule_id='R02',evidence=? WHERE fault_id=? "
+                         "AND status IN ('open','acknowledged')", (diagnosis,fault_id))
+            conn.execute("INSERT INTO fault_history(device_id,severity,message) VALUES (?,'Critical',?)",
+                         (fault['device_id'],diagnosis))
+            return jsonify({'error':diagnosis,'verification':'Device and VLAN gateway unreachable.'}), 409
+
         try:
             detected = datetime.fromisoformat(str(fault['detected_at']).replace('Z',''))
             seconds = max(0,int((datetime.now()-detected).total_seconds()))
         except Exception:
             seconds = 0
         duration = f'{seconds // 60} min {seconds % 60} sec'
+        gateway_text = (
+            f"VLAN gateway {gateway_ip} replied to 1 verification ping."
+            if gateway_reachable else "No separate gateway check was required for this device."
+        )
+        verification = f"Device {device_ip} replied to 3 verification pings. {gateway_text}"
+        conn.execute('''UPDATE faults SET status='resolved',resolved_at=CURRENT_TIMESTAMP,
+            resolved_by=?,resolution_verification=?
+            WHERE fault_id=? AND status IN ('open','acknowledged')''',
+            (session.get('username','admin'),verification,fault_id))
+        if conn.total_changes == 0:
+            return jsonify({'error':'Fault state changed; refresh and try again.'}), 409
         conn.execute("INSERT INTO fault_history(device_id,severity,message) VALUES (?,'Info',?)",
-                     (fault['device_id'], f"Manually resolved in {duration} - Fault {fault['rule_id']} (R10)"))
-    return jsonify({'status':'resolved','id':fault_id})
+                     (fault['device_id'], f"Manually resolved in {duration} - {verification}"))
+    return jsonify({'status':'resolved','id':fault_id,'verification':verification})
 
 @app.route('/api/scan', methods=['POST'])
 @admin_required
