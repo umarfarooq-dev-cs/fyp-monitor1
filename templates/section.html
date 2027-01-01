@@ -20,7 +20,9 @@
   <a href="{{ url_for('faults_page') }}" class="{{ 'active' if page == 'faults' else '' }}"><span>⚠</span> Faults</a>
   <a href="{{ url_for('reports_page') }}" class="{{ 'active' if page == 'reports' else '' }}"><span>▤</span> Reports</a>
   <a href="{{ url_for('evaluation_page') }}" class="{{ 'active' if page == 'evaluation' else '' }}"><span>◎</span> Evaluation</a>
+  <a href="{{ url_for('services_page') }}" class="{{ 'active' if page == 'services' else '' }}"><span>◉</span> Services</a>
   <a href="{{ url_for('logs_page') }}" class="{{ 'active' if page == 'logs' else '' }}"><span>◷</span> Logs</a>
+  <a href="{{ url_for('settings_page') }}" class="{{ 'active' if page == 'settings' else '' }}"><span>⚙</span> Settings</a>
  </nav>
  <div class="side-bottom"><span class="live"></span>Monitoring service<br><small>Server polling: <span id="sectionServerPoll">Loading…</span> seconds</small></div>
 </aside>
@@ -77,6 +79,29 @@
  <div class="panel-head"><h2>Evaluation Test History</h2><button class="btn" onclick="loadEvaluation()">Refresh</button></div>
  <div class="table-wrap"><table><thead><tr><th>Test</th><th>Device</th><th>Expected state</th><th>Result</th><th>Detection time</th><th>Started</th><th>Completed</th></tr></thead>
  <tbody id="evalRows"><tr><td colspan="7">Loading evaluation history…</td></tr></tbody></table></div>
+</section>
+{% elif page == 'services' %}
+<section class="panel">
+ <div class="panel-head"><h2>Configured Service Checks</h2><button class="btn primary" id="serviceRefresh" onclick="refreshServiceChecks()">Refresh Checks</button></div>
+ <p class="muted">Checks are run only for explicitly configured lab services. Optional checks may include TCP, HTTP/HTTPS, DNS, DHCP and SNMP.</p>
+ <p id="serviceMessage" class="empty" role="status">Loading service-check history…</p>
+ <div class="table-wrap"><table><thead><tr><th>Service</th><th>Target</th><th>Status</th><th>Response</th><th>Last checked</th><th>Result details</th></tr></thead>
+ <tbody id="serviceRows"><tr><td colspan="6">Loading…</td></tr></tbody></table></div>
+</section>
+{% elif page == 'settings' %}
+<section class="panel">
+ <div class="panel-head"><h2>Monitoring Schedule</h2><span class="pill">Server controlled</span></div>
+ <div class="kpis"><div class="kpi"><small>Server polling interval</small><strong id="settingsServerPoll">—</strong><small>Read-only monitoring schedule</small></div><div class="kpi"><small>Browser refresh</small><strong id="settingsBrowserCurrent">30 sec</strong><small>Applies to dashboard and analytics</small></div></div>
+ <p class="muted">The server polling interval is controlled by the deployed monitoring service. Browser refresh changes only how often this browser refreshes dashboard information; it does not trigger a network scan.</p>
+ <div class="toolbar"><label for="settingsBrowserRefresh">Browser refresh interval</label><select id="settingsBrowserRefresh"><option value="15">15 seconds</option><option value="30">30 seconds (recommended)</option><option value="60">60 seconds</option><option value="120">120 seconds</option></select><button class="btn primary" id="settingsSave" onclick="saveBrowserSettings()">Save Preference</button><button class="btn" onclick="resetBrowserSettings()">Reset to Default</button></div>
+ <p id="settingsMessage" class="empty" role="status">Your preference is stored in this browser only.</p>
+</section>
+<section class="panel">
+ <div class="panel-head"><h2>System Information</h2></div>
+ <p><b>Monitoring mode:</b> Server-installed background monitoring</p>
+ <p><b>Network targets:</b> 11 devices and 17 approved ping targets</p>
+ <p><b>Service checks:</b> Optional and limited to configured lab targets</p>
+ <p><b>SNMP:</b> Optional; not required for ICMP monitoring</p>
 </section>
 {% endif %}
 </div>
@@ -147,6 +172,43 @@ async function completeEvaluation(){
  finally{button.textContent='Complete Test';button.disabled=!activeEvaluationId;}
 }
 if(PAGE==='evaluation')loadEvaluation();
+async function loadServiceChecks(){
+ const message=document.getElementById('serviceMessage'),rows=document.getElementById('serviceRows');
+ try{
+  const data=await api('/api/service-checks');
+  if(!data.length){message.textContent='No service checks are configured yet.';rows.innerHTML='<tr><td colspan="6">No service-check results available.</td></tr>';return;}
+  message.textContent='Showing '+data.length+' recent service-check result(s).';
+  rows.innerHTML=data.map(x=>{const state=String(x.status||'').toUpperCase();const cls=state==='UP'?'status':state==='DOWN'?'status down':'status unknown';return '<tr><td><b>'+esc(x.service_label)+'</b></td><td>'+esc(x.target)+'</td><td class="'+cls+'">'+esc(x.status_label)+'</td><td>'+esc(x.response_label)+'</td><td>'+esc(x.checked_at)+'</td><td>'+esc(x.details||'No additional details')+'</td></tr>';}).join('');
+ }catch(e){message.textContent='Service-check history could not be loaded: '+e.message;rows.innerHTML='<tr><td colspan="6">Please refresh or contact the system administrator.</td></tr>';}
+}
+async function refreshServiceChecks(){
+ const button=document.getElementById('serviceRefresh'),message=document.getElementById('serviceMessage');
+ button.disabled=true;button.textContent='Running checks…';message.textContent='Running the configured monitoring checks. Please wait…';
+ try{const result=await api('/api/scan',{method:'POST'});message.textContent=result.message||'Monitoring checks completed.';await loadServiceChecks();}
+ catch(e){message.textContent=e.message;}
+ finally{button.disabled=false;button.textContent='Refresh Checks';}
+}
+async function loadSettingsPage(){
+ try{
+  const d=await api('/api/settings'),poll=document.getElementById('settingsServerPoll');
+  poll.textContent=d.server_poll_interval+' sec';
+  const options=d.browser_refresh_options||[15,30,60,120];const select=document.getElementById('settingsBrowserRefresh');
+  const stored=Number(localStorage.getItem('fypDashboardRefreshSeconds'));const value=options.includes(stored)?stored:30;
+  select.value=String(value);document.getElementById('settingsBrowserCurrent').textContent=value+' sec';
+  document.getElementById('settingsMessage').textContent='Current preference: '+value+' seconds. This setting is saved in this browser.';
+ }catch(e){document.getElementById('settingsMessage').textContent='Settings could not be loaded: '+e.message;}
+}
+function saveBrowserSettings(){
+ const value=Number(document.getElementById('settingsBrowserRefresh').value);
+ try{localStorage.setItem('fypDashboardRefreshSeconds',String(value));document.getElementById('settingsBrowserCurrent').textContent=value+' sec';document.getElementById('settingsMessage').textContent='Saved. Dashboard and analytics will use '+value+' second browser refresh intervals.';}
+ catch(e){document.getElementById('settingsMessage').textContent='Browser storage is unavailable; the preference could not be saved.';}
+}
+function resetBrowserSettings(){
+ try{localStorage.removeItem('fypDashboardRefreshSeconds');document.getElementById('settingsBrowserRefresh').value='30';document.getElementById('settingsBrowserCurrent').textContent='30 sec';document.getElementById('settingsMessage').textContent='Preference reset to the recommended 30 seconds.';}
+ catch(e){document.getElementById('settingsMessage').textContent='Browser storage is unavailable; the preference could not be reset.';}
+}
+if(PAGE==='services')loadServiceChecks();
+if(PAGE==='settings')loadSettingsPage();
 async function loadSectionSettings(){try{const d=await api('/api/settings');document.getElementById('sectionServerPoll').textContent=d.server_poll_interval;}catch(e){document.getElementById('sectionServerPoll').textContent='Unavailable';}}
 loadSectionSettings();
 </script>
