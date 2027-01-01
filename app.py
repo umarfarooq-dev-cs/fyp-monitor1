@@ -931,7 +931,7 @@ def report_pdf():
     if fault_clauses:
         fault_sql += ' WHERE ' + ' AND '.join(fault_clauses)
     fault_sql += ' ORDER BY f.detected_at DESC LIMIT 100'
-    metric_sql = 'SELECT MIN(ts), MAX(ts) FROM (SELECT timestamp AS ts FROM metrics UNION ALL SELECT hour_start AS ts FROM metrics_hourly)'
+    metric_sql = 'SELECT MIN(ts), MAX(ts) FROM (SELECT timestamp AS ts FROM monitoring_logs UNION ALL SELECT timestamp AS ts FROM metrics UNION ALL SELECT hour_start AS ts FROM metrics_hourly)'
     if metric_clauses:
         metric_sql += ' WHERE ' + ' AND '.join(metric_clauses)
 
