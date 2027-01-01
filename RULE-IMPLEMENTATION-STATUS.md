@@ -32,7 +32,9 @@ Optional collector inputs are documented in `.env.example`. Empty/missing teleme
 
 - R09 uses the proposal's immediate VLAN-wide failure condition; it does not wait three polls.
 - R06 and R09 have priority over child R01 diagnoses: new child alerts are suppressed, and any already-open R01 child fault is closed with an explicit `Fault Suppressed` history event and a schema-compatible `not_fired` rule-firing record whose details identify the higher-priority suppression.
+- R01 requires exactly 100% packet loss for three consecutive polls and a reachable same-VLAN gateway; a generic DOWN status alone is insufficient.
 - R10 is Admin VLAN Isolation: only VLAN 10 is down for three consecutive polls while the other VLANs remain UP. Device-recovery timeline entries are lifecycle events, not R10 rule firings.
+- R14 is restricted to end-device link-state flapping; router/switch interface flapping is handled separately by R20.
 - R13 uses the proposal's immediate Server Room Failure condition for the VLAN 40 gateway, core-switch SVI and Server-PC.
 - R17 requires the configured DNS server IP to remain reachable by ICMP while the DNS lookup fails for two polls.
 - R21 requires a reachable cross-VLAN path plus the proposal's inter-/intra-VLAN latency thresholds.
