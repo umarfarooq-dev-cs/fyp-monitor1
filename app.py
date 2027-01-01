@@ -538,6 +538,8 @@ def api_resolve(fault_id):
         # Apply the two additive fields here as well, so the first manual
         # resolution works even if the monitor service has not polled yet.
         fault_columns = {row[1] for row in conn.execute('PRAGMA table_info(faults)')}
+        if 'severity' not in fault_columns:
+            conn.execute('ALTER TABLE faults ADD COLUMN severity TEXT')
         if 'resolved_by' not in fault_columns:
             conn.execute('ALTER TABLE faults ADD COLUMN resolved_by TEXT')
         if 'resolution_verification' not in fault_columns:
@@ -573,7 +575,7 @@ def api_resolve(fault_id):
                 f"VLAN {fault['vlan_id']} gateway ({gateway_ip}) did not respond "
                 "during resolution verification."
             )
-            conn.execute("UPDATE faults SET rule_id='R02',evidence=? WHERE fault_id=? "
+            conn.execute("UPDATE faults SET rule_id='R02',severity='Critical',evidence=? WHERE fault_id=? "
                          "AND status IN ('open','acknowledged')", (diagnosis,fault_id))
             conn.execute("INSERT INTO fault_history(device_id,severity,message) VALUES (?,'Critical',?)",
                          (fault['device_id'],diagnosis))
