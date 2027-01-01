@@ -47,6 +47,7 @@ Run from the project folder:
 
 ```powershell
 python tests/test_rule_engine.py
+python -m unittest discover -s tests -p "test_telemetry_collector.py" -v
 ```
 
 The test harness creates an in-memory SQLite database and supplies synthetic telemetry for each rule. This proves each rule's code path can fire with qualifying evidence; it does not replace live EVE-NG validation.
