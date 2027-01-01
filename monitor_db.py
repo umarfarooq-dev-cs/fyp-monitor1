@@ -317,6 +317,8 @@ def resolve_one(cursor, device_id, rule_id):
         duration = f'{elapsed // 60} min {elapsed % 60} sec'
         cursor.execute('INSERT INTO fault_history(device_id,severity,message,event_type) VALUES (?,\'Info\',?,\'Fault Resolved\')',
                        (device_id,f'Condition OK - Resolved in {duration} - Fault {rule_id}'))
+        cursor.execute('INSERT INTO fault_history(device_id,severity,message,event_type) VALUES (?,\\'Info\\',?,\\'Device Recovered\\')',
+                       (device_id,f'Device recovered after fault {rule_id}'))
 
 def hourly(cursor, device_id, up, latency, packet_loss, sent=None, received=None):
     """Accumulate weighted hourly telemetry without averaging averages."""
