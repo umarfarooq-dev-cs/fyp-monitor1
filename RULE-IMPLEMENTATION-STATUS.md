@@ -8,7 +8,7 @@
 - Gateway reachability for VLANs 10, 20, 30 and 40.
 - Local ARP table observations (R16 is limited to entries visible from the monitoring host).
 - Explicitly configured TCP, HTTP/HTTPS and DNS checks.
-- DHCP check when `dhcping` is installed and `DHCP_SERVER` is configured.
+- DHCPINFORM check when `dhcping`, `DHCP_SERVER`, `DHCP_CLIENT_IP` and `DHCP_CLIENT_MAC` are configured; the monitor uses its own explicitly configured lab identity.
 - Login failure counters from the dashboard users table.
 - Cross-VLAN and same-VLAN probes when `INTER_VLAN_PROBE` and `INTRA_VLAN_PROBE` are configured.
 
