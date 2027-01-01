@@ -9,6 +9,7 @@ import sys
 import time
 import sqlite3
 import platform
+import ipaddress
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from devices import DEVICES, get_ping_targets, normalize_legacy_device_rows
@@ -169,7 +170,7 @@ def get_arp_entries():
                 raise ValueError('top-level JSON value must be an IP-to-MAC object')
             for raw_ip, raw_macs in observations.items():
                 try:
-                    ip = str(__import__('ipaddress').IPv4Address(raw_ip))
+                    ip = str(ipaddress.IPv4Address(raw_ip))
                 except (ValueError, TypeError):
                     continue
                 macs = raw_macs if isinstance(raw_macs, list) else [raw_macs]
