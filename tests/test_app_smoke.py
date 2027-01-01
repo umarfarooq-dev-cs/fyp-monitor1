@@ -207,6 +207,9 @@ class FlaskSmokeTests(unittest.TestCase):
         self.assertTrue(pdf_response.data.startswith(b"%PDF-1.4"))
         self.assertIn(b"Report Period:", pdf_response.data)
         self.assertIn(b"Device Summary:", pdf_response.data)
+        self.assertIn(b"Average Availability:", pdf_response.data)
+        self.assertIn(b"Average Latency:", pdf_response.data)
+        self.assertIn(b"Packet Loss:", pdf_response.data)
 
         ranged_pdf = client.get("/api/report.pdf?start_date=2026-12-01&end_date=2026-12-27")
         self.assertEqual(ranged_pdf.status_code, 200)
