@@ -258,9 +258,12 @@ def api_overview():
             active = conn.execute("SELECT COUNT(*) FROM faults WHERE status IN ('open','acknowledged')").fetchone()[0]
             detailed = conn.execute('SELECT AVG(latency_ms), COUNT(latency_ms) FROM metrics WHERE latency_ms IS NOT NULL').fetchone()
             hourly = conn.execute('''SELECT
-                SUM(CASE WHEN COALESCE(latency_samples,0)>0 THEN COALESCE(latency_total_ms,0)
+                SUM(CASE WHEN COALESCE(device_sample_count,0)>0
+                         THEN COALESCE(device_latency_total_ms,0)
+                         WHEN COALESCE(latency_samples,0)>0 THEN COALESCE(latency_total_ms,0)
                          ELSE COALESCE(avg_latency_ms,0)*COALESCE(up_count,0) END),
-                SUM(CASE WHEN COALESCE(latency_samples,0)>0 THEN latency_samples
+                SUM(CASE WHEN COALESCE(device_sample_count,0)>0 THEN device_latency_samples
+                         WHEN COALESCE(latency_samples,0)>0 THEN latency_samples
                          WHEN avg_latency_ms IS NOT NULL THEN COALESCE(up_count,0) ELSE 0 END)
                 FROM metrics_hourly''').fetchone()
             total_latency = (detailed[0] or 0) * detailed[1] + (hourly[0] or 0)
@@ -457,20 +460,29 @@ def api_graph():
                  THEN ROUND((SUM(COALESCE(sent_count,0))-SUM(COALESCE(received_count,0)))*100.0/
                       SUM(COALESCE(sent_count,0)),2)
                  ELSE ROUND(AVG(packet_loss_percent),2) END AS packet_loss,
-            AVG(icmp_status)*100 AS availability
+            NULL AS availability
             FROM metrics WHERE timestamp>=?
             GROUP BY strftime('%Y-%m-%d %H:%M',timestamp) ORDER BY time''', (cutoff,)).fetchall()
         hourly = conn.execute('''SELECT hour_start AS time,
-            ROUND(CASE WHEN SUM(COALESCE(latency_samples,0))>0
+            ROUND(CASE WHEN SUM(COALESCE(device_latency_samples,0))>0
+                 THEN SUM(COALESCE(device_latency_total_ms,0))/SUM(device_latency_samples)
+                 WHEN SUM(COALESCE(latency_samples,0))>0
                  THEN SUM(COALESCE(latency_total_ms,0))/SUM(latency_samples)
                  ELSE AVG(avg_latency_ms) END,2) AS latency,
-            CASE WHEN SUM(COALESCE(sent_count,0))>0
+            CASE WHEN SUM(COALESCE(device_sent_count,0))>0
+                 THEN ROUND((SUM(COALESCE(device_sent_count,0))-SUM(COALESCE(device_received_count,0)))*100.0/
+                      SUM(COALESCE(device_sent_count,0)),2)
+                 WHEN SUM(COALESCE(sent_count,0))>0
                  THEN ROUND((SUM(COALESCE(sent_count,0))-SUM(COALESCE(received_count,0)))*100.0/
                       SUM(COALESCE(sent_count,0)),2)
+                 WHEN SUM(COALESCE(device_packet_loss_samples,0))>0
+                 THEN ROUND(SUM(COALESCE(device_packet_loss_total,0))/SUM(device_packet_loss_samples),2)
                  WHEN SUM(COALESCE(packet_loss_samples,0))>0
                  THEN ROUND(SUM(COALESCE(packet_loss_total,0))/SUM(packet_loss_samples),2)
                  ELSE ROUND(MAX(max_packet_loss),2) END AS packet_loss,
-            CASE WHEN SUM(COALESCE(up_count,0)+COALESCE(down_count,0))>0
+            CASE WHEN SUM(COALESCE(device_sample_count,0))>0
+                 THEN SUM(COALESCE(device_up_count,0))*100.0/SUM(device_sample_count)
+                 WHEN SUM(COALESCE(up_count,0)+COALESCE(down_count,0))>0
                  THEN SUM(COALESCE(up_count,0))*100.0/
                       SUM(COALESCE(up_count,0)+COALESCE(down_count,0))
                  ELSE NULL END AS availability
