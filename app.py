@@ -458,7 +458,7 @@ def api_alerts():
     try:
         limit = min(max(request.args.get('limit', 10, type=int), 1), 200)
         with get_db() as conn:
-            ensure_fault_history_event_type(conn)
+            ensure_fault_metadata(conn)
             rows = conn.execute('''SELECT fh.alert_id AS id,fh.alert_id,fh.device_id,d.device_name AS device,
                 fh.severity,fh.message,fh.event_type,fh.created_at,fh.read_status FROM fault_history fh
                 JOIN devices d ON d.device_id=fh.device_id ORDER BY fh.created_at DESC LIMIT ?''', (limit,)).fetchall()
