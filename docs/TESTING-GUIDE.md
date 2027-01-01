@@ -71,14 +71,14 @@ Expected:
 
 Expected:
 - A gateway-level condition is identified when supported by the observations.
-- Correlated VLAN-wide and server-room outage rules require three consecutive complete poll cycles before creating a fault.
+- R09's proposal-defined VLAN-wide failure and R13's Server Room Failure use their immediate proposal conditions; R10 and the applicable persistence-based rules require their documented consecutive polls.
 - The diagnosis is not presented as an ordinary single-PC issue.
 - Infrastructure/VLAN impact is Critical where the rule evidence supports it.
 
 ## Test 6 — Server or core infrastructure issue
 
 1. Simulate the planned server or core-switch availability change.
-2. Wait for the configured confirmation cycles.
+2. Allow the monitor to collect the required evidence; R13 uses its proposal-defined immediate condition, while other rules retain their own documented persistence thresholds.
 3. Review the active fault and dashboard banner.
 
 Expected:
