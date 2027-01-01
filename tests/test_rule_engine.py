@@ -467,6 +467,25 @@ test_core_switch_r01_waits_for_all_four_interface_targets()
 test_r19_router_cpu_uses_all_interfaces_before_recovery()
 
 
+def test_r19_recovers_from_single_configured_router_cpu_oid():
+    c=sqlite3.connect(':memory:'); c.execute('PRAGMA foreign_keys=ON')
+    c.executescript(schema); c.executescript(seed); _insert_rule_test_devices(c)
+    sample={'device_id':1,'name':'Main-Router','ip':'192.168.10.1','device_type':'router',
+            'vlan':10,'up':True,'status':'UP','latency':10,'loss':0,
+            'gateway_up':True,'snmp_cpu':90}
+    gateways={'10':True,'20':True,'30':True,'40':True}; state={}
+    for _ in range(3): evaluate_rules(c,[sample],gateways,state)
+    active=c.execute("SELECT COUNT(*) FROM faults WHERE rule_id='R19' AND status IN ('open','acknowledged')").fetchone()[0]
+    if active!=1: raise AssertionError('R19 should fire from one configured device-level CPU OID')
+    evaluate_rules(c,[dict(sample,snmp_cpu=20)],gateways,state)
+    active=c.execute("SELECT COUNT(*) FROM faults WHERE rule_id='R19' AND status IN ('open','acknowledged')").fetchone()[0]
+    if active: raise AssertionError('R19 should recover when the configured CPU OID returns healthy')
+    print('R19 single-collector recovery: PASS')
+
+
+test_r19_recovers_from_single_configured_router_cpu_oid()
+
+
 def test_r20_recovers_when_only_one_interface_is_configured():
     c=sqlite3.connect(':memory:'); c.execute('PRAGMA foreign_keys=ON')
     c.executescript(schema); c.executescript(seed); _insert_rule_test_devices(c)
