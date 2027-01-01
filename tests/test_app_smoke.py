@@ -157,6 +157,18 @@ class FlaskSmokeTests(unittest.TestCase):
         self.assertEqual(repeated_events, 1)
 
         fault_id = create_fault()
+        with sqlite3.connect(DB_PATH) as conn:
+            conn.execute("UPDATE faults SET severity='Major' WHERE fault_id=?", (fault_id,))
+            conn.execute(
+                "INSERT INTO fault_history(device_id,severity,message,event_type) "
+                "VALUES (5,'Critical','[R01] Device Unreachable: controlled test','Fault Detected')"
+            )
+        detection_alert = next(
+            item for item in client.get("/api/alerts?limit=20").get_json()
+            if item["event_type"] == "Fault Detected" and item["device_id"] == 5
+        )
+        self.assertEqual(detection_alert["severity"], "Major")
+        self.assertNotIn("R01", detection_alert["message"])
         acknowledged = client.post(f"/api/fault/{fault_id}/acknowledge")
         self.assertEqual(acknowledged.status_code, 200)
         with sqlite3.connect(DB_PATH) as conn:
