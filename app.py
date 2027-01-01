@@ -454,8 +454,8 @@ def api_graph():
         detailed = conn.execute('''SELECT strftime('%Y-%m-%d %H:%M:00',timestamp) AS time,
             ROUND(AVG(latency_ms),2) AS latency,
             CASE WHEN SUM(COALESCE(sent_count,0))>0
-                 THEN (SUM(COALESCE(sent_count,0))-SUM(COALESCE(received_count,0)))*100.0/
-                      SUM(COALESCE(sent_count,0))
+                 THEN ROUND((SUM(COALESCE(sent_count,0))-SUM(COALESCE(received_count,0)))*100.0/
+                      SUM(COALESCE(sent_count,0)),2)
                  ELSE ROUND(AVG(packet_loss_percent),2) END AS packet_loss,
             AVG(icmp_status)*100 AS availability
             FROM metrics WHERE timestamp>=?
@@ -468,7 +468,7 @@ def api_graph():
                  THEN ROUND((SUM(COALESCE(sent_count,0))-SUM(COALESCE(received_count,0)))*100.0/
                       SUM(COALESCE(sent_count,0)),2)
                  WHEN SUM(COALESCE(packet_loss_samples,0))>0
-                 THEN SUM(COALESCE(packet_loss_total,0))/SUM(packet_loss_samples)
+                 THEN ROUND(SUM(COALESCE(packet_loss_total,0))/SUM(packet_loss_samples),2)
                  ELSE ROUND(MAX(max_packet_loss),2) END AS packet_loss,
             CASE WHEN SUM(COALESCE(up_count,0)+COALESCE(down_count,0))>0
                  THEN SUM(COALESCE(up_count,0))*100.0/
