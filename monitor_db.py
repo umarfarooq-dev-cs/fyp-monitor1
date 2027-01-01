@@ -357,6 +357,22 @@ def main():
     cursor = connection.cursor()
     init_db(cursor)
     cursor.execute('''CREATE TABLE IF NOT EXISTS service_checks (check_id INTEGER PRIMARY KEY AUTOINCREMENT, check_type TEXT NOT NULL, target TEXT NOT NULL, status TEXT NOT NULL, latency_ms REAL, details TEXT, checked_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)''')
+    cursor.execute('''CREATE TABLE IF NOT EXISTS monitoring_logs (
+        log_id INTEGER PRIMARY KEY AUTOINCREMENT,
+        device_id INTEGER NOT NULL,
+        timestamp TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        ip_address TEXT NOT NULL,
+        vlan_id INTEGER,
+        status TEXT NOT NULL CHECK(status IN ('UP','DOWN')),
+        sent_count INTEGER NOT NULL DEFAULT 0,
+        received_count INTEGER NOT NULL DEFAULT 0,
+        packet_loss_percent REAL,
+        latency_ms REAL,
+        message TEXT NOT NULL,
+        FOREIGN KEY(device_id) REFERENCES devices(device_id) ON DELETE CASCADE
+    )''')
+    cursor.execute('CREATE INDEX IF NOT EXISTS idx_monitoring_logs_time ON monitoring_logs(timestamp DESC)')
+    cursor.execute('CREATE INDEX IF NOT EXISTS idx_monitoring_logs_device_time ON monitoring_logs(device_id,timestamp DESC)')
     connection.commit()
     state = load_state()
     probe_ips = [ip for _, _, ip, _, _ in LOCKED_TARGETS] + list(GATEWAYS.values())
@@ -383,6 +399,15 @@ def main():
         was_down = previous.get('last') == 'DOWN'
         previous['last'] = status; state[key] = previous
         samples.append({'device_id':device_id,'name':name,'ip':ip,'device_type':device_type,'vlan':int(vlan),'up':bool(up),'status':status,'latency':latency,'loss':loss,'sent':sent,'received':received,'gateway_up':bool(gateway_up),'was_down':was_down,'assigned_ip':None})
+        log_message = (
+            f'ICMP reachable; {loss:.2f}% packet loss'
+            if up else 'No ICMP replies received'
+        )
+        cursor.execute('''INSERT INTO monitoring_logs(
+            device_id,ip_address,vlan_id,status,sent_count,received_count,
+            packet_loss_percent,latency_ms,message
+        ) VALUES (?,?,?,?,?,?,?,?,?)''',
+        (device_id,ip,int(vlan),status,sent,received,loss,latency,log_message))
         is_fault_sample = (up == 0) or (loss > 5) or (latency is not None and latency > 200)
         if is_fault_sample:
             cursor.execute('''INSERT INTO metrics(device_id,icmp_status,latency_ms,packet_loss_percent,
