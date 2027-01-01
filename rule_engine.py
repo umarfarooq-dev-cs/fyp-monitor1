@@ -94,9 +94,13 @@ def evaluate_rules(conn, samples, gateways, state, service_results=(), arp_map=N
             if s['device_type'] in ('router','core_switch','server'):
                 fault_severity = 'Critical'
             else:
+                # Count the complete poll's VLAN observations, not only
+                # samples visited so far in the loop. Otherwise the first PC
+                # gets Minor while the second gets Major in the same incident.
                 down_pcs = sum(
-                    1 for target in by_vlan[int(s['vlan'])]
-                    if target['device_type'] == 'pc' and not target['up']
+                    1 for target in samples
+                    if int(target['vlan']) == int(s['vlan'])
+                    and target['device_type'] == 'pc' and not target['up']
                 )
                 fault_severity = 'Major' if down_pcs >= 2 else 'Minor'
             _record(conn,'R01',s['device_id'],
