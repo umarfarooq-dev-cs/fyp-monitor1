@@ -674,7 +674,8 @@ def api_graph():
     selected = request.args.get('range', '1h')
     if selected not in ranges:
         return jsonify({'error':'range must be 1h, 6h, 24h or 7d'}), 400
-    cutoff = (datetime.now() - timedelta(hours=ranges[selected])).isoformat(sep=' ')
+    # SQLite CURRENT_TIMESTAMP/strftime('now') are UTC; use the same clock for history cutoffs.
+    cutoff = (datetime.utcnow() - timedelta(hours=ranges[selected])).isoformat(sep=' ')
     with get_db() as conn:
         # monitoring_logs contains every target on every poll. Build minute-level
         # samples from this complete stream instead of mixing it with metrics,
