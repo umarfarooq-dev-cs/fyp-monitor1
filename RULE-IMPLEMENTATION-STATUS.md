@@ -6,7 +6,7 @@
 
 - ICMP reachability, latency and packet loss for the fixed 17 targets.
 - Gateway reachability for VLANs 10, 20, 30 and 40.
-- Local ARP table observations plus a validated JSON input (`ARP_OBSERVATIONS_FILE`). The repository now includes `telemetry_collector.py`, a configurable read-only SNMP table collector that can populate this file from matched IP/MAC table columns. Vendor OIDs, target hosts and scheduled execution still require lab configuration.
+- Local ARP table observations plus a validated JSON input (`ARP_OBSERVATIONS_FILE`). The repository now includes `telemetry_collector.py`, a configurable read-only SNMP table collector that can populate this file from matched IP/MAC table columns. Vendor OIDs and target hosts still require lab configuration; configured observations are refreshed automatically during each monitoring poll.
 - Explicitly configured TCP, HTTP/HTTPS and DNS checks.
 - Optional read-only SNMP CPU, interface operational-state, switch-port VLAN and broadcast-percentage collectors using vendor/model-specific OIDs; fresh values are passed into R19, R20, R23 and R24.
 - DHCPINFORM check when `dhcping`, `DHCP_SERVER`, `DHCP_CLIENT_IP` and `DHCP_CLIENT_MAC` are configured; the monitor uses its own explicitly configured lab identity. The new SNMP table collector can also populate `DHCP_CLIENT_OBSERVATIONS_FILE` from matched client/assigned-IP columns when supported by the DHCP platform.
@@ -23,7 +23,7 @@ The rule conditions are implemented, but these rules cannot be validated live wi
 - R24: configure `SNMP_PORT_VLAN_CHECKS` with the switch's actual access-port VLAN OID and endpoint-IP mapping.
 - R03/R21: cross-VLAN and intra-VLAN probe targets must be configured. R03 also requires the configured VLAN gateways to be healthy before attributing a failed cross-VLAN probe to routing.
 - R18: the built-in SNMP table collector supports client/assigned-IP column mappings, but the actual DHCP platform's OIDs, row-index semantics and client coverage must be configured and verified. DHCPINFORM alone does not prove client lease validity.
-- R16: configure `SNMP_ARP_TABLE_CHECKS` with the relevant router/switch ARP table IP and MAC column OIDs and run `telemetry_collector.py --once` on a schedule. The built-in local ARP cache remains a fallback. Correct vendor OIDs and complete VLAN coverage still need lab verification.
+- R16: configure `SNMP_ARP_TABLE_CHECKS` with the relevant router/switch ARP table IP and MAC column OIDs. The background monitor refreshes the collector automatically on each poll; `telemetry_collector.py --once` is available for manual diagnostics. The built-in local ARP cache remains a fallback. Correct vendor OIDs and complete VLAN coverage still need lab verification.
 
 Optional collector inputs are documented in `.env.example`. Empty/missing telemetry is treated as unavailable, never as a successful measurement. The system remains advise-only and does not execute network repairs.
 
