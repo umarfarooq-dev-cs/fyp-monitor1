@@ -18,7 +18,7 @@ CREATE TABLE devices (
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
--- 2. RULES - 25 Rules
+-- 2. RULES - Proposal R01-R25 plus implemented service extensions R26-R28
 CREATE TABLE rules (
     rule_id TEXT PRIMARY KEY,
     rule_name VARCHAR(100) NOT NULL,
