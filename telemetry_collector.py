@@ -49,7 +49,7 @@ def _extract_ipv4(value):
     if not match:
         raise ValueError("SNMP table value did not contain an IPv4 address")
     address = ipaddress.IPv4Address(match.group(0))
-    if address.is_unspecified or address.is_multicast:
+    if address.is_unspecified or address.is_multicast or address == ipaddress.IPv4Address("255.255.255.255"):
         raise ValueError("SNMP table returned a non-unicast IPv4 address")
     return str(address)
 
@@ -64,7 +64,7 @@ def _extract_mac(value):
     if len(pairs) != 6:
         raise ValueError("SNMP table value did not contain a six-octet MAC address")
     mac = ":".join(pair.lower() for pair in pairs)
-    if mac == "00:00:00:00:00:00" or mac.startswith(("01:", "33:33:")):
+    if mac == "00:00:00:00:00:00" or (int(mac.split(":")[0], 16) & 1):
         raise ValueError("SNMP table returned a non-unicast/empty MAC address")
     return mac
 
