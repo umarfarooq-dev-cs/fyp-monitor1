@@ -78,6 +78,15 @@ class ServiceCheckTests(unittest.TestCase):
         self.assertEqual(results[0][0:3], ("HTTP", "ftp://192.0.2.20/file", "ERROR"))
         self.assertIn("HTTP/HTTPS", results[0][4])
 
+    def test_snmp_collector_rejects_default_public_community(self):
+        with patch("service_checks.shutil.which", return_value="/usr/bin/snmpget"):
+            with patch("service_checks._run_external") as run:
+                with self.assertRaises(service_checks.CheckConfigurationError):
+                    service_checks._snmp_numeric_value(
+                        "192.0.2.1", "1.3.6.1.2.1.1.1.0", "public"
+                    )
+        run.assert_not_called()
+
     def test_snmp_numeric_parser_accepts_integer_suffix_and_plain_number(self):
         with patch("service_checks.shutil.which", return_value="/usr/bin/snmpget"):
             with patch("service_checks._run_external", side_effect=[
