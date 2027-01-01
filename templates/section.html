@@ -251,7 +251,7 @@ async function loadSettingsPage(){
 }
 function saveBrowserSettings(){
  const value=Number(document.getElementById('settingsBrowserRefresh').value);
- try{localStorage.setItem('fypDashboardRefreshSeconds',String(value));document.getElementById('settingsBrowserCurrent').textContent=value+' sec';document.getElementById('settingsMessage').textContent='Saved. Dashboard and analytics will use '+value+' second browser refresh intervals.';}
+ try{localStorage.setItem('fypDashboardRefreshSeconds',String(value));document.getElementById('settingsBrowserCurrent').textContent=value+' sec';document.getElementById('settingsMessage').textContent='Saved. The dashboard will use '+value+' second browser refresh intervals when opened in this browser.';}
  catch(e){document.getElementById('settingsMessage').textContent='Browser storage is unavailable; the preference could not be saved.';}
 }
 function resetBrowserSettings(){
