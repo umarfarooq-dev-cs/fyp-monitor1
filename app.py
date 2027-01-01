@@ -330,7 +330,7 @@ def api_overview():
                             'last_updated': datetime.now().isoformat()})
     except Exception as exc:
         logger.exception('overview failed')
-        return jsonify({'error': str(exc)}), 500
+        return jsonify({'error': 'The requested monitoring data is temporarily unavailable.'}), 500
 
 @app.route('/api/devices')
 @login_required
@@ -354,18 +354,22 @@ def api_devices():
                 d.update({'id': d['device_id'], 'name': d['device_name'], 'hostname': d['device_name'], 'ip': d['ip_address']})
                 status = str(d.get('status') or 'UNKNOWN').upper()
                 d['status'] = 'UP' if status in ('UP','ONLINE','ON') else ('DOWN' if status in ('DOWN','FAULT','OFF') else 'UNKNOWN')
+                d['device_type_label'] = {'pc':'Workstation','router':'Router','core_switch':'Core Switch','server':'Server'}.get(str(d.get('device_type') or '').lower(), 'Network Device')
                 if d['status'] == 'UP':
-                    d['display_status'] = 'ON'
+                    d['display_status'] = 'Online'
+                    d['status_label'] = 'Online'
                 elif d['status'] == 'DOWN':
                     active = conn.execute("SELECT COUNT(*) FROM faults WHERE device_id=? AND status IN ('open','acknowledged')", (d['id'],)).fetchone()[0]
-                    d['display_status'] = 'FAULT' if active else 'OFF'
+                    d['display_status'] = 'Fault' if active else 'Offline'
+                    d['status_label'] = 'Offline'
                 else:
-                    d['display_status'] = 'OFF'
+                    d['display_status'] = 'Unknown'
+                    d['status_label'] = 'Unknown'
                 output.append(d)
             return jsonify(output)
     except Exception as exc:
         logger.exception('devices failed')
-        return jsonify({'error': str(exc)}), 500
+        return jsonify({'error': 'The requested monitoring data is temporarily unavailable.'}), 500
 
 @app.route('/api/topology')
 @login_required
@@ -396,12 +400,14 @@ def api_faults():
             for row in rows:
                 item = dict(row)
                 item['duration'] = format_fault_duration(item.get('detected_at'), item.get('resolved_at'))
+                item['status_label'] = {'open':'Open','acknowledged':'Acknowledged','resolved':'Resolved'}.get(str(item.get('status') or '').lower(), 'Unknown')
+                item['device_type_label'] = {'pc':'Workstation','router':'Router','core_switch':'Core Switch','server':'Server'}.get(str(item.get('device_type') or '').lower(), 'Network Device')
                 item['diagnosis'] = 'Probable cause: ' + str(item.get('probable_cause') or 'Insufficient evidence; inspect the device and link.')
                 result.append(item)
             return jsonify(result)
     except Exception as exc:
         logger.exception('faults failed')
-        return jsonify({'error': str(exc)}), 500
+        return jsonify({'error': 'The requested monitoring data is temporarily unavailable.'}), 500
 
 @app.route('/api/faults/<int:fault_id>')
 @login_required
@@ -420,6 +426,8 @@ def api_fault_detail(fault_id):
         return jsonify({'error':'Fault not found'}), 404
     result = dict(row)
     result['duration'] = format_fault_duration(result.get('detected_at'), result.get('resolved_at'))
+    result['status_label'] = {'open':'Open','acknowledged':'Acknowledged','resolved':'Resolved'}.get(str(result.get('status') or '').lower(), 'Unknown')
+    result['device_type_label'] = {'pc':'Workstation','router':'Router','core_switch':'Core Switch','server':'Server'}.get(str(result.get('device_type') or '').lower(), 'Network Device')
     return jsonify(result)
 
 @app.route('/fault/<int:fault_id>')
@@ -441,9 +449,19 @@ def api_alerts():
             rows = conn.execute('''SELECT fh.alert_id AS id,fh.alert_id,fh.device_id,d.device_name AS device,
                 fh.severity,fh.message,fh.event_type,fh.created_at,fh.read_status FROM fault_history fh
                 JOIN devices d ON d.device_id=fh.device_id ORDER BY fh.created_at DESC LIMIT ?''', (limit,)).fetchall()
-            return jsonify([dict(r) for r in rows])
+            output = []
+            for row in rows:
+                item = dict(row)
+                message = str(item.get('message') or '')
+                if message.startswith('[') and '] ' in message:
+                    message = message.split('] ', 1)[1]
+                message = message.replace(' (R10)', '')
+                item['message'] = message
+                item['event_label'] = item.get('event_type') or 'Monitoring Event'
+                output.append(item)
+            return jsonify(output)
     except Exception as exc:
-        return jsonify({'error': str(exc)}), 500
+        return jsonify({'error': 'The requested monitoring data is temporarily unavailable.'}), 500
 
 @app.route('/api/recommendation/<rule_id>')
 @login_required
