@@ -144,7 +144,13 @@ class FlaskSmokeTests(unittest.TestCase):
         self.assertEqual(pdf_export.status_code,200)
         self.assertIn(b"Inactive",pdf_export.data)
         self.assertEqual(admin.post(f"/api/devices/2/active",json={"is_active":False}).status_code,403)
+        with sqlite3.connect(DB_PATH) as conn:
+            conn.execute("UPDATE devices SET status='UP',last_checked_at='2027-01-01 10:00:00' WHERE device_id=?",(device_id,))
         self.assertEqual(admin.post(f"/api/devices/{device_id}/active",json={"is_active":True}).status_code,200)
+        with sqlite3.connect(DB_PATH) as conn:
+            status,last_checked=conn.execute("SELECT status,last_checked_at FROM devices WHERE device_id=?",(device_id,)).fetchone()
+        self.assertEqual(status,"UNKNOWN")
+        self.assertIsNone(last_checked)
         viewer = app.test_client()
         self.assertEqual(viewer.post("/login",data={
             "username":"civiewer","password":"ViewerPass123!"
