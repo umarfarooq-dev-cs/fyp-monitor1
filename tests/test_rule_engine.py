@@ -99,7 +99,7 @@ def test_non_web_tcp_failure_does_not_fire_r08():
 
 test_non_web_tcp_failure_does_not_fire_r08()
 
-def test_r10_recovery_is_logged_once_by_monitor_cycle():
+def test_r01_recovery_does_not_create_proposal_r10():
     c=sqlite3.connect(':memory:')
     c.execute('PRAGMA foreign_keys=ON')
     c.executescript(schema); c.executescript(seed)
@@ -112,11 +112,11 @@ def test_r10_recovery_is_logged_once_by_monitor_cycle():
     history=c.execute("SELECT COUNT(*) FROM fault_history WHERE device_id=3 AND message LIKE '%Device recovered%'").fetchone()[0]
     firings=c.execute("SELECT COUNT(*) FROM rule_firings WHERE device_id=3 AND rule_id='R10'").fetchone()[0]
     active=c.execute("SELECT COUNT(*) FROM faults WHERE device_id=3 AND status IN ('open','acknowledged')").fetchone()[0]
-    if (history,firings,active)!=(1,1,0):
-        raise AssertionError(f'R10 recovery should log once and resolve the fault; got {(history,firings,active)}')
-    print('R10 recovery idempotency: PASS')
+    if (history,firings,active)!=(0,0,0):
+        raise AssertionError(f'R01 recovery must not masquerade as proposal R10; got {(history,firings,active)}')
+    print('R01 recovery remains separate from proposal R10: PASS')
 
-test_r10_recovery_is_logged_once_by_monitor_cycle()
+test_r01_recovery_does_not_create_proposal_r10()
 
 def test_r16_detects_duplicate_mac_observations_across_polls():
     c=sqlite3.connect(':memory:')
@@ -191,12 +191,12 @@ def test_ping_recovery_does_not_clear_independent_service_faults():
         raise AssertionError(f'ICMP recovery must not clear service faults: {statuses}')
     history=c.execute("SELECT COUNT(*) FROM fault_history WHERE device_id=3 AND message LIKE '%Device recovered%'").fetchone()[0]
     firings=c.execute("SELECT COUNT(*) FROM rule_firings WHERE device_id=3 AND rule_id='R10'").fetchone()[0]
-    if (history,firings)!=(1,1):
-        raise AssertionError(f'Expected one recovery event for the ICMP fault; got {(history,firings)}')
+    if (history,firings)!=(0,0):
+        raise AssertionError(f'ICMP recovery must not create proposal R10; got {(history,firings)}')
     resolve_all(c.cursor(),3)
     history_again=c.execute("SELECT COUNT(*) FROM fault_history WHERE device_id=3 AND message LIKE '%Device recovered%'").fetchone()[0]
-    if history_again != 1:
-        raise AssertionError('Repeated monitor cycle must not duplicate the same recovery event')
+    if history_again != 0:
+        raise AssertionError('Repeated monitor cycle must not create an R10 recovery event')
     print('ICMP recovery isolation/idempotency: PASS')
 
 test_ping_recovery_does_not_clear_independent_service_faults()
@@ -511,7 +511,7 @@ def test_r20_recovers_when_only_one_interface_is_configured():
 test_r20_recovers_when_only_one_interface_is_configured()
 
 
-def test_rule_engine_emits_one_r10_event_on_real_r01_recovery():
+def test_rule_engine_r01_recovery_does_not_fire_r10():
     c=sqlite3.connect(':memory:'); c.execute('PRAGMA foreign_keys=ON')
     c.executescript(schema); c.executescript(seed); _insert_rule_test_devices(c)
     c.execute("INSERT INTO faults(device_id,rule_id,status,evidence) VALUES (3,'R01','open','Test outage')")
@@ -523,12 +523,12 @@ def test_rule_engine_emits_one_r10_event_on_real_r01_recovery():
     active=c.execute("SELECT COUNT(*) FROM faults WHERE device_id=3 AND rule_id='R01' AND status IN ('open','acknowledged')").fetchone()[0]
     history=c.execute("SELECT COUNT(*) FROM fault_history WHERE device_id=3 AND message LIKE '%R10%'").fetchone()[0]
     firing=c.execute("SELECT COUNT(*) FROM rule_firings WHERE device_id=3 AND rule_id='R10' AND result='fired'").fetchone()[0]
-    if (active,history,firing)!=(0,1,1):
-        raise AssertionError(f'R01 recovery should resolve and emit one R10 event, got {(active,history,firing)}')
-    print('R10 real recovery event/idempotency: PASS')
+    if (active,history,firing)!=(0,0,0):
+        raise AssertionError(f'R01 recovery must not create R10 event, got {(active,history,firing)}')
+    print('R01 recovery is not proposal R10: PASS')
 
 
-test_rule_engine_emits_one_r10_event_on_real_r01_recovery()
+test_rule_engine_r01_recovery_does_not_fire_r10()
 
 
 def test_r25_login_failure_window_is_exactly_ten_minutes():
@@ -667,14 +667,13 @@ test_fault_lifecycle_event_types_are_distinct_and_idempotent()
 
 
 
-def test_vlan_wide_and_root_faults_require_three_consecutive_polls():
+def test_r09_and_r13_are_immediate_as_proposed():
     def setup():
         conn=sqlite3.connect(':memory:')
         conn.execute('PRAGMA foreign_keys=ON')
         conn.executescript(schema); conn.executescript(seed)
         _insert_rule_test_devices(conn)
         return conn
-
     gateways={'10':True,'20':True,'30':True,'40':True}
     vlan10=[
         {'device_id':1,'name':'Main-Router','ip':'192.168.10.1','device_type':'router','vlan':10},
@@ -684,34 +683,25 @@ def test_vlan_wide_and_root_faults_require_three_consecutive_polls():
     ]
     vlan10=[dict(x,up=False,status='DOWN',latency=None,loss=100,gateway_up=False) for x in vlan10]
     conn=setup(); state={}
-    for _ in range(2): evaluate_rules(conn,vlan10,gateways,state)
-    count=conn.execute("SELECT COUNT(*) FROM faults WHERE rule_id='R09'").fetchone()[0]
-    if count: raise AssertionError('R09 must wait for three complete failed VLAN polls')
     evaluate_rules(conn,vlan10,gateways,state)
-    count=conn.execute("SELECT COUNT(*) FROM faults WHERE rule_id='R09'").fetchone()[0]
-    if count!=1: raise AssertionError('R09 should fire on the third consecutive failed VLAN poll')
+    count=conn.execute("SELECT COUNT(*) FROM faults WHERE rule_id='R09' AND status IN ('open','acknowledged')").fetchone()[0]
+    if count!=1: raise AssertionError('R09 must fire on the first complete all-targets-down poll')
     conn.close()
-
     vlan40=[
         {'device_id':1,'name':'Main-Router','ip':'192.168.40.1','device_type':'router','vlan':40},
         {'device_id':2,'name':'Core-Switch','ip':'192.168.40.2','device_type':'core_switch','vlan':40},
         {'device_id':11,'name':'Server-PC','ip':'192.168.40.11','device_type':'server','vlan':40},
     ]
     vlan40=[dict(x,up=False,status='DOWN',latency=None,loss=100,gateway_up=False) for x in vlan40]
-    gateways40=dict(gateways, **{'40':False})
     conn=setup(); state={}
-    for _ in range(2): evaluate_rules(conn,vlan40,gateways40,state)
-    count=conn.execute("SELECT COUNT(*) FROM faults WHERE rule_id='R13'").fetchone()[0]
-    if count: raise AssertionError('R13 must wait for three complete server-room failure polls')
-    evaluate_rules(conn,vlan40,gateways40,state)
-    count=conn.execute("SELECT COUNT(*) FROM faults WHERE rule_id='R13'").fetchone()[0]
-    if count!=1: raise AssertionError('R13 should fire on the third consecutive server-room failure poll')
+    evaluate_rules(conn,vlan40,dict(gateways, **{'40':False}),state)
+    count=conn.execute("SELECT COUNT(*) FROM faults WHERE rule_id='R13' AND status IN ('open','acknowledged')").fetchone()[0]
+    if count!=1: raise AssertionError('R13 must fire on the first complete server-room failure poll')
     conn.close()
+    print('R09/R13 immediate proposal persistence: PASS')
 
-    print('R09/R13 sustained-outage confirmation: PASS')
 
-
-test_vlan_wide_and_root_faults_require_three_consecutive_polls()
+test_r09_and_r13_are_immediate_as_proposed()
 
 def test_r11_r12_require_three_consecutive_complete_vlan_outage_polls():
     for rule_id, vlan, target_ips, device_ids in (
@@ -849,3 +839,36 @@ def test_r21_missing_telemetry_breaks_consecutive_confirmation():
 
 
 test_r21_missing_telemetry_breaks_consecutive_confirmation()
+
+
+def test_r10_detects_only_admin_vlan_isolation_for_three_polls():
+    c=sqlite3.connect(':memory:'); c.execute('PRAGMA foreign_keys=ON')
+    c.executescript(schema); c.executescript(seed); _insert_rule_test_devices(c)
+    rows=[
+        (1,'Main-Router','192.168.10.1','router',10),
+        (1,'Main-Router','192.168.20.1','router',20),
+        (1,'Main-Router','192.168.30.1','router',30),
+        (1,'Main-Router','192.168.40.1','router',40),
+        (2,'Core-Switch-SW1','192.168.10.2','core_switch',10),
+        (2,'Core-Switch-SW1','192.168.20.2','core_switch',20),
+        (2,'Core-Switch-SW1','192.168.30.2','core_switch',30),
+        (2,'Core-Switch-SW1','192.168.40.2','core_switch',40),
+        (3,'Admin-PC1','192.168.10.11','pc',10),(4,'Admin-PC2','192.168.10.12','pc',10),
+        (5,'Lab-PC1','192.168.20.15','pc',20),(6,'Lab-PC2','192.168.20.12','pc',20),
+        (7,'Lab-PC3','192.168.20.13','pc',20),(8,'Lab-PC4','192.168.20.14','pc',20),
+        (9,'Library-PC1','192.168.30.11','pc',30),(10,'Library-PC2','192.168.30.12','pc',30),
+        (11,'Server-PC','192.168.40.11','server',40)]
+    state={}; gateways={'10':True,'20':True,'30':True,'40':True}
+    for poll in range(3):
+        samples=[{'device_id':did,'name':name,'ip':ip,'device_type':dtype,'vlan':vlan,
+                  'up':vlan!=10,'status':'UP' if vlan!=10 else 'DOWN',
+                  'latency':10 if vlan!=10 else None,'loss':0 if vlan!=10 else 100,
+                  'gateway_up':True} for did,name,ip,dtype,vlan in rows]
+        evaluate_rules(c,samples,gateways,state)
+        active=c.execute("SELECT COUNT(*) FROM faults WHERE rule_id='R10' AND status IN ('open','acknowledged')").fetchone()[0]
+        if poll<2 and active: raise AssertionError('R10 must wait for three consecutive isolated VLAN 10 polls')
+    if active!=1: raise AssertionError('R10 must fire when only VLAN 10 is down for three polls')
+    print('R10 Admin VLAN isolation: PASS')
+
+
+test_r10_detects_only_admin_vlan_isolation_for_three_polls()
