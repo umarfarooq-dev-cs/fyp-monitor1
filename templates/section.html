@@ -19,6 +19,7 @@
   <a href="{{ url_for('devices_page') }}" class="{{ 'active' if page == 'devices' else '' }}"><span>▣</span> Devices</a>
   <a href="{{ url_for('faults_page') }}" class="{{ 'active' if page == 'faults' else '' }}"><span>⚠</span> Faults</a>
   <a href="{{ url_for('reports_page') }}" class="{{ 'active' if page == 'reports' else '' }}"><span>▤</span> Reports</a>
+  <a href="{{ url_for('evaluation_page') }}" class="{{ 'active' if page == 'evaluation' else '' }}"><span>◎</span> Evaluation</a>
   <a href="{{ url_for('logs_page') }}" class="{{ 'active' if page == 'logs' else '' }}"><span>◷</span> Logs</a>
  </nav>
  <div class="side-bottom"><span class="live"></span>Monitoring service<br><small>Server polling: <span id="sectionServerPoll">Loading…</span> seconds</small></div>
@@ -43,6 +44,40 @@
 <section class="panel"><div class="panel-head"><h2>Network Performance History</h2><div class="toolbar"><button class="btn range" data-range="1h">1h</button><button class="btn range" data-range="6h">6h</button><button class="btn range" data-range="24h">24h</button><button class="btn range" data-range="7d">7d</button></div></div><div class="table-wrap"><table><thead><tr><th>Time</th><th>Availability</th><th>Latency (ms)</th><th>Packet Loss (%)</th></tr></thead><tbody id="graphRows"><tr><td colspan="4">Loading history…</td></tr></tbody></table></div></section>
 {% elif page == 'logs' %}
 <section class="panel"><div class="panel-head"><h2>Monitoring Logs</h2><button class="btn primary" onclick="loadLogs(1)">Refresh</button></div><div class="toolbar"><input id="logSearch" placeholder="Search device name"><input id="logDate" type="date"><button class="btn" onclick="loadLogs(1)">Apply Filters</button><button class="btn" onclick="clearLogFilters()">Clear</button></div><div class="table-wrap"><table><thead><tr id="logHeaders"><th>Timestamp</th><th>Device</th></tr></thead><tbody id="logRows"><tr><td colspan="2">Loading logs…</td></tr></tbody></table></div><div class="pagination"><span class="muted" id="logSummary">—</span><button class="btn" onclick="changeLogPage(-1)">Previous</button><button class="btn" onclick="changeLogPage(1)">Next</button></div></section>
+{% elif page == 'evaluation' %}
+<section class="kpis">
+ <div class="kpi"><small>Precision</small><strong id="evalPrecision">—</strong><small>Correct alarms among all alarms</small></div>
+ <div class="kpi"><small>Recall</small><strong id="evalRecall">—</strong><small>Faults successfully detected</small></div>
+ <div class="kpi"><small>F1 Score</small><strong id="evalF1">—</strong><small>Balance of precision and recall</small></div>
+ <div class="kpi"><small>Accuracy</small><strong id="evalAccuracy">—</strong><small>Overall correct classifications</small></div>
+</section>
+<section class="panel">
+ <div class="panel-head"><h2>Controlled EVE-NG Evaluation Test</h2><span class="pill">Ground-truth based</span></div>
+ <p class="muted">Select a device and the state you will deliberately configure in EVE-NG. Start the test, apply that state, allow the monitoring poll to run, then complete the test. Results are calculated from recorded fault detections—not invented metrics.</p>
+ {% if user.role == 'admin' %}
+ <div class="toolbar">
+  <label for="evalDevice">Test device</label><select id="evalDevice"><option value="">Loading devices…</option></select>
+  <label for="evalExpected">Expected state</label><select id="evalExpected"><option value="DOWN">Offline / Fault expected</option><option value="UP">Online / No fault expected</option></select>
+  <button class="btn primary" id="evalStart" onclick="startEvaluation()">Start Test</button>
+  <button class="btn" id="evalComplete" onclick="completeEvaluation()" disabled>Complete Test</button>
+ </div>
+ {% else %}
+ <p class="muted">Viewer access: evaluation results are read-only. An administrator can start and complete controlled tests.</p>
+ {% endif %}
+ <p id="evalMessage" class="empty" role="status">No active evaluation test.</p>
+</section>
+<section class="panel">
+ <div class="panel-head"><h2>Confusion Matrix</h2><span class="muted" id="evalTotal">0 completed tests</span></div>
+ <div class="table-wrap"><table><thead><tr><th>Actual / Detected</th><th>Fault detected</th><th>No fault detected</th></tr></thead>
+ <tbody><tr><th>Fault expected</th><td id="evalTP">0 · Correct detection</td><td id="evalFN">0 · Missed fault</td></tr>
+ <tr><th>No fault expected</th><td id="evalFP">0 · False alarm</td><td id="evalTN">0 · Correctly clear</td></tr></tbody></table></div>
+ <p class="muted">TP = correctly detected fault · FP = false alarm · TN = correctly clear · FN = missed fault.</p>
+</section>
+<section class="panel">
+ <div class="panel-head"><h2>Evaluation Test History</h2><button class="btn" onclick="loadEvaluation()">Refresh</button></div>
+ <div class="table-wrap"><table><thead><tr><th>Test</th><th>Device</th><th>Expected state</th><th>Result</th><th>Detection time</th><th>Started</th><th>Completed</th></tr></thead>
+ <tbody id="evalRows"><tr><td colspan="7">Loading evaluation history…</td></tr></tbody></table></div>
+</section>
 {% endif %}
 </div>
 <div class="footer">College Network Monitoring · EVE-NG Simulation · Browser refresh does not trigger a new server scan</div>
@@ -70,6 +105,48 @@ if(PAGE==='devices'){['deviceSearch','vlanFilter','statusFilter'].forEach(id=>do
 if(PAGE==='faults')loadFaults();
 if(PAGE==='reports'){loadReport();loadGraph('1h');document.querySelectorAll('.range').forEach(b=>b.addEventListener('click',()=>loadGraph(b.dataset.range)));}
 if(PAGE==='logs')loadLogs(1);
+let activeEvaluationId=null;
+const metricText=value=>value===null||value===undefined?'Not enough test data':Number(value).toFixed(2)+'%';
+async function loadEvaluation(){
+ try{
+  const [stats,devices,scenarios]=await Promise.all([api('/api/stats'),api('/api/devices'),api('/api/evaluation/scenarios')]);
+  document.getElementById('evalPrecision').textContent=metricText(stats.precision);
+  document.getElementById('evalRecall').textContent=metricText(stats.recall);
+  document.getElementById('evalF1').textContent=metricText(stats.f1);
+  document.getElementById('evalAccuracy').textContent=metricText(stats.accuracy);
+  document.getElementById('evalTP').textContent=stats.TP+' · Correct detection';
+  document.getElementById('evalFP').textContent=stats.FP+' · False alarm';
+  document.getElementById('evalTN').textContent=stats.TN+' · Correctly clear';
+  document.getElementById('evalFN').textContent=stats.FN+' · Missed fault';
+  document.getElementById('evalTotal').textContent=stats.total_tests+' completed tests';
+  const select=document.getElementById('evalDevice');
+  if(select){const selected=select.value;select.innerHTML=devices.map(d=>'<option value="'+Number(d.device_id)+'">'+esc(d.device_name)+' · '+esc(d.ip_address)+'</option>').join('');if(selected)select.value=selected;}
+  const active=scenarios.find(x=>!x.end_time);
+  activeEvaluationId=active?active.scenario_id:null;
+  const start=document.getElementById('evalStart'),complete=document.getElementById('evalComplete');
+  if(start)start.disabled=!!active;
+  if(complete)complete.disabled=!active;
+  if(active){document.getElementById('evalMessage').textContent='Test #'+active.scenario_id+' is active for '+active.device_name+'. Apply '+String(active.fault_type).replace('Expected ','')+' state in EVE-NG, wait for the monitoring poll, then complete the test.';}
+  else if(start)document.getElementById('evalMessage').textContent='No active test. Select a device and expected state to begin.';
+  document.getElementById('evalRows').innerHTML=scenarios.map(x=>{const outcome=x.outcome?({TP:'Correct detection',FP:'False alarm',TN:'Correctly clear',FN:'Missed fault'}[x.outcome]||'Completed'):'In progress';const time=x.detection_time_seconds==null?'—':Number(x.detection_time_seconds).toFixed(1)+' sec';return '<tr><td>#'+Number(x.scenario_id)+'</td><td>'+esc(x.device_name)+'</td><td>'+esc(String(x.fault_type||'').replace('Expected ','')||'—')+'</td><td>'+esc(outcome)+'</td><td>'+esc(time)+'</td><td>'+esc(x.start_time)+'</td><td>'+esc(x.end_time||'In progress')+'</td></tr>';}).join('')||'<tr><td colspan="7">No evaluation tests have been recorded yet.</td></tr>';
+ }catch(e){document.getElementById('evalMessage').textContent='Evaluation data could not be loaded: '+e.message;}
+}
+async function startEvaluation(){
+ const device=document.getElementById('evalDevice').value,expected=document.getElementById('evalExpected').value,button=document.getElementById('evalStart');
+ if(!device){document.getElementById('evalMessage').textContent='Please select a device first.';return;}
+ button.disabled=true;button.textContent='Starting…';
+ try{const result=await api('/api/evaluation/start',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({device_id:Number(device),expected_status:expected})});document.getElementById('evalMessage').textContent=result.message;await loadEvaluation();}
+ catch(e){document.getElementById('evalMessage').textContent=e.message;}
+ finally{button.textContent='Start Test';button.disabled=!!activeEvaluationId;}
+}
+async function completeEvaluation(){
+ if(!activeEvaluationId)return;
+ const button=document.getElementById('evalComplete');button.disabled=true;button.textContent='Evaluating…';
+ try{const result=await api('/api/evaluation/'+activeEvaluationId+'/complete',{method:'POST'});document.getElementById('evalMessage').textContent='Test completed: '+result.outcome_label+'. '+result.observed_evidence;await loadEvaluation();}
+ catch(e){document.getElementById('evalMessage').textContent=e.message;}
+ finally{button.textContent='Complete Test';button.disabled=!activeEvaluationId;}
+}
+if(PAGE==='evaluation')loadEvaluation();
 async function loadSectionSettings(){try{const d=await api('/api/settings');document.getElementById('sectionServerPoll').textContent=d.server_poll_interval;}catch(e){document.getElementById('sectionServerPoll').textContent='Unavailable';}}
 loadSectionSettings();
 </script>
