@@ -704,8 +704,6 @@ def api_scan():
 @app.route('/api/report.pdf')
 @login_required
 def report_pdf():
-    # Optional inclusive date range; reject malformed or reversed dates rather than
-    # silently generating a report for a different period.
     start_date = request.args.get('start_date', '').strip()
     end_date = request.args.get('end_date', '').strip()
     try:
@@ -718,43 +716,42 @@ def report_pdf():
     if start_date and end_date and start_date > end_date:
         return jsonify({'error': 'Start date must be on or before end date'}), 400
 
-    date_clauses = []
-    date_params = []
+    fault_clauses, fault_params = [], []
+    metric_clauses, metric_params = [], []
     if start_date:
-        date_clauses.append('date(f.detected_at) >= date(?)')
-        date_params.append(start_date)
-    if end_date:
-        date_clauses.append('date(f.detected_at) <= date(?)')
-        date_params.append(end_date)
-    fault_sql = '''SELECT d.device_name,f.rule_id,f.status,f.detected_at,f.resolved_at,f.evidence
-        FROM faults f JOIN devices d ON d.device_id=f.device_id'''
-    if date_clauses:
-        fault_sql += ' WHERE ' + ' AND '.join(date_clauses)
-    fault_sql += ' ORDER BY f.detected_at DESC LIMIT 40'
-
-    metric_clauses = []
-    metric_params = []
-    if start_date:
+        fault_clauses.append('date(f.detected_at) >= date(?)')
+        fault_params.append(start_date)
         metric_clauses.append('date(ts) >= date(?)')
         metric_params.append(start_date)
     if end_date:
+        fault_clauses.append('date(f.detected_at) <= date(?)')
+        fault_params.append(end_date)
         metric_clauses.append('date(ts) <= date(?)')
         metric_params.append(end_date)
+    fault_sql = '''SELECT d.device_name,f.status,f.detected_at,f.resolved_at,f.evidence,
+        COALESCE(f.severity,r.severity,'Warning') AS severity,
+        CASE WHEN f.rule_id='R02' THEN 'Gateway Unreachable'
+             WHEN f.rule_id='R01' AND d.device_type IN ('router','core_switch','server') THEN d.device_name || ' Unreachable'
+             ELSE COALESCE(r.rule_name,'Network condition') END AS diagnosis
+        FROM faults f JOIN devices d ON d.device_id=f.device_id
+        LEFT JOIN rules r ON r.rule_id=f.rule_id'''
+    if fault_clauses:
+        fault_sql += ' WHERE ' + ' AND '.join(fault_clauses)
+    fault_sql += ' ORDER BY f.detected_at DESC LIMIT 100'
     metric_sql = 'SELECT MIN(ts), MAX(ts) FROM (SELECT timestamp AS ts FROM metrics UNION ALL SELECT hour_start AS ts FROM metrics_hourly)'
     if metric_clauses:
         metric_sql += ' WHERE ' + ' AND '.join(metric_clauses)
 
     with get_db() as conn:
+        ensure_fault_metadata(conn)
         devices = conn.execute('SELECT device_name,ip_address,device_type,vlan_id,status FROM devices ORDER BY device_id').fetchall()
-        faults = conn.execute(fault_sql, date_params).fetchall()
+        faults = conn.execute(fault_sql, fault_params).fetchall()
         online = conn.execute("SELECT COUNT(*) FROM devices WHERE UPPER(status) IN ('UP','ONLINE','ON')").fetchone()[0]
         total = conn.execute('SELECT COUNT(*) FROM devices').fetchone()[0]
-        offline = max(total - online, 0)
         active_faults = conn.execute("SELECT COUNT(*) FROM faults WHERE status IN ('open','acknowledged')").fetchone()[0]
         resolved_faults = conn.execute("SELECT COUNT(*) FROM faults WHERE status='resolved'").fetchone()[0]
         date_range = conn.execute(metric_sql, metric_params).fetchone()
-        hourly_clauses = []
-        hourly_params = []
+        hourly_clauses, hourly_params = [], []
         if start_date:
             hourly_clauses.append('date(hour_start) >= date(?)')
             hourly_params.append(start_date)
@@ -763,73 +760,136 @@ def report_pdf():
             hourly_params.append(end_date)
         hourly_where = (' WHERE ' + ' AND '.join(hourly_clauses)) if hourly_clauses else ''
         metric_summary = conn.execute('''SELECT
-            CASE
-              WHEN SUM(COALESCE(device_latency_samples,0))>0
-              THEN SUM(COALESCE(device_latency_total_ms,0))/SUM(device_latency_samples)
-              WHEN SUM(COALESCE(latency_samples,0))>0
-              THEN SUM(COALESCE(latency_total_ms,0))/SUM(latency_samples)
-              ELSE AVG(avg_latency_ms) END AS avg_latency,
-            CASE
-              WHEN SUM(COALESCE(device_sent_count,0))>0
-              THEN (SUM(device_sent_count)-SUM(device_received_count))*100.0/SUM(device_sent_count)
-              WHEN SUM(COALESCE(sent_count,0))>0
-              THEN (SUM(sent_count)-SUM(received_count))*100.0/SUM(sent_count)
-              WHEN SUM(COALESCE(device_packet_loss_samples,0))>0
-              THEN SUM(device_packet_loss_total)/SUM(device_packet_loss_samples)
-              WHEN SUM(COALESCE(packet_loss_samples,0))>0
-              THEN SUM(packet_loss_total)/SUM(packet_loss_samples)
-              ELSE MAX(max_packet_loss) END AS packet_loss,
-            CASE
-              WHEN SUM(COALESCE(device_sample_count,0))>0
-              THEN SUM(device_up_count)*100.0/SUM(device_sample_count)
-              WHEN SUM(COALESCE(up_count,0)+COALESCE(down_count,0))>0
-              THEN SUM(up_count)*100.0/SUM(up_count+down_count)
-              ELSE NULL END AS availability,
+            CASE WHEN SUM(COALESCE(device_latency_samples,0))>0
+                 THEN SUM(COALESCE(device_latency_total_ms,0))/SUM(device_latency_samples)
+                 WHEN SUM(COALESCE(latency_samples,0))>0
+                 THEN SUM(COALESCE(latency_total_ms,0))/SUM(latency_samples)
+                 ELSE AVG(avg_latency_ms) END AS avg_latency,
+            CASE WHEN SUM(COALESCE(device_sent_count,0))>0
+                 THEN (SUM(device_sent_count)-SUM(device_received_count))*100.0/SUM(device_sent_count)
+                 WHEN SUM(COALESCE(sent_count,0))>0
+                 THEN (SUM(sent_count)-SUM(received_count))*100.0/SUM(sent_count)
+                 WHEN SUM(COALESCE(device_packet_loss_samples,0))>0
+                 THEN SUM(device_packet_loss_total)/SUM(device_packet_loss_samples)
+                 WHEN SUM(COALESCE(packet_loss_samples,0))>0
+                 THEN SUM(packet_loss_total)/SUM(packet_loss_samples)
+                 ELSE MAX(max_packet_loss) END AS packet_loss,
+            CASE WHEN SUM(COALESCE(device_sample_count,0))>0
+                 THEN SUM(device_up_count)*100.0/SUM(device_sample_count)
+                 WHEN SUM(COALESCE(up_count,0)+COALESCE(down_count,0))>0
+                 THEN SUM(up_count)*100.0/SUM(up_count+down_count)
+                 ELSE NULL END AS availability,
             CASE WHEN SUM(COALESCE(device_sent_count,0))>0
                  THEN SUM(device_sent_count) ELSE SUM(COALESCE(sent_count,0)) END AS packets_sent,
             CASE WHEN SUM(COALESCE(device_sent_count,0))>0
                  THEN SUM(device_received_count) ELSE SUM(COALESCE(received_count,0)) END AS packets_received
             FROM metrics_hourly''' + hourly_where, hourly_params).fetchone()
+        eval_counts = {row['outcome']: row['count'] for row in conn.execute(
+            'SELECT outcome,COUNT(*) AS count FROM test_results GROUP BY outcome').fetchall()}
+        service_rows = []
+        if table_exists(conn, 'service_checks'):
+            service_rows = conn.execute('''SELECT check_type,target,status,latency_ms,details,checked_at
+                FROM service_checks ORDER BY checked_at DESC,check_id DESC LIMIT 30''').fetchall()
+        vlan_rows = conn.execute('''SELECT vlan_id,COUNT(*) AS total,
+            SUM(CASE WHEN UPPER(status) IN ('UP','ONLINE','ON') THEN 1 ELSE 0 END) AS online
+            FROM devices WHERE vlan_id IS NOT NULL GROUP BY vlan_id ORDER BY vlan_id''').fetchall()
+
+    tp, fp, tn, fn = (eval_counts.get(key, 0) for key in ('TP','FP','TN','FN'))
+    eval_total = tp + fp + tn + fn
+    precision = tp/(tp+fp)*100 if tp+fp else None
+    recall = tp/(tp+fn)*100 if tp+fn else None
+    f1 = (2*precision*recall/(precision+recall) if precision+recall else 0.0) if precision is not None and recall is not None else None
+    accuracy = (tp+tn)/eval_total*100 if eval_total else None
     period_start = date_range[0] or (start_date or 'No metric history recorded')
     period_end = date_range[1] or (end_date or 'No metric history recorded')
-    if start_date or end_date:
-        requested_period = f"{start_date or 'Beginning'} to {end_date or 'Present'}"
-    else:
-        requested_period = f"{period_start} to {period_end}"
+    requested_period = f"{start_date or 'Beginning'} to {end_date or 'Present'}" if start_date or end_date else f"{period_start} to {period_end}"
     avg_latency = metric_summary['avg_latency']
     packet_loss = metric_summary['packet_loss']
     availability = metric_summary['availability']
-    packets_sent = metric_summary['packets_sent']
-    packets_received = metric_summary['packets_received']
-    lines = ['COLLEGE NETWORK MONITORING REPORT', f'Generated: {datetime.now().strftime("%Y-%m-%d %H:%M:%S")}',
-             f'Report Period: {requested_period}',
-             f'Metric History: {period_start} to {period_end}',
-             f'Device Summary: {online} Online | {offline} Offline | {total} Total',
-             f'Active Faults: {active_faults} | Resolved Faults: {resolved_faults}',
-             f'Current Network Health: {online}/{total} x 100 = {(online/total*100 if total else 0):.1f}%',
-             f'Average Availability: {availability:.1f}%' if availability is not None else 'Average Availability: —',
-             f'Average Latency: {avg_latency:.2f} ms' if avg_latency is not None else 'Average Latency: —',
-             f'Packet Loss: {packet_loss:.2f}%' if packet_loss is not None else 'Packet Loss: —',
-             f'ICMP Packets: {packets_received or 0}/{packets_sent or 0} received',
-             '', 'DEVICES']
-    lines += [f"{r['device_name']} | {r['ip_address']} | {r['device_type']} | VLAN {r['vlan_id']} | {r['status']}" for r in devices]
+    packets_sent = metric_summary['packets_sent'] or 0
+    packets_received = metric_summary['packets_received'] or 0
+    health = online/total*100 if total else 0
+    type_labels = {'pc':'Workstation','router':'Router','core_switch':'Core Switch','server':'Server'}
+    status_labels = {'UP':'Online','ONLINE':'Online','ON':'Online','DOWN':'Offline','FAULT':'Offline','OFF':'Offline'}
+    service_labels = {'TCP':'TCP Port','HTTP':'HTTP / HTTPS','DNS':'DNS','DHCP':'DHCP','SNMP':'SNMP','SNMP_CPU':'SNMP CPU'}
+    fmt_metric = lambda value: f'{value:.2f}%' if value is not None else 'Not enough test data'
+    lines = [
+        f'Generated: {datetime.now().strftime("%Y-%m-%d %H:%M:%S")}',
+        f'Report Period: {requested_period}',
+        f'Metric History: {period_start} to {period_end}',
+        '',
+        'EXECUTIVE SUMMARY',
+        f'Network Health: {online}/{total} devices online ({health:.1f}%)',
+        f'Availability: {availability:.2f}%' if availability is not None else 'Availability: —',
+        f'Average Latency: {avg_latency:.2f} ms' if avg_latency is not None else 'Average Latency: —',
+        f'Packet Loss: {packet_loss:.2f}%' if packet_loss is not None else 'Packet Loss: —',
+        f'ICMP Replies: {packets_received}/{packets_sent}',
+        f'Active Faults: {active_faults} | Resolved Faults: {resolved_faults}',
+        '',
+        'SYSTEM EVALUATION',
+        f'Precision: {fmt_metric(precision)} | Recall: {fmt_metric(recall)}',
+        f'F1 Score: {fmt_metric(f1)} | Accuracy: {fmt_metric(accuracy)}',
+        f'Completed Evaluation Tests: {eval_total}',
+        'Confusion Matrix: TP {0} | FP {1} | TN {2} | FN {3}'.format(tp,fp,tn,fn),
+        '',
+        'DEVICE INVENTORY',
+    ]
+    for row in devices:
+        raw = str(row['status'] or '').upper()
+        lines.append(f"{row['device_name']} | {row['ip_address']} | {type_labels.get(row['device_type'],'Network Device')} | VLAN {row['vlan_id'] or '—'} | {status_labels.get(raw,'Unknown')}")
+    lines += ['', 'VLAN SUMMARY']
+    for row in vlan_rows:
+        lines.append(f"VLAN {row['vlan_id']}: {row['online'] or 0}/{row['total']} devices online")
+    lines += ['', 'CONFIGURED SERVICE CHECKS']
+    if service_rows:
+        for row in service_rows:
+            state = str(row['status'] or '').upper()
+            label = 'Online' if state == 'UP' else ('Unavailable' if state == 'DOWN' else 'Check error')
+            latency = f"{row['latency_ms']:.2f} ms" if row['latency_ms'] is not None else '—'
+            lines.append(f"{service_labels.get(row['check_type'],'Other Service')} | {row['target']} | {label} | {latency} | {row['checked_at']}")
+    else:
+        lines.append('No service checks are configured yet.')
     lines += ['', 'FAULT HISTORY']
-    lines += [f"{r['device_name']} | {r['rule_id']} | {r['status']} | {r['detected_at']} | {r['evidence'] or ''}" for r in faults]
-    def esc(s):
-        return str(s).replace('\\','\\\\').replace('(','\\(').replace(')','\\)').encode('latin-1','replace').decode('latin-1')
-    content = 'BT /F1 9 Tf 42 800 Td 13 TL ' + ' '.join(f'({esc(line[:150])}) Tj T*' for line in lines[:55]) + ' ET'
-    objects = [b'<< /Type /Catalog /Pages 2 0 R >>', b'<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
-               b'<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 842] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>',
-               b'<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
-               f'<< /Length {len(content.encode("latin-1"))} >>\nstream\n{content}\nendstream'.encode('latin-1')]
+    for row in faults:
+        duration = format_fault_duration(row['detected_at'], row['resolved_at'])
+        lines.append(f"{row['device_name']} | {row['diagnosis']} | {row['severity']} | {row['status'].title()} | {duration}")
+        if row['evidence']:
+            lines.append(f"  Evidence: {row['evidence']}")
+    if not faults:
+        lines.append('No faults were recorded for this report period.')
+
+    def esc(value):
+        return str(value).replace('\\','\\\\').replace('(','\\(').replace(')','\\)').encode('latin-1','replace').decode('latin-1')
+
+    page_size = 48
+    chunks = [lines[index:index+page_size] for index in range(0,len(lines),page_size)] or [[]]
+    objects = [None, None, b'<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>']
+    page_ids = []
+    for page_number, chunk in enumerate(chunks,1):
+        page_id = len(objects)+1
+        content_id = page_id+1
+        page_ids.append(page_id)
+        page_lines = [f'COLLEGE NETWORK MONITORING REPORT  |  Page {page_number} of {len(chunks)}'] + chunk
+        content = 'BT /F1 9 Tf 42 800 Td 13 TL ' + ' '.join(f'({esc(line[:150])}) Tj T*' for line in page_lines) + ' ET'
+        stream = content.encode('latin-1')
+        objects.append(f'<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 842] /Resources << /Font << /F1 3 0 R >> >> /Contents {content_id} 0 R >>'.encode('latin-1'))
+        objects.append(f'<< /Length {len(stream)} >>\nstream\n'.encode('latin-1') + stream + b'\nendstream')
+    objects[0] = b'<< /Type /Catalog /Pages 2 0 R >>'
+    objects[1] = f"<< /Type /Pages /Kids [{' '.join(f'{page_id} 0 R' for page_id in page_ids)}] /Count {len(page_ids)} >>".encode('latin-1')
     pdf = bytearray(b'%PDF-1.4\n')
     offsets = [0]
-    for i, obj in enumerate(objects, 1):
-        offsets.append(len(pdf)); pdf.extend(f'{i} 0 obj\n'.encode()); pdf.extend(obj); pdf.extend(b'\nendobj\n')
-    xref = len(pdf); pdf.extend(f'xref\n0 {len(objects)+1}\n0000000000 65535 f \n'.encode())
-    for off in offsets[1:]: pdf.extend(f'{off:010d} 00000 n \n'.encode())
-    pdf.extend(f'trailer\n<< /Size {len(objects)+1} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF'.encode())
-    response = make_response(bytes(pdf)); response.headers['Content-Type'] = 'application/pdf'
+    for object_id, obj in enumerate(objects,1):
+        offsets.append(len(pdf))
+        pdf.extend(f'{object_id} 0 obj\n'.encode('latin-1'))
+        pdf.extend(obj)
+        pdf.extend(b'\nendobj\n')
+    xref = len(pdf)
+    pdf.extend(f'xref\n0 {len(objects)+1}\n0000000000 65535 f \n'.encode('latin-1'))
+    for offset in offsets[1:]:
+        pdf.extend(f'{offset:010d} 00000 n \n'.encode('latin-1'))
+    pdf.extend(f'trailer\n<< /Size {len(objects)+1} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF'.encode('latin-1'))
+    response = make_response(bytes(pdf))
+    response.headers['Content-Type'] = 'application/pdf'
     response.headers['Content-Disposition'] = 'attachment; filename=college_network_report.pdf'
     return response
 
