@@ -638,6 +638,15 @@ class FlaskSmokeTests(unittest.TestCase):
         self.assertIn(b"http://jan-only.test/health",response.data)
         self.assertNotIn(b"feb-only.test",response.data)
         self.assertNotIn(b"February active fault",response.data)
+        # Keep this shared smoke-test database clean for later tests.
+        with sqlite3.connect(DB_PATH) as conn:
+            conn.execute("DELETE FROM service_checks WHERE target IN (?,?)",
+                         ("http://jan-only.test/health","feb-only.test"))
+            conn.execute("DELETE FROM test_results WHERE scenario_id=?", (scenario_id,))
+            conn.execute("DELETE FROM test_scenarios WHERE scenario_id=?", (scenario_id,))
+            conn.execute("DELETE FROM faults WHERE evidence IN (?,?,?,?)",
+                         ("January active fault","February active fault",
+                          "January resolved fault","February resolved fault"))
 
 
 if __name__ == "__main__":
