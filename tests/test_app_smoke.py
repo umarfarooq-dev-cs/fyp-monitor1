@@ -315,7 +315,7 @@ class FlaskSmokeTests(unittest.TestCase):
         self.assertEqual(dict(lifecycle_events), {"Fault Resolved": 1, "Device Recovered": 1})
 
     def test_graph_uses_complete_device_level_poll_logs_without_fault_bias(self):
-        timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        timestamp = datetime.utcnow().strftime("%Y-%m-%d %H:%M:%S")
         with sqlite3.connect(DB_PATH) as conn:
             for device_id in range(1, 12):
                 target_count = 4 if device_id in (1, 2) else 1
