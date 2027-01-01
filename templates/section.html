@@ -193,8 +193,8 @@ async function loadSettingsPage(){
   const d=await api('/api/settings'),poll=document.getElementById('settingsServerPoll');
   poll.textContent=d.server_poll_interval+' sec';
   const options=d.browser_refresh_options||[15,30,60,120];const select=document.getElementById('settingsBrowserRefresh');
-  const stored=Number(localStorage.getItem('fypDashboardRefreshSeconds'));const value=options.includes(stored)?stored:30;
-  select.value=String(value);document.getElementById('settingsBrowserCurrent').textContent=value+' sec';
+  let stored=30;try{const candidate=Number(localStorage.getItem('fypDashboardRefreshSeconds'));if(options.includes(candidate))stored=candidate;}catch(storageError){}
+  const value=stored;select.value=String(value);document.getElementById('settingsBrowserCurrent').textContent=value+' sec';
   document.getElementById('settingsMessage').textContent='Current preference: '+value+' seconds. This setting is saved in this browser.';
  }catch(e){document.getElementById('settingsMessage').textContent='Settings could not be loaded: '+e.message;}
 }
