@@ -136,6 +136,14 @@ class FlaskSmokeTests(unittest.TestCase):
         self.assertIn("Gateway Unreachable", evidence)
 
         fault_id = create_fault()
+        acknowledged = client.post(f"/api/fault/{fault_id}/acknowledge")
+        self.assertEqual(acknowledged.status_code, 200)
+        with sqlite3.connect(DB_PATH) as conn:
+            ack_event = conn.execute(
+                "SELECT event_type FROM fault_history WHERE device_id=5 ORDER BY alert_id DESC LIMIT 1"
+            ).fetchone()[0]
+        self.assertEqual(ack_event, "Fault Acknowledged")
+
         with patch.object(app_module, "ping_ip_details", side_effect=[
             (1, 2.1, 0.0, 3, 3), (1, 1.0, 0.0, 1, 1)
         ]):
@@ -154,6 +162,11 @@ class FlaskSmokeTests(unittest.TestCase):
         self.assertEqual(device_status, "UP")
         self.assertEqual(resolved_by, "ciadmin")
         self.assertIn("replied to 3 verification pings", verification)
+        with sqlite3.connect(DB_PATH) as conn:
+            resolve_event = conn.execute(
+                "SELECT event_type FROM fault_history WHERE device_id=5 ORDER BY alert_id DESC LIMIT 1"
+            ).fetchone()[0]
+        self.assertEqual(resolve_event, "Fault Resolved")
 
     def test_topology_and_http_routes(self):
         self.assertEqual(len(DEVICES), 11)
