@@ -585,6 +585,8 @@ class FlaskSmokeTests(unittest.TestCase):
             self.assertIn(b"Evidence diagnostic detail",response.data)
             self.assertIn(b"FINAL-EVIDENCE-MARKER",response.data)
             self.assertIn(b"Page 2 of",response.data)
+            self.assertIn(b"/BaseFont /Helvetica-Bold",response.data)
+            self.assertIn(b"EXECUTIVE SUMMARY",response.data)
             self.assertIn(b"Server-Installed Explainable Rule-Based Fault Diagnosis System for College Networks",response.data)
         finally:
             with sqlite3.connect(DB_PATH) as conn:
