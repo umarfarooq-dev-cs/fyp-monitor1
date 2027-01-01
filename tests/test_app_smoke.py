@@ -571,7 +571,7 @@ class FlaskSmokeTests(unittest.TestCase):
             "username":"ciadmin","password":"StrongPass123!"
         }).status_code,302)
 
-        evidence = "Evidence " + ("diagnostic detail " * 12) + "FINAL-EVIDENCE-MARKER"
+        evidence = "Evidence " + ("diagnostic detail " * 900) + "FINAL-EVIDENCE-MARKER"
         with sqlite3.connect(DB_PATH) as conn:
             cursor = conn.execute(
                 "INSERT INTO faults(device_id,rule_id,status,evidence) VALUES (3,'R01','open',?)",
@@ -584,6 +584,7 @@ class FlaskSmokeTests(unittest.TestCase):
             self.assertTrue(response.data.startswith(b"%PDF-1.4"))
             self.assertIn(b"Evidence diagnostic detail",response.data)
             self.assertIn(b"FINAL-EVIDENCE-MARKER",response.data)
+            self.assertIn(b"Page 2 of",response.data)
         finally:
             with sqlite3.connect(DB_PATH) as conn:
                 conn.execute("DELETE FROM faults WHERE fault_id=?",(fault_id,))
