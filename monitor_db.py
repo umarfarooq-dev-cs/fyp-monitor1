@@ -178,8 +178,8 @@ def mk_fault(cursor, device_id, rule_id, evidence, message, severity='Critical')
         return False
     cursor.execute("INSERT INTO faults(device_id,rule_id,status,evidence) VALUES (?,?,'open',?)",
                    (device_id,rule_id,evidence))
-    cursor.execute('INSERT INTO fault_history(device_id,severity,message) VALUES (?,?,?)',
-                   (device_id,severity,message))
+    cursor.execute('INSERT INTO fault_history(device_id,severity,message,event_type) VALUES (?,?,?,?)',
+                   (device_id,severity,message,'Fault Detected'))
     return True
 
 def get_recent_login_failures(cursor):
@@ -225,8 +225,12 @@ def resolve_all(cursor, device_id):
             elapsed = 0
         duration = f'{elapsed // 60} min {elapsed % 60} sec'
         cursor.execute(
-            "INSERT INTO fault_history(device_id,severity,message) VALUES (?, 'Info', ?)",
-            (device_id, f'Device recovered - Resolved in {duration} - Fault {rule_id} (R10)')
+            "INSERT INTO fault_history(device_id,severity,message,event_type) VALUES (?, 'Info', ?, 'Fault Resolved')",
+            (device_id, f'Fault {rule_id} resolved in {duration}')
+        )
+        cursor.execute(
+            "INSERT INTO fault_history(device_id,severity,message,event_type) VALUES (?, 'Info', ?, 'Device Recovered')",
+            (device_id, f'Device recovered after fault {rule_id}')
         )
         log(cursor,'R10',device_id,'fired',
             f'Device recovered in {duration}; prior fault {rule_id}')
@@ -243,8 +247,8 @@ def resolve_one(cursor, device_id, rule_id):
         except Exception:
             elapsed = 0
         duration = f'{elapsed // 60} min {elapsed % 60} sec'
-        cursor.execute('INSERT INTO fault_history(device_id,severity,message) VALUES (?,\'Info\',?)',
-                       (device_id,f'Condition OK - Resolved in {duration} - Fault {rule_id} (R10)'))
+        cursor.execute('INSERT INTO fault_history(device_id,severity,message,event_type) VALUES (?,\'Info\',?,\'Fault Resolved\')',
+                       (device_id,f'Condition OK - Resolved in {duration} - Fault {rule_id}'))
         log(cursor,'R10',device_id,'fired',f'{rule_id} auto-resolved in {duration}')
 
 def hourly(cursor, device_id, up, latency, packet_loss, sent=None, received=None):
@@ -305,6 +309,9 @@ def init_db(cursor):
             'severity': 'TEXT',
             'resolved_by': 'TEXT',
             'resolution_verification': 'TEXT',
+        },
+        'fault_history': {
+            'event_type': 'TEXT',
         },
         'metrics': {
             'sent_count': 'INTEGER',
