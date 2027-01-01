@@ -82,7 +82,7 @@
 </section>
 {% elif page == 'services' %}
 <section class="panel">
- <div class="panel-head"><h2>Configured Service Checks</h2><button class="btn primary" id="serviceRefresh" onclick="refreshServiceChecks()">Refresh Checks</button></div>
+ <div class="panel-head"><h2>Configured Service Checks</h2><button class="btn primary" id="serviceRefresh" onclick="refreshServiceChecks()" {{ '' if user.role == 'admin' else 'disabled title="Administrator access required"' }}>Refresh Checks</button></div>
  <p class="muted">Checks are run only for explicitly configured lab services. Optional checks may include TCP, HTTP/HTTPS, DNS, DHCP and SNMP.</p>
  <p id="serviceMessage" class="empty" role="status">Loading service-check history…</p>
  <div class="table-wrap"><table><thead><tr><th>Service</th><th>Target</th><th>Status</th><th>Response</th><th>Last checked</th><th>Result details</th></tr></thead>
