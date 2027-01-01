@@ -258,8 +258,10 @@ def hourly(cursor, device_id, up, latency, packet_loss, sent=None, received=None
     cursor.execute('''INSERT INTO metrics_hourly(
             device_id,hour_start,avg_latency_ms,max_packet_loss,up_count,down_count,
             latency_total_ms,latency_samples,packet_loss_total,packet_loss_samples,
-            sent_count,received_count)
-        VALUES (?,strftime('%Y-%m-%d %H:00:00','now'),?,?,?, ?,?,?,?,?,?,?)
+            sent_count,received_count,device_sample_count,device_up_count,device_down_count,
+            device_latency_total_ms,device_latency_samples,device_packet_loss_total,
+            device_packet_loss_samples,device_sent_count,device_received_count)
+        VALUES (?,strftime('%Y-%m-%d %H:00:00','now'),?,?,?, ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
         ON CONFLICT(device_id,hour_start) DO UPDATE SET
         latency_total_ms=COALESCE(metrics_hourly.latency_total_ms,0)+excluded.latency_total_ms,
         latency_samples=COALESCE(metrics_hourly.latency_samples,0)+excluded.latency_samples,
@@ -274,9 +276,20 @@ def hourly(cursor, device_id, up, latency, packet_loss, sent=None, received=None
         sent_count=COALESCE(metrics_hourly.sent_count,0)+excluded.sent_count,
         received_count=COALESCE(metrics_hourly.received_count,0)+excluded.received_count,
         up_count=COALESCE(metrics_hourly.up_count,0)+excluded.up_count,
-        down_count=COALESCE(metrics_hourly.down_count,0)+excluded.down_count''',
+        down_count=COALESCE(metrics_hourly.down_count,0)+excluded.down_count,
+        device_sample_count=COALESCE(metrics_hourly.device_sample_count,0)+1,
+        device_up_count=COALESCE(metrics_hourly.device_up_count,0)+excluded.device_up_count,
+        device_down_count=COALESCE(metrics_hourly.device_down_count,0)+excluded.device_down_count,
+        device_latency_total_ms=COALESCE(metrics_hourly.device_latency_total_ms,0)+excluded.device_latency_total_ms,
+        device_latency_samples=COALESCE(metrics_hourly.device_latency_samples,0)+excluded.device_latency_samples,
+        device_packet_loss_total=COALESCE(metrics_hourly.device_packet_loss_total,0)+excluded.device_packet_loss_total,
+        device_packet_loss_samples=COALESCE(metrics_hourly.device_packet_loss_samples,0)+excluded.device_packet_loss_samples,
+        device_sent_count=COALESCE(metrics_hourly.device_sent_count,0)+excluded.device_sent_count,
+        device_received_count=COALESCE(metrics_hourly.device_received_count,0)+excluded.device_received_count''',
         (device_id,latency,packet_loss,1 if up else 0,0 if up else 1,
-         latency_value,latency_samples,float(packet_loss or 0),1,sent,received))
+         latency_value,latency_samples,float(packet_loss or 0),1,sent,received,
+         1,1 if up else 0,0 if up else 1,latency_value,latency_samples,
+         float(packet_loss or 0),1,sent,received))
 
 
 def init_db(cursor):
@@ -295,6 +308,15 @@ def init_db(cursor):
             'packet_loss_samples': 'INTEGER DEFAULT 0',
             'sent_count': 'INTEGER DEFAULT 0',
             'received_count': 'INTEGER DEFAULT 0',
+            'device_sample_count': 'INTEGER DEFAULT 0',
+            'device_up_count': 'INTEGER DEFAULT 0',
+            'device_down_count': 'INTEGER DEFAULT 0',
+            'device_latency_total_ms': 'REAL DEFAULT 0',
+            'device_latency_samples': 'INTEGER DEFAULT 0',
+            'device_packet_loss_total': 'REAL DEFAULT 0',
+            'device_packet_loss_samples': 'INTEGER DEFAULT 0',
+            'device_sent_count': 'INTEGER DEFAULT 0',
+            'device_received_count': 'INTEGER DEFAULT 0',
         },
     }
     for table, columns in migrations.items():
@@ -365,18 +387,29 @@ def main():
                 dns_status,ip_address_assigned)
                 VALUES (?,?,?,?,?,?,?,?,?,?,?,?)''',
                 (device_id,up,latency,loss,sent,received,None,None,status,status,None,ip))
-        else:
-            hourly(cursor,device_id,up,latency,loss,sent,received)
-
-
-    # Aggregate 4 router/switch interfaces into one device status. A device is fully UP
-    # only when all of its configured ping targets respond.
+    
+    # Store one availability sample per logical device, not one per interface/target.
+    # Packet loss is calculated from all sent/received probes; latency weights only replies.
     for device_id, results in aggregate.items():
-        if results:
-            all_up = all(results)
-            cursor.execute('UPDATE devices SET status=? WHERE device_id=?',('UP' if all_up else 'DOWN',device_id))
-            if all_up:
-                resolve_all(cursor,device_id)
+        if not results:
+            continue
+        device_samples = [sample for sample in samples if sample['device_id'] == device_id]
+        sent_total = sum(sample['sent'] for sample in device_samples)
+        received_total = sum(sample['received'] for sample in device_samples)
+        device_loss = ((sent_total - received_total) * 100.0 / sent_total) if sent_total else 100.0
+        latency_samples = [sample for sample in device_samples
+                           if sample['latency'] is not None and sample['received'] > 0]
+        received_for_latency = sum(sample['received'] for sample in latency_samples)
+        device_latency = (
+            sum(sample['latency'] * sample['received'] for sample in latency_samples) /
+            received_for_latency
+        ) if received_for_latency else None
+        device_up = all(results)
+        hourly(cursor,device_id,device_up,device_latency,device_loss,sent_total,received_total)
+        cursor.execute('UPDATE devices SET status=? WHERE device_id=?',
+                       ('UP' if device_up else 'DOWN',device_id))
+        if device_up:
+            resolve_all(cursor,device_id)
     # Optional TCP/HTTP/DNS/DHCP/SNMP checks run only for targets explicitly configured in .env.
     service_results = run_configured_checks()
     for check_type, target, check_status, check_latency, check_details in service_results:
