@@ -62,6 +62,11 @@ class DashboardTemplateTests(unittest.TestCase):
         missing = sorted(referenced_ids - declared_ids)
         self.assertEqual(missing, [], f"Standalone page references missing element IDs: {missing}")
 
+    def test_section_error_rows_match_their_table_column_count(self):
+        source = SECTION_TEMPLATE.read_text(encoding="utf-8")
+        self.assertIn("table.querySelectorAll('thead th').length", source)
+        self.assertNotIn('colspan="8"', source)
+
     def test_report_history_table_uses_five_column_empty_and_error_rows(self):
         source = SECTION_TEMPLATE.read_text(encoding="utf-8")
         self.assertIn('id="graphRows"><tr><td colspan="5">Loading history', source)
