@@ -108,10 +108,12 @@ class DashboardTemplateTests(unittest.TestCase):
         for element_id in (
             "reportPrecision", "reportRecall", "reportF1", "reportAccuracy",
             "reportTP", "reportFP", "reportTN", "reportFN",
+            "reportAvailability", "reportLatency", "reportPacketLoss", "resolvedFaults",
             "reportEvaluationSummary",
         ):
             self.assertIn('id="' + element_id + '"', source)
         self.assertIn("api('/api/stats')", source)
+        self.assertIn("api('/api/graph?range=1h')", source)
         self.assertIn("Metrics are not estimated when no test data exists.", source)
 
 
