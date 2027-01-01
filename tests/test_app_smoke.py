@@ -151,6 +151,10 @@ class FlaskSmokeTests(unittest.TestCase):
                 "UPDATE devices SET status='UP',last_checked_at=CURRENT_TIMESTAMP WHERE device_id=?",
                 (device_id,),
             )
+        wrong_vlan_edit = dict(payload,device_name="Lab-PC5-Updated",ip_address="192.168.30.26")
+        self.assertEqual(admin.put(f"/api/devices/{device_id}",json=wrong_vlan_edit).status_code,400)
+        reserved_edit = dict(payload,device_name="Lab-PC5-Updated",ip_address="192.168.20.1")
+        self.assertEqual(admin.put(f"/api/devices/{device_id}",json=reserved_edit).status_code,409)
         edited = dict(payload,device_name="Lab-PC5-Updated",ip_address="192.168.20.26")
         self.assertEqual(admin.put(f"/api/devices/{device_id}",json=edited).status_code,200)
         paused = admin.post(f"/api/devices/{device_id}/active",json={"is_active":False})
