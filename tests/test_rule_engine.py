@@ -31,7 +31,22 @@ def run(rule):
            dict(good,device_id=3,name='Admin-PC1',ip='192.168.10.11',up=False,status='DOWN'),
            dict(good,device_id=4,name='Admin-PC2',ip='192.168.10.12',up=False,status='DOWN')]
   [evaluate_rules(c,samples,gw,st) for _ in range(3)]
- elif rule=='R10': samples[0]['was_down']=True; evaluate_rules(c,samples,gw,st)
+ elif rule=='R10':
+  topology=[
+   (1,'Main-Router','192.168.10.1','router',10),(1,'Main-Router','192.168.20.1','router',20),
+   (1,'Main-Router','192.168.30.1','router',30),(1,'Main-Router','192.168.40.1','router',40),
+   (2,'Core-Switch-SW1','192.168.10.2','core_switch',10),(2,'Core-Switch-SW1','192.168.20.2','core_switch',20),
+   (2,'Core-Switch-SW1','192.168.30.2','core_switch',30),(2,'Core-Switch-SW1','192.168.40.2','core_switch',40),
+   (3,'Admin-PC1','192.168.10.11','pc',10),(4,'Admin-PC2','192.168.10.12','pc',10),
+   (5,'Lab-PC1','192.168.20.15','pc',20),(6,'Lab-PC2','192.168.20.12','pc',20),
+   (7,'Lab-PC3','192.168.20.13','pc',20),(8,'Lab-PC4','192.168.20.14','pc',20),
+   (9,'Library-PC1','192.168.30.11','pc',30),(10,'Library-PC2','192.168.30.12','pc',30),
+   (11,'Server-PC','192.168.40.11','server',40)]
+  samples=[dict(good,device_id=did,name=name,ip=ip,device_type=dtype,vlan=v,
+                up=(v!=10),status=('UP' if v!=10 else 'DOWN'),
+                latency=(10 if v!=10 else None),loss=(0 if v!=10 else 100))
+           for did,name,ip,dtype,v in topology]
+  [evaluate_rules(c,samples,gw,st) for _ in range(3)]
  elif rule in ('R11','R12'):
   v=20 if rule=='R11' else 30
   target_ips={20:['192.168.20.1','192.168.20.2','192.168.20.15','192.168.20.12','192.168.20.13','192.168.20.14'],
@@ -87,7 +102,7 @@ for i in range(1,26):
     rule_id = f'R{i:02d}'
     count = run(rule_id)
     print(rule_id, count)
-    expected_count = 0 if rule_id == 'R10' else 1
+    expected_count = 1
     if count != expected_count:
         raise AssertionError(f'{rule_id} expected {expected_count} synthetic fault(s), got {count}')
 
