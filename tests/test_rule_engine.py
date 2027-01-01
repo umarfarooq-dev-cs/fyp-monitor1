@@ -360,7 +360,7 @@ def test_r09_vlan_wide_fault_needs_all_targets_recovered():
         {'device_id':4,'name':'Admin-PC2','ip':'192.168.10.12','device_type':'pc','vlan':10,'up':False,'status':'DOWN','latency':None,'loss':100},
     ]
     state={}; gateways={'10':True,'20':True,'30':True,'40':True}
-    evaluate_rules(c,samples,gateways,state)
+    for _ in range(3): evaluate_rules(c,samples,gateways,state)
     def active():
         return c.execute("SELECT COUNT(*) FROM faults WHERE rule_id='R09' AND status IN ('open','acknowledged')").fetchone()[0]
     if active()!=1: raise AssertionError('R09 should fire when all VLAN targets are down')
@@ -380,7 +380,7 @@ def test_r13_server_room_fault_needs_all_infrastructure_targets_up():
         {'device_id':11,'name':'Server-PC','ip':'192.168.40.11','device_type':'server','vlan':40,'up':False,'status':'DOWN','latency':None,'loss':100},
     ]
     state={}; gateways={'10':True,'20':True,'30':True,'40':True}
-    evaluate_rules(c,samples,gateways,state)
+    for _ in range(3): evaluate_rules(c,samples,gateways,state)
     def active():
         return c.execute("SELECT COUNT(*) FROM faults WHERE rule_id='R13' AND status IN ('open','acknowledged')").fetchone()[0]
     if active()!=1: raise AssertionError('R13 should fire when gateway, core switch and server are down')
