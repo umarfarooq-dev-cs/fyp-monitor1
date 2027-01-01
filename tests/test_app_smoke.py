@@ -298,6 +298,51 @@ class FlaskSmokeTests(unittest.TestCase):
             ).fetchall()
         self.assertEqual(dict(lifecycle_events), {"Fault Resolved": 1, "Device Recovered": 1})
 
+    def test_graph_uses_complete_device_level_poll_logs_without_fault_bias(self):
+        timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        with sqlite3.connect(DB_PATH) as conn:
+            for device_id in range(1, 12):
+                target_count = 4 if device_id in (1, 2) else 1
+                is_up = device_id <= 6
+                for target_index in range(target_count):
+                    ip = (
+                        f"192.168.{10 if device_id <= 4 else 20 if device_id <= 8 else 30 if device_id <= 10 else 40}."
+                        f"{100 + device_id * 4 + target_index}"
+                    )
+                    conn.execute(
+                        """INSERT INTO monitoring_logs(
+                            device_id,timestamp,ip_address,vlan_id,status,sent_count,
+                            received_count,packet_loss_percent,latency_ms,message
+                        ) VALUES (?,?,?,?,?,?,?,?,?,?)""",
+                        (device_id,timestamp,ip,10 if device_id <= 4 else 20 if device_id <= 8
+                         else 30 if device_id <= 10 else 40,"UP" if is_up else "DOWN",
+                         5,5 if is_up else 0,0.0 if is_up else 100.0,
+                         2.0 if is_up else None,"synthetic analytics regression sample"),
+                    )
+            # Fault-only metric rows must not be mixed into the healthy monitoring
+            # stream and distort availability or packet-loss history.
+            conn.execute(
+                "INSERT INTO metrics(device_id,icmp_status,latency_ms,packet_loss_percent,sent_count,received_count) "
+                "VALUES (7,0,NULL,100,5,0)"
+            )
+        try:
+            response = app.test_client().get("/api/graph?range=1h")
+            self.assertEqual(response.status_code, 200)
+            points = response.get_json()["points"]
+            self.assertEqual(len(points), 1)
+            point = points[0]
+            self.assertEqual((point["online"], point["total"]), (6, 11))
+            self.assertEqual(point["availability"], 54.5)
+            self.assertEqual(point["packet_loss"], 45.45)
+            self.assertEqual(point["latency"], 2.0)
+        finally:
+            with sqlite3.connect(DB_PATH) as conn:
+                conn.execute("DELETE FROM monitoring_logs WHERE timestamp=?", (timestamp,))
+                conn.execute(
+                    "DELETE FROM metrics WHERE device_id=7 AND packet_loss_percent=100 "
+                    "AND timestamp >= datetime('now','-2 minutes')"
+                )
+
     def test_topology_and_http_routes(self):
         self.assertEqual(len(DEVICES), 11)
         self.assertNotIn("Monitoring-Node", [device.name for device in DEVICES])
