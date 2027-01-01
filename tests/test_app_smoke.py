@@ -184,10 +184,11 @@ class FlaskSmokeTests(unittest.TestCase):
         self.assertEqual(resolved_by, "ciadmin")
         self.assertIn("replied to 3 verification pings", verification)
         with sqlite3.connect(DB_PATH) as conn:
-            resolve_event = conn.execute(
-                "SELECT event_type FROM fault_history WHERE device_id=5 ORDER BY alert_id DESC LIMIT 1"
-            ).fetchone()[0]
-        self.assertEqual(resolve_event, "Fault Resolved")
+            lifecycle_events = conn.execute(
+                "SELECT event_type,COUNT(*) FROM fault_history WHERE device_id=5 "
+                "AND event_type IN ('Fault Resolved','Device Recovered') GROUP BY event_type"
+            ).fetchall()
+        self.assertEqual(dict(lifecycle_events), {"Fault Resolved": 1, "Device Recovered": 1})
 
     def test_topology_and_http_routes(self):
         self.assertEqual(len(DEVICES), 11)
