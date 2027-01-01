@@ -200,7 +200,7 @@ async function load(){
     const banner=$('healthBanner'),infraDown=devices.some(d=>['router','core_switch','server'].includes(d.device_type)&&d.status==='DOWN')||faults.some(f=>String(f.severity).toLowerCase()==='critical'),pcDown=devices.some(d=>d.device_type==='pc'&&d.status==='DOWN');
     banner.classList.remove('warning','critical');
     if(infraDown){banner.classList.add('critical');$('healthIcon').textContent='!';$('healthMessage').textContent='Critical Network Fault Detected';$('healthSub').textContent='A gateway or infrastructure device needs attention.';}
-    else if(pcDown||faults.length){banner.classList.add('warning');$('healthIcon').textContent='!';$('healthMessage').textContent='Network Partially Degraded';$('healthSub').textContent='One or more workstation or service issues are active.';}
+    else if(pcDown||faults.length||health<99){banner.classList.add('warning');$('healthIcon').textContent='!';$('healthMessage').textContent='Network Partially Degraded';$('healthSub').textContent='One or more workstation or service issues are active.';}
     else{$('healthIcon').textContent='✓';$('healthMessage').textContent=health>=99?'Network is Healthy':'Network Needs Attention';$('healthSub').textContent=health>=99?'All monitored devices are online.':'Some device states are unavailable; review the inventory.';}
     $('healthSub').textContent=`${online} of ${total} devices currently online.`;
     $('faultBadge').textContent=faults.length?`(${faults.length})`:'';
