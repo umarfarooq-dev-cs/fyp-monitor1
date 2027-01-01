@@ -438,6 +438,10 @@ def evaluate_rules(conn, samples, gateways, state, service_results=(), arp_map=N
     # ERROR means local tooling/configuration is incomplete and must not create a network fault.
     for sample in samples:
         if not sample['up']:
+            state.setdefault('R26:'+str(sample['ip']),{'count':0})['count']=0
+            state.setdefault('R27:'+str(sample['ip']),{'count':0})['count']=0
+            state.setdefault('R28:'+str(sample['ip']),{'count':0})['count']=0
+            state.setdefault('R28:'+str(sample['name']),{'count':0})['count']=0
             continue
         matching_https=[]
         matching_tcp=[]
