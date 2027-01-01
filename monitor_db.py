@@ -183,6 +183,41 @@ def get_arp_entries():
 
     return {ip: sorted(set(macs)) for ip, macs in found.items() if macs}
 
+def get_client_ip_observations():
+    """Load current client-to-assigned-IPv4 observations from a trusted collector.
+
+    DHCP_CLIENT_OBSERVATIONS_FILE contains JSON mapping monitored client IPs
+    (the configured/expected endpoint identity) to their currently observed
+    assigned IPv4 address. Example:
+      {"192.168.10.11":"192.168.10.120",
+       "192.168.10.12":"169.254.12.34"}
+    The collector must refresh this file; absent data is unknown, not healthy.
+    """
+    configured = os.getenv('DHCP_CLIENT_OBSERVATIONS_FILE', '').strip()
+    if not configured:
+        return {}
+    path = os.path.expanduser(configured)
+    if not os.path.isabs(path):
+        path = os.path.join(BASE_DIR, path)
+    try:
+        with open(path, encoding='utf-8') as handle:
+            observations = json.load(handle)
+        if not isinstance(observations, dict):
+            raise ValueError('top-level JSON value must be a client-IP mapping')
+        valid = {}
+        for client, assigned in observations.items():
+            try:
+                client_ip = str(ipaddress.IPv4Address(client))
+                assigned_ip = str(ipaddress.IPv4Address(assigned))
+            except (ValueError, TypeError):
+                continue
+            valid[client_ip] = assigned_ip
+        return valid
+    except (OSError, ValueError, TypeError, json.JSONDecodeError) as exc:
+        print(f'DHCP client observation file unavailable or invalid: {exc}', flush=True)
+        return {}
+
+
 def load_state():
     try:
         with open(STATE_FILE,encoding='utf-8') as handle: return json.load(handle)
@@ -548,6 +583,11 @@ def main():
             if cpu_match:
                 for sample in samples:
                     if sample['ip'] == target: sample['snmp_cpu'] = float(cpu_match.group(1))
+    # Attach only current, validated client lease observations to matching monitored endpoints.
+    client_ip_observations=get_client_ip_observations()
+    for sample in samples:
+        sample['assigned_ip']=client_ip_observations.get(sample['ip'])
+
     # Feed current observations into the proposal-aligned R01-R25 engine.
     def json_setting(name):
         raw=os.getenv(name,'').strip()
