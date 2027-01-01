@@ -364,7 +364,64 @@ def hourly(cursor, device_id, up, latency, packet_loss, sent=None, received=None
          float(packet_loss or 0),1,sent,received))
 
 
+def _ensure_proposal_r10_metadata(cursor):
+    """Safely expand the legacy rules category CHECK and align existing R10 rows."""
+    row=cursor.execute(
+        "SELECT sql FROM sqlite_master WHERE type='table' AND name='rules'"
+    ).fetchone()
+    if not row:
+        return
+    table_sql=str(row[0] or '')
+    if 'Isolation' not in table_sql:
+        connection=cursor.connection
+        if connection.in_transaction:
+            raise RuntimeError('R10 category migration must run before a database transaction starts')
+        foreign_keys_enabled=bool(cursor.execute('PRAGMA foreign_keys').fetchone()[0])
+        cursor.execute('PRAGMA foreign_keys=OFF')
+        cursor.execute('''CREATE TABLE rules_proposal_migration (
+            rule_id TEXT PRIMARY KEY,
+            rule_name VARCHAR(100) NOT NULL,
+            predicate TEXT NOT NULL,
+            time_window_seconds INTEGER DEFAULT 60,
+            persistence_count INTEGER DEFAULT 3,
+            severity VARCHAR(10) CHECK(severity IN ('Critical','Major','Warning','Minor','Info')),
+            category VARCHAR(30) CHECK(category IN ('Connectivity','Routing','Performance','Correlation','Switching','Service','VLAN status','Stability','Addressing','Configuration','Security','Isolation')),
+            probable_cause TEXT NOT NULL,
+            recommended_action TEXT NOT NULL,
+            verification_step TEXT NOT NULL,
+            enabled INTEGER DEFAULT 1,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        )''')
+        columns=[row[1] for row in cursor.execute('PRAGMA table_info(rules)').fetchall()]
+        expected=['rule_id','rule_name','predicate','time_window_seconds','persistence_count',
+                  'severity','category','probable_cause','recommended_action','verification_step',
+                  'enabled','created_at']
+        if columns != expected:
+            cursor.execute('DROP TABLE rules_proposal_migration')
+            if foreign_keys_enabled:
+                cursor.execute('PRAGMA foreign_keys=ON')
+            raise RuntimeError('Unexpected legacy rules schema; refusing to rebuild it')
+        names=','.join('"' + name + '"' for name in columns)
+        cursor.execute('INSERT INTO rules_proposal_migration ('+names+') SELECT '+names+' FROM rules')
+        cursor.execute('DROP TABLE rules')
+        cursor.execute('ALTER TABLE rules_proposal_migration RENAME TO rules')
+        if foreign_keys_enabled:
+            cursor.execute('PRAGMA foreign_keys=ON')
+    cursor.execute('''UPDATE rules SET
+        rule_name='Admin VLAN Isolation',
+        predicate='Only VLAN 10 is down for 3 consecutive polls while all other VLANs remain UP',
+        time_window_seconds=360,
+        persistence_count=3,
+        severity='Minor',
+        category='Isolation',
+        probable_cause='VLAN 10 trunk or allowed-VLAN misconfiguration',
+        recommended_action='Inspect the trunk and allowed VLAN list for VLAN 10.',
+        verification_step='Confirm VLAN 10 targets recover while other VLANs remain reachable.'
+        WHERE rule_id='R10' ''')
+
+
 def init_db(cursor):
+    _ensure_proposal_r10_metadata(cursor)
     # Consolidate previous interface-per-row databases into the canonical 11-device model.
     normalize_legacy_device_rows(cursor)
     # Additive migrations keep existing monitoring history and never reset the DB.
