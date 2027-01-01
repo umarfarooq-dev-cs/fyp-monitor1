@@ -583,5 +583,53 @@ class FlaskSmokeTests(unittest.TestCase):
 
 
 
+    def test_pdf_report_period_filters_faults_evaluation_and_services(self):
+        client = app.test_client()
+        self.assertEqual(client.post("/login", data={
+            "username":"ciadmin","password":"StrongPass123!"
+        }).status_code,302)
+        with sqlite3.connect(DB_PATH) as conn:
+            conn.execute(
+                "INSERT INTO faults(device_id,rule_id,severity,status,detected_at,evidence) VALUES (3,'R01','Minor','open','2099-01-05 10:00:00','January active fault')"
+            )
+            conn.execute(
+                "INSERT INTO faults(device_id,rule_id,severity,status,detected_at,evidence) VALUES (3,'R01','Minor','open','2099-02-05 10:00:00','February active fault')"
+            )
+            conn.execute(
+                "INSERT INTO faults(device_id,rule_id,severity,status,detected_at,resolved_at,evidence) VALUES (3,'R01','Minor','resolved','2099-01-06 10:00:00','2099-01-06 11:00:00','January resolved fault')"
+            )
+            conn.execute(
+                "INSERT INTO faults(device_id,rule_id,severity,status,detected_at,resolved_at,evidence) VALUES (3,'R01','Minor','resolved','2099-02-06 10:00:00','2099-02-06 11:00:00','2099-02-06 11:00:00','February resolved fault')"
+            )
+            conn.execute(
+                "INSERT INTO test_scenarios(scenario_name,fault_type) VALUES ('PDF January filter scenario','PC unavailable')"
+            )
+            scenario_id = conn.execute(
+                "SELECT scenario_id FROM test_scenarios WHERE scenario_name='PDF January filter scenario'"
+            ).fetchone()[0]
+            conn.execute(
+                "INSERT INTO test_results(scenario_id,run_number,ground_truth,outcome,tested_at) VALUES (?,1,'fault','TP','2099-01-08 10:00:00')",
+                (scenario_id,),
+            )
+            conn.execute(
+                "INSERT INTO test_results(scenario_id,run_number,ground_truth,outcome,tested_at) VALUES (?,2,'fault','FP','2099-02-08 10:00:00')",
+                (scenario_id,),
+            )
+            conn.execute(
+                "INSERT INTO service_checks(check_type,target,status,latency_ms,checked_at) VALUES ('HTTP','http://jan-only.test/health','UP',12,'2099-01-09 10:00:00')"
+            )
+            conn.execute(
+                "INSERT INTO service_checks(check_type,target,status,latency_ms,checked_at) VALUES ('DNS','feb-only.test','DOWN',NULL,'2099-02-09 10:00:00')"
+            )
+        response = client.get("/api/report.pdf?start_date=2099-01-01&end_date=2099-01-31")
+        self.assertEqual(response.status_code,200)
+        self.assertIn(b"Active Faults: 1 | Resolved Faults: 1",response.data)
+        self.assertIn(b"Completed Evaluation Tests: 1",response.data)
+        self.assertIn(b"Confusion Matrix: TP 1 | FP 0 | TN 0 | FN 0",response.data)
+        self.assertIn(b"http://jan-only.test/health",response.data)
+        self.assertNotIn(b"feb-only.test",response.data)
+        self.assertNotIn(b"February active fault",response.data)
+
+
 if __name__ == "__main__":
     unittest.main()
