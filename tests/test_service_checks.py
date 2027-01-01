@@ -78,6 +78,21 @@ class ServiceCheckTests(unittest.TestCase):
         self.assertEqual(results[0][0:3], ("HTTP", "ftp://192.0.2.20/file", "ERROR"))
         self.assertIn("HTTP/HTTPS", results[0][4])
 
+    def test_snmp_numeric_parser_accepts_integer_suffix_and_plain_number(self):
+        with patch("service_checks.shutil.which", return_value="/usr/bin/snmpget"):
+            with patch("service_checks._run_external", side_effect=[
+                "IF-MIB::ifOperStatus.1 = INTEGER: up(1)",
+                "VENDOR-MIB::broadcastPercent.1 = Gauge32: 62.5",
+            ]):
+                interface_value = service_checks._snmp_numeric_value(
+                    "192.0.2.1", "1.3.6.1.2.1.2.2.1.8.1", "lab-readonly"
+                )
+                broadcast_value = service_checks._snmp_numeric_value(
+                    "192.0.2.2", "1.3.6.1.4.1.999.1", "lab-readonly"
+                )
+        self.assertEqual(interface_value, 1.0)
+        self.assertEqual(broadcast_value, 62.5)
+
     def test_snmp_interface_check_returns_operational_state(self):
         config = {
             "SNMP_COMMUNITY": "lab-readonly",
