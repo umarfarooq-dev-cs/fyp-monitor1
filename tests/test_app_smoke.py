@@ -560,6 +560,13 @@ class FlaskSmokeTests(unittest.TestCase):
         scenario_rows = client.get("/api/evaluation/scenarios").get_json()
         self.assertEqual(len(scenario_rows), 6)
         self.assertEqual(scenario_rows[0]["scenario_status"], "Cancelled")
+        with sqlite3.connect(DB_PATH) as conn:
+            conn.execute("UPDATE devices SET is_active=0 WHERE device_id=9")
+        inactive_start = client.post("/api/evaluation/start", json={
+            "device_id": 9, "expected_status": "DOWN"
+        })
+        self.assertEqual(inactive_start.status_code, 409)
+        self.assertIn("Reactivate", inactive_start.get_json()["error"])
         pdf = client.get("/api/report.pdf")
         self.assertEqual(pdf.status_code, 200)
         self.assertIn(b"Precision: 50.00%", pdf.data)
