@@ -409,7 +409,8 @@ def api_logs():
         total = conn.execute('SELECT COUNT(*) FROM metrics m JOIN devices d ON d.device_id=m.device_id' + clause, params).fetchone()[0]
         rows = conn.execute('''SELECT m.metric_id,m.timestamp,d.device_name AS device,
             m.ip_address_assigned,d.vlan_id,m.icmp_status,m.sent_count,m.received_count,
-            m.latency_ms,m.packet_loss_percent,m.http_status,m.dns_status
+            ROUND(m.latency_ms,2) AS latency_ms,ROUND(m.packet_loss_percent,2) AS packet_loss_percent,
+            m.http_status,m.dns_status
             FROM metrics m JOIN devices d ON d.device_id=m.device_id''' + clause +
             ' ORDER BY m.timestamp DESC,m.metric_id DESC LIMIT ? OFFSET ?',
             params + [per_page, (page-1)*per_page]).fetchall()
@@ -460,12 +461,12 @@ def api_graph():
             FROM metrics WHERE timestamp>=?
             GROUP BY strftime('%Y-%m-%d %H:%M',timestamp) ORDER BY time''', (cutoff,)).fetchall()
         hourly = conn.execute('''SELECT hour_start AS time,
-            CASE WHEN SUM(COALESCE(latency_samples,0))>0
+            ROUND(CASE WHEN SUM(COALESCE(latency_samples,0))>0
                  THEN SUM(COALESCE(latency_total_ms,0))/SUM(latency_samples)
-                 ELSE ROUND(AVG(avg_latency_ms),2) END AS latency,
+                 ELSE AVG(avg_latency_ms) END,2) AS latency,
             CASE WHEN SUM(COALESCE(sent_count,0))>0
-                 THEN (SUM(COALESCE(sent_count,0))-SUM(COALESCE(received_count,0)))*100.0/
-                      SUM(COALESCE(sent_count,0))
+                 THEN ROUND((SUM(COALESCE(sent_count,0))-SUM(COALESCE(received_count,0)))*100.0/
+                      SUM(COALESCE(sent_count,0)),2)
                  WHEN SUM(COALESCE(packet_loss_samples,0))>0
                  THEN SUM(COALESCE(packet_loss_total,0))/SUM(packet_loss_samples)
                  ELSE ROUND(MAX(max_packet_loss),2) END AS packet_loss,
