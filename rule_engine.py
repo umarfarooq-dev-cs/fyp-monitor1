@@ -319,8 +319,9 @@ def evaluate_rules(conn, samples, gateways, state, service_results=(), arp_map=N
     for s in samples:
         key='R08:'+str(s['ip'])
         if not s['up']:
-            # A host outage interrupts the consecutive HTTP-service failure streak.
+            # A host outage interrupts both consecutive service-failure streaks.
             state.setdefault(key,{'count':0})['count']=0
+            state.setdefault('R22:'+str(s['ip']),{'count':0})['count']=0
             continue
         def matches_web_target(check_type, target):
             try:
