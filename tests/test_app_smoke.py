@@ -299,6 +299,8 @@ class FlaskSmokeTests(unittest.TestCase):
             if point["availability"] is not None
         ]
         self.assertEqual(availability_points, [54.5])
+        hourly_point = next(point for point in graph["points"] if point["availability"] is not None)
+        self.assertEqual((hourly_point["online"], hourly_point["total"]), (6, 11))
 
         with sqlite3.connect(DB_PATH) as conn:
             conn.execute(
