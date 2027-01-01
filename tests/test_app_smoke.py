@@ -147,7 +147,11 @@ class FlaskSmokeTests(unittest.TestCase):
                 "SELECT status,resolved_by,resolution_verification FROM faults WHERE fault_id=?",
                 (fault_id,),
             ).fetchone()
+            device_status = conn.execute(
+                "SELECT status FROM devices WHERE device_id=5"
+            ).fetchone()[0]
         self.assertEqual(status, "resolved")
+        self.assertEqual(device_status, "UP")
         self.assertEqual(resolved_by, "ciadmin")
         self.assertIn("replied to 3 verification pings", verification)
 
