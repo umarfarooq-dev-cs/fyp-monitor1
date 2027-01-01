@@ -37,6 +37,10 @@ RULES = {
 'R23':('Broadcast Storm','Critical','Performance','Switching loop or faulty NIC flooding','Investigate loop/trunk and isolate faulty port.','Confirm broadcast rate and latency return to normal.'),
 'R24':('Wrong VLAN Assignment','Major','Configuration','Switch port assigned to the wrong VLAN','Correct the switch-port VLAN assignment.','Compare port VLAN and client subnet.'),
 'R25':('Repeated Login Failure','Warning','Security','Repeated invalid login attempts','Review authentication logs and temporarily lock the account.','Confirm only valid logins succeed.'),
+'R26':('HTTPS Service Down','Major','Service','Secure web service stopped or unavailable','Check the HTTPS service and TLS listener on port 443.','Verify the configured HTTPS URL responds successfully.'),
+'R27':('TCP Application Service Down','Major','Service','A configured non-HTTP TCP application service is unavailable','Check the configured application service and listening port.','Verify the configured TCP port accepts a connection.'),
+'R28':('SNMP Agent Unavailable','Warning','Service','Configured device SNMP agent or read-only query is unavailable','Check SNMP agent state, access controls and read-only credentials.','Verify the configured SNMP query returns a valid response.'),
+
 }
 
 
@@ -430,6 +434,59 @@ def evaluate_rules(conn, samples, gateways, state, service_results=(), arp_map=N
             expected_count=4 if any(x['device_id']==device_id and x['device_type'] in ('router','core_switch') for x in samples) else 1
             if device_id not in mismatches_by_device and count==expected_count:
                 _resolve(conn,'R24',device_id)
+    # Additional service rules R26-R28 use only explicitly configured checks.
+    # ERROR means local tooling/configuration is incomplete and must not create a network fault.
+    for sample in samples:
+        matching_https=[]
+        matching_tcp=[]
+        for check_type,target,status,*_ in service_results:
+            try:
+                if check_type == 'HTTP':
+                    parsed=urlsplit(target)
+                    host=(parsed.hostname or '').lower()
+                    if parsed.scheme == 'https' and host in {str(sample['ip']).lower(),str(sample['name']).lower()}:
+                        matching_https.append((target,status))
+                elif check_type == 'TCP':
+                    host,port_text=target.rsplit(':',1)
+                    if host.strip('[]').lower()==str(sample['ip']).lower() and int(port_text)!=80:
+                        matching_tcp.append((target,status))
+            except (ValueError,TypeError):
+                continue
+        if matching_https:
+            key='R26:'+str(sample['ip'])
+            p=state.setdefault(key,{'count':0})
+            p['count']=p.get('count',0)+1 if any(status=='DOWN' for _,status in matching_https) else 0
+            if p['count']>=2:
+                _record(conn,'R26',sample['device_id'],
+                        'Configured HTTPS endpoint failed for 2 consecutive monitoring polls: '+
+                        ', '.join(target for target,status in matching_https if status=='DOWN'),state)
+            elif all(status=='UP' for _,status in matching_https):
+                _resolve(conn,'R26',sample['device_id'])
+        if matching_tcp:
+            key='R27:'+str(sample['ip'])
+            p=state.setdefault(key,{'count':0})
+            p['count']=p.get('count',0)+1 if any(status=='DOWN' for _,status in matching_tcp) else 0
+            if p['count']>=2:
+                _record(conn,'R27',sample['device_id'],
+                        'Configured non-HTTP TCP application port failed for 2 consecutive polls: '+
+                        ', '.join(target for target,status in matching_tcp if status=='DOWN'),state)
+            elif all(status=='UP' for _,status in matching_tcp):
+                _resolve(conn,'R27',sample['device_id'])
+    snmp_checks=[item for item in service_results if item[0] in ('SNMP','SNMP_CPU')]
+    snmp_targets=set()
+    for check_type,target,status,*_ in snmp_checks:
+        snmp_targets.add(str(target))
+        matched=next((sample for sample in samples if sample['ip']==str(target)),None)
+        if matched is None:
+            continue
+        key='R28:'+str(target)
+        p=state.setdefault(key,{'count':0})
+        p['count']=p.get('count',0)+1 if status=='DOWN' else 0
+        if p['count']>=2:
+            _record(conn,'R28',matched['device_id'],
+                    f'Configured {check_type} agent query to {target} failed for 2 consecutive polls',state)
+        elif status=='UP':
+            _resolve(conn,'R28',matched['device_id'])
     # R25 is based on actual dashboard authentication failure counters from the last 10 minutes.
     if login_failures is not None:
         failing_users=[x for x in login_failures if int(x[2])>5]
