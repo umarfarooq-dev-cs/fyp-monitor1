@@ -66,7 +66,7 @@ def _resolve(conn, rule_id, device_id, evidence='Condition returned to normal'):
         if rule_id == 'R01':
             # R10 is recorded only when an active R01 fault actually resolves.
             cur.execute('INSERT INTO fault_history(device_id,severity,message,event_type) VALUES (?,\'Info\',?,\'Device Recovered\')',
-                        (device_id, f'Device recovered after R01: {evidence}'))
+                        (device_id, f'Device recovered after R01: {evidence} (R10)'))
             cur.execute('INSERT INTO rule_firings(rule_id,device_id,result,details) VALUES (?,?,?,?)',
                         ('R10',device_id,'fired',f'Device recovered after R01: {evidence}'))
 
