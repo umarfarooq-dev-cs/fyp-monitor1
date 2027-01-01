@@ -158,6 +158,12 @@ def test_r02_gateway_fault_survives_other_vlan_recovery():
     evidence=c.execute("SELECT evidence FROM faults WHERE rule_id='R02' AND status IN ('open','acknowledged')").fetchone()
     if active != 1 or not evidence or '10' not in evidence[0]:
         raise AssertionError('R02 for VLAN 10 must remain active while other VLAN gateways are healthy')
+    # A different gateway beginning to fail must not clear the existing shared R02.
+    another_gateway_down={'10':True,'20':False,'30':True,'40':True}
+    evaluate_rules(c,[sample],another_gateway_down,state)
+    active=c.execute("SELECT COUNT(*) FROM faults WHERE rule_id='R02' AND status IN ('open','acknowledged')").fetchone()[0]
+    if active != 1:
+        raise AssertionError('R02 must remain active while any gateway is currently down, even before its confirmation threshold')
     all_recovered={'10':True,'20':True,'30':True,'40':True}
     evaluate_rules(c,[sample],all_recovered,state)
     active=c.execute("SELECT COUNT(*) FROM faults WHERE rule_id='R02' AND status IN ('open','acknowledged')").fetchone()[0]
