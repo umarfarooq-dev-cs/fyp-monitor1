@@ -204,6 +204,26 @@ The lab is believed to use Cisco IOSv for Layer 3 and Cisco IOSvL2 for Layer 2. 
 - Do not enter guessed Cisco enterprise OIDs. If an object is unavailable, leave that telemetry unconfigured; the application must report it as unavailable/check error and must not infer a healthy state or create a network fault from a configuration error.
 - IOSv/IOSvL2 compatibility is not live-validated until read-only queries succeed on the actual EVE-NG nodes and controlled rule scenarios have been tested.
 
+### Cisco IOSv / IOSvL2: verify standard interface indexes first
+
+For a Cisco IOSv/IOSvL2 node where SNMP is already enabled for the monitoring host, use read-only walks to discover the interface descriptions and operational states. Replace the placeholders with the node's private lab IP and its dedicated read-only community:
+
+```bash
+snmpwalk -v2c -c '<read-only-community>' -On <node-ip> 1.3.6.1.2.1.2.2.1.2
+snmpwalk -v2c -c '<read-only-community>' -On <node-ip> 1.3.6.1.2.1.2.2.1.8
+```
+
+The first query is IF-MIB `ifDescr`; the second is IF-MIB `ifOperStatus`. Match the returned numeric suffix (ifIndex) to the interface description from the first query. Then configure the exact numeric scalar OID for that verified index, for example:
+
+```dotenv
+# Example structure only: replace NODE-IP and IFINDEX with verified values.
+SNMP_INTERFACE_CHECKS=GigabitEthernet0/0@NODE-IP@1.3.6.1.2.1.2.2.1.8.IFINDEX
+```
+
+Do not copy the example literally: `NODE-IP` and `IFINDEX` are placeholders, not valid configuration values. Repeat the read-only walk on each IOSv/IOSvL2 node because interface indexes can differ. An `ifOperStatus` value of 1 means operationally UP; other valid values are not-UP states. A successful SNMP query returning a not-UP state is telemetry evidence, not an SNMP-agent outage.
+
+These standard IF-MIB walks do not establish support for CPU, switchport VLAN membership, or broadcast percentage OIDs. Keep those checks unconfigured until the exact image exposes a documented and verified object. Do not treat a successful SNMP response to `sysDescr` as proof that every optional MIB is supported.
+
 ## Test 14 — Optional SNMP telemetry collectors
 
 Only run these checks on devices in the authorized lab with SNMP read-only access enabled. Obtain the correct OIDs and interface indexes from the device model documentation; do not assume that vendor-specific VLAN or broadcast OIDs are interchangeable.
