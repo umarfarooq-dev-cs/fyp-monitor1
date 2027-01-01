@@ -10,7 +10,7 @@ The application is a server-installed monitoring and explainable fault-diagnosis
 |---|---|
 | EVE-NG topology | Provides the approved router, core switch, server and workstation targets |
 | monitor_db.py | Runs scheduled ICMP and configured service checks |
-| service_checks.py | Implements optional TCP, HTTP/HTTPS, DNS, DHCP and SNMP probes |
+| service_checks.py | Implements optional TCP, HTTP/HTTPS, DNS, DHCP, SNMP CPU, interface-state, switch-port VLAN and broadcast telemetry probes |
 | rule_engine.py | Evaluates R01–R25 diagnosis predicates and records fault transitions |
 | SQLite database | Stores devices, observations, hourly aggregates, faults, history, test scenarios and results |
 | app.py | Provides authenticated pages, APIs, exports and report generation |
@@ -20,8 +20,8 @@ The application is a server-installed monitoring and explainable fault-diagnosis
 
 1. The background monitor reads the canonical target inventory.
 2. ICMP probes collect reachability, sent/received counts, packet loss and latency.
-3. Optional service probes run only for explicitly configured targets.
-4. Observations are written to the SQLite database.
+3. Optional service probes run only for explicitly configured targets. SNMP collectors require read-only access and vendor/model-specific OIDs.
+4. ICMP and service observations are written to SQLite; current SNMP interface, VLAN and broadcast values are passed to the diagnosis engine.
 5. The rule engine evaluates the latest observations and gateway/telemetry context.
 6. Fault records are created or updated, with lifecycle events stored in fault history.
 7. Flask APIs expose the stored data to authenticated browser pages.
@@ -37,9 +37,9 @@ The application is a server-installed monitoring and explainable fault-diagnosis
 
 ## 5. Key calculations
 
-Network health is based on current device state:
+Network health = currently online active devices / total active devices × 100.
 
-Availability history is based on recorded device observations:
+Availability history = successful device observations / all device observations × 100 over the selected period.
 
 Packet loss = (packets sent − packets received) / packets sent × 100.
 
@@ -65,4 +65,4 @@ When a denominator is zero or no tests have been completed, the interface report
 
 ## 7. Scope and limitations
 
-The approved baseline topology contains 11 logical network devices and 17 ICMP targets. The separate monitoring server is an additional system node and is not included in the ping-target count. Administrators can add, edit, deactivate and reactivate workstation/server inventory records through the Device Management page. Router and core-switch infrastructure is protected because its four interface targets and proposal rule mappings are fixed. Active database inventory drives endpoint polling, health totals, VLAN coverage and partial-reachability checks. Deactivation preserves historical metrics and faults; reactivation clears stale current status until the next monitoring cycle. Optional service checks are not automatically discovered. Advanced rules that need switch/router telemetry or client lease data require those data sources to be configured before they can be validated live. SNMP is optional and is not required for normal ICMP monitoring.
+The approved baseline topology contains 11 logical network devices and 17 ICMP targets. The separate monitoring server is an additional system node and is not included in the ping-target count. Administrators can add, edit, deactivate and reactivate workstation/server inventory records through the Device Management page. Router and core-switch infrastructure is protected because its four interface targets and proposal rule mappings are fixed. Active database inventory drives endpoint polling, health totals, VLAN coverage and partial-reachability checks. Deactivation preserves historical metrics and faults; reactivation clears stale current status until the next monitoring cycle. Optional service checks are not automatically discovered. Advanced SNMP collectors require correct vendor/model-specific OIDs, interface indexes and endpoint-to-switch-port mappings. Broadcast percentages require a device OID that returns a normalized 0–100 percentage; raw counters are not treated as percentages. Client-side DHCP lease/APIPA observations still require a client collector. SNMP is optional and is not required for normal ICMP monitoring.
