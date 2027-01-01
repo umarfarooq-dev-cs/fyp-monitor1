@@ -301,6 +301,10 @@ def init_db(cursor):
         'devices': {
             'last_checked_at': 'TIMESTAMP',
         },
+        'faults': {
+            'resolved_by': 'TEXT',
+            'resolution_verification': 'TEXT',
+        },
         'metrics': {
             'sent_count': 'INTEGER',
             'received_count': 'INTEGER',
