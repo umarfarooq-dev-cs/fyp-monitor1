@@ -676,47 +676,78 @@ def api_graph():
         return jsonify({'error':'range must be 1h, 6h, 24h or 7d'}), 400
     cutoff = (datetime.now() - timedelta(hours=ranges[selected])).isoformat(sep=' ')
     with get_db() as conn:
-        detailed = conn.execute('''SELECT strftime('%Y-%m-%d %H:%M:00',timestamp) AS time,
-            ROUND(AVG(latency_ms),2) AS latency,
-            CASE WHEN SUM(COALESCE(sent_count,0))>0
-                 THEN ROUND((SUM(COALESCE(sent_count,0))-SUM(COALESCE(received_count,0)))*100.0/
-                      SUM(COALESCE(sent_count,0)),2)
-                 ELSE ROUND(AVG(packet_loss_percent),2) END AS packet_loss,
-            NULL AS availability, NULL AS online, NULL AS total
-            FROM metrics WHERE timestamp>=?
-            GROUP BY strftime('%Y-%m-%d %H:%M',timestamp) ORDER BY time''', (cutoff,)).fetchall()
-        hourly = conn.execute('''SELECT hour_start AS time,
-            ROUND(CASE WHEN SUM(COALESCE(device_latency_samples,0))>0
-                 THEN SUM(COALESCE(device_latency_total_ms,0))/SUM(device_latency_samples)
-                 WHEN SUM(COALESCE(latency_samples,0))>0
-                 THEN SUM(COALESCE(latency_total_ms,0))/SUM(latency_samples)
-                 ELSE AVG(avg_latency_ms) END,2) AS latency,
-            CASE WHEN SUM(COALESCE(device_sent_count,0))>0
-                 THEN ROUND((SUM(COALESCE(device_sent_count,0))-SUM(COALESCE(device_received_count,0)))*100.0/
-                      SUM(COALESCE(device_sent_count,0)),2)
-                 WHEN SUM(COALESCE(sent_count,0))>0
-                 THEN ROUND((SUM(COALESCE(sent_count,0))-SUM(COALESCE(received_count,0)))*100.0/
-                      SUM(COALESCE(sent_count,0)),2)
-                 WHEN SUM(COALESCE(device_packet_loss_samples,0))>0
-                 THEN ROUND(SUM(COALESCE(device_packet_loss_total,0))/SUM(device_packet_loss_samples),2)
-                 WHEN SUM(COALESCE(packet_loss_samples,0))>0
-                 THEN ROUND(SUM(COALESCE(packet_loss_total,0))/SUM(packet_loss_samples),2)
-                 ELSE ROUND(MAX(max_packet_loss),2) END AS packet_loss,
-            CASE WHEN SUM(COALESCE(device_sample_count,0))>0
-                 THEN ROUND(SUM(COALESCE(device_up_count,0))*100.0/SUM(device_sample_count),1)
-                 WHEN SUM(COALESCE(up_count,0)+COALESCE(down_count,0))>0
-                 THEN ROUND(SUM(COALESCE(up_count,0))*100.0/
-                      SUM(COALESCE(up_count,0)+COALESCE(down_count,0)),1)
-                 ELSE NULL END AS availability,
-            CASE WHEN SUM(COALESCE(device_sample_count,0))>0
-                 THEN SUM(COALESCE(device_up_count,0))
-                 ELSE SUM(COALESCE(up_count,0)) END AS online,
-            CASE WHEN SUM(COALESCE(device_sample_count,0))>0
-                 THEN SUM(COALESCE(device_sample_count,0))
-                 ELSE SUM(COALESCE(up_count,0)+COALESCE(down_count,0)) END AS total
-            FROM metrics_hourly WHERE hour_start>=? GROUP BY hour_start ORDER BY hour_start''', (cutoff,)).fetchall()
-    points = [dict(r) for r in hourly] + [dict(r) for r in detailed]
-    points.sort(key=lambda p: p.get('time') or '')
+        # monitoring_logs contains every target on every poll. Build minute-level
+        # samples from this complete stream instead of mixing it with metrics,
+        # which intentionally stores only fault-related detail and would bias
+        # the graph toward unhealthy periods.
+        detailed = []
+        if table_exists(conn, 'monitoring_logs'):
+            detailed = conn.execute('''WITH device_minute AS (
+                SELECT strftime('%Y-%m-%d %H:%M:00',l.timestamp) AS time,
+                    l.device_id,
+                    CASE WHEN COUNT(*) >= CASE
+                              WHEN d.device_type IN ('router','core_switch') THEN 4
+                              ELSE 1 END
+                              AND MIN(CASE WHEN UPPER(l.status)='UP' THEN 1 ELSE 0 END)=1
+                         THEN 1 ELSE 0 END AS is_up,
+                    SUM(COALESCE(l.sent_count,0)) AS sent,
+                    SUM(COALESCE(l.received_count,0)) AS received,
+                    SUM(CASE WHEN l.latency_ms IS NOT NULL AND COALESCE(l.received_count,0)>0
+                             THEN l.latency_ms*l.received_count ELSE 0 END) AS latency_total,
+                    SUM(CASE WHEN l.latency_ms IS NOT NULL AND COALESCE(l.received_count,0)>0
+                             THEN l.received_count ELSE 0 END) AS latency_samples
+                FROM monitoring_logs l
+                JOIN devices d ON d.device_id=l.device_id
+                WHERE l.timestamp>=? AND COALESCE(d.is_active,1)=1
+                GROUP BY strftime('%Y-%m-%d %H:%M:00',l.timestamp),l.device_id
+            )
+            SELECT time,
+                ROUND(SUM(is_up)*100.0/COUNT(*),1) AS availability,
+                CASE WHEN SUM(latency_samples)>0
+                     THEN ROUND(SUM(latency_total)/SUM(latency_samples),2)
+                     ELSE NULL END AS latency,
+                CASE WHEN SUM(sent)>0
+                     THEN ROUND((SUM(sent)-SUM(received))*100.0/SUM(sent),2)
+                     ELSE NULL END AS packet_loss,
+                SUM(is_up) AS online,COUNT(*) AS total
+            FROM device_minute GROUP BY time ORDER BY time''',(cutoff,)).fetchall()
+        if detailed:
+            points = [dict(row) for row in detailed]
+        else:
+            # Legacy databases may have hourly aggregates but no recent
+            # per-poll log rows. Keep those historical samples visible.
+            hourly = conn.execute('''SELECT hour_start AS time,
+                ROUND(CASE WHEN SUM(COALESCE(device_latency_samples,0))>0
+                     THEN SUM(COALESCE(device_latency_total_ms,0))/SUM(device_latency_samples)
+                     WHEN SUM(COALESCE(latency_samples,0))>0
+                     THEN SUM(COALESCE(latency_total_ms,0))/SUM(latency_samples)
+                     ELSE AVG(avg_latency_ms) END,2) AS latency,
+                CASE WHEN SUM(COALESCE(device_sent_count,0))>0
+                     THEN ROUND((SUM(COALESCE(device_sent_count,0))-SUM(COALESCE(device_received_count,0)))*100.0/
+                          SUM(COALESCE(device_sent_count,0)),2)
+                     WHEN SUM(COALESCE(sent_count,0))>0
+                     THEN ROUND((SUM(COALESCE(sent_count,0))-SUM(COALESCE(received_count,0)))*100.0/
+                          SUM(COALESCE(sent_count,0)),2)
+                     WHEN SUM(COALESCE(device_packet_loss_samples,0))>0
+                     THEN ROUND(SUM(COALESCE(device_packet_loss_total,0))/SUM(device_packet_loss_samples),2)
+                     WHEN SUM(COALESCE(packet_loss_samples,0))>0
+                     THEN ROUND(SUM(COALESCE(packet_loss_total,0))/SUM(packet_loss_samples),2)
+                     ELSE ROUND(MAX(max_packet_loss),2) END AS packet_loss,
+                CASE WHEN SUM(COALESCE(device_sample_count,0))>0
+                     THEN ROUND(SUM(COALESCE(device_up_count,0))*100.0/SUM(device_sample_count),1)
+                     WHEN SUM(COALESCE(up_count,0)+COALESCE(down_count,0))>0
+                     THEN ROUND(SUM(COALESCE(up_count,0))*100.0/
+                          SUM(COALESCE(up_count,0)+COALESCE(down_count,0)),1)
+                     ELSE NULL END AS availability,
+                CASE WHEN SUM(COALESCE(device_sample_count,0))>0
+                     THEN SUM(COALESCE(device_up_count,0))
+                     ELSE SUM(COALESCE(up_count,0)) END AS online,
+                CASE WHEN SUM(COALESCE(device_sample_count,0))>0
+                     THEN SUM(COALESCE(device_sample_count,0))
+                     ELSE SUM(COALESCE(up_count,0)+COALESCE(down_count,0)) END AS total
+                FROM metrics_hourly WHERE hour_start>=? GROUP BY hour_start ORDER BY hour_start''',
+                (cutoff,)).fetchall()
+            points = [dict(row) for row in hourly]
     return jsonify({'range':selected, 'points':points})
 
 @app.route('/api/service-checks')
