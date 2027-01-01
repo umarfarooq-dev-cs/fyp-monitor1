@@ -122,7 +122,7 @@ Copy .env.example to .env and configure only targets that belong to the authoriz
 | TCP_CHECKS | Explicit TCP host/port checks |
 | HTTP_CHECKS | Explicit HTTP/HTTPS URL checks |
 | DNS_SERVER / DNS_QUERY_NAME | DNS query target and name |
-| DHCP_SERVER | Optional DHCPINFORM target |
+| DHCP_SERVER / DHCP_CLIENT_IP / DHCP_CLIENT_MAC | Optional DHCPINFORM server and monitoring-host identity |
 | SNMP_TARGETS / SNMP_CPU_CHECKS | Optional SNMP read-only probes |
 
 Do not use placeholder IP addresses from examples as real targets. Do not use a public SNMP community on a production network. SNMPv3 is recommended outside an isolated lab.
