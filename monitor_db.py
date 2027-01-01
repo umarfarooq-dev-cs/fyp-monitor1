@@ -298,6 +298,10 @@ def resolve_all(cursor, device_id):
             "INSERT INTO fault_history(device_id,severity,message,event_type) VALUES (?, 'Info', ?, 'Fault Resolved')",
             (device_id, f'Fault {rule_id} resolved in {duration}')
         )
+        cursor.execute(
+            "INSERT INTO fault_history(device_id,severity,message,event_type) VALUES (?, 'Info', ?, 'Device Recovered')",
+            (device_id, f'Device recovered after fault {rule_id}')
+        )
 
 def resolve_one(cursor, device_id, rule_id):
     cursor.execute("SELECT fault_id,detected_at FROM faults WHERE device_id=? AND rule_id=? AND status IN ('open','acknowledged')",
