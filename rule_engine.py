@@ -318,6 +318,11 @@ def evaluate_rules(conn, samples, gateways, state, service_results=(), arp_map=N
     elif dhcp_checks and endpoint_coverage and all(x[2]=='UP' for x in dhcp_checks) and not apipa:
         _resolve(conn,'R18',1)
     # R19 CPU and R20 router/switch interface state history require SNMP/configured telemetry.
+    # A failed configured CPU read breaks a consecutive-poll confirmation streak;
+    # unavailable telemetry is not counted as a healthy CPU sample.
+    for check_type,target,check_status,*_ in service_results:
+        if check_type == 'SNMP_CPU' and check_status != 'UP':
+            state.setdefault('R19:'+str(target),{'count':0})['count']=0
     router_cpu_samples=[s for s in samples if s['device_type']=='router' and s.get('snmp_cpu') is not None]
     high_cpu=[]
     for s in router_cpu_samples:
@@ -358,6 +363,13 @@ def evaluate_rules(conn, samples, gateways, state, service_results=(), arp_map=N
         else:
             p['count']=0
     known_broadcast_vlans={key[4:] for key in state if key.startswith('R23:')}
+    # Missing/failed broadcast or latency telemetry breaks the consecutive
+    # confirmation streak without pretending the condition is healthy.
+    for vlan in known_broadcast_vlans - set(normalized_broadcast):
+        state.setdefault('R23:'+vlan,{'count':0})['count']=0
+    for check_type,target,check_status,*_ in service_results:
+        if check_type == 'SNMP_BROADCAST' and check_status != 'UP':
+            state.setdefault('R23:'+str(target),{'count':0})['count']=0
     if normalized_broadcast and known_broadcast_vlans.issubset(normalized_broadcast) and all(
             info['percent']<=50 or info['latency_ms']<=200
             for info in normalized_broadcast.values()):
