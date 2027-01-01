@@ -155,6 +155,24 @@ Expected:
 - Viewer users can inspect permitted information but cannot perform administrator actions.
 - Logout ends the session.
 
+## Test 12 — Optional SNMP telemetry collectors
+
+Only run these checks on devices in the authorized lab with SNMP read-only access enabled. Obtain the correct OIDs and interface indexes from the device model documentation; do not assume that vendor-specific VLAN or broadcast OIDs are interchangeable.
+
+1. Configure a read-only SNMP community in the private .env file.
+2. Configure SNMP_CPU_CHECKS for a supported numeric CPU OID (R19).
+3. Configure SNMP_INTERFACE_CHECKS with IF-MIB ifOperStatus OIDs (R20).
+4. Configure SNMP_PORT_VLAN_CHECKS with endpoint-IP to switch-host and actual access-port VLAN OID mappings (R24).
+5. Configure SNMP_BROADCAST_CHECKS only when the selected vendor OID returns a normalized percentage from 0 to 100 (R23).
+6. Run one monitoring cycle and inspect the Service Checks page and fault evidence.
+
+Expected:
+- SNMP retrieval failures or invalid OIDs appear as Check error, not as a device outage.
+- Interface state, VLAN and broadcast telemetry are fed into their corresponding rule predicates.
+- R23 uses the measured average successful ICMP latency for that VLAN alongside the SNMP broadcast percentage.
+- Missing telemetry never counts as a healthy reading.
+- Do not mark R19/R20/R23/R24 live-validated until actual device OIDs and controlled fault/recovery scenarios have been tested.
+
 ## Acceptance checklist
 
 - [ ] Dashboard health matches current online/total device counts.
