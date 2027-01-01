@@ -227,6 +227,12 @@ def evaluate_rules(conn, samples, gateways, state, service_results=(), arp_map=N
             else:
                 state.setdefault('R21',{})['count']=0
                 _resolve(conn,'R21',1)
+        else:
+            # A missing latency pair breaks consecutive confirmation; it is not recovery.
+            state.setdefault('R21',{})['count']=0
+    else:
+        # Missing cross-VLAN telemetry must not let separated samples accumulate.
+        state.setdefault('R21',{})['count']=0
     # R06 root uplink: router interfaces and all VLAN endpoints unavailable.
     gateway_data_complete=all(str(v) in gateways for v in (10,20,30,40))
     endpoint_samples=[x for x in samples if x['device_type'] not in ('router','core_switch')]
