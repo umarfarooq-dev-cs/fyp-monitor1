@@ -411,7 +411,7 @@ def create_device():
     if device_type not in ('pc', 'server'):
         return jsonify({'error': 'Only Workstation and Server devices can be added here. Core infrastructure is protected.'}), 400
     try:
-        ipaddress.ip_address(ip)
+        ipaddress.IPv4Address(ip)
     except ValueError:
         return jsonify({'error': 'Enter a valid IPv4 address.'}), 400
     if not isinstance(vlan, int) or vlan not in (10, 20, 30, 40):
@@ -438,7 +438,7 @@ def update_device(device_id):
     if device_type not in ('pc', 'server'):
         return jsonify({'error': 'Only Workstation and Server devices can be edited here.'}), 400
     try:
-        ipaddress.ip_address(ip)
+        ipaddress.IPv4Address(ip)
     except ValueError:
         return jsonify({'error': 'Enter a valid IPv4 address.'}), 400
     if not isinstance(vlan, int) or vlan not in (10, 20, 30, 40):
