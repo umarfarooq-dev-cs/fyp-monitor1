@@ -407,6 +407,8 @@ def _ensure_proposal_r10_metadata(cursor):
         cursor.execute('INSERT INTO rules_proposal_migration ('+names+') SELECT '+names+' FROM rules')
         cursor.execute('DROP TABLE rules')
         cursor.execute('ALTER TABLE rules_proposal_migration RENAME TO rules')
+        # Finish the table rebuild before re-enabling SQLite foreign-key checks.
+        connection.commit()
         if foreign_keys_enabled:
             cursor.execute('PRAGMA foreign_keys=ON')
     cursor.execute('''UPDATE rules SET
