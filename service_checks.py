@@ -63,7 +63,7 @@ def _snmp_numeric_value(host, oid, community):
         exe, '-v2c', '-c', community, '-t', str(TIMEOUT), '-r', '0',
         host, oid,
     ])
-    match = re.search(r'(?:\\((\\d+(?:\\.\\d+)?)\\)|:\\s*(\\d+(?:\\.\\d+)?)\\s*$)', output)
+    match = re.search(r'(?:\((\d+(?:\.\d+)?)\)|:\s*(\d+(?:\.\d+)?)\s*$)', output)
     if not match:
         raise CheckConfigurationError('Configured SNMP OID did not return a numeric value')
     return float(match.group(1) or match.group(2))
