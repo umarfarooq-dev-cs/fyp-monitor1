@@ -918,8 +918,22 @@ def report_pdf():
                 event_params).fetchall()
         online = conn.execute("SELECT COUNT(*) FROM devices WHERE COALESCE(is_active,1)=1 AND UPPER(status) IN ('UP','ONLINE','ON')").fetchone()[0]
         total = conn.execute('SELECT COUNT(*) FROM devices WHERE COALESCE(is_active,1)=1').fetchone()[0]
-        active_faults = conn.execute("SELECT COUNT(*) FROM faults WHERE status IN ('open','acknowledged')").fetchone()[0]
-        resolved_faults = conn.execute("SELECT COUNT(*) FROM faults WHERE status='resolved'").fetchone()[0]
+        active_fault_sql = "SELECT COUNT(*) FROM faults WHERE status IN ('open','acknowledged')"
+        active_fault_params = []
+        resolved_fault_sql = "SELECT COUNT(*) FROM faults WHERE status='resolved'"
+        resolved_fault_params = []
+        if start_date:
+            active_fault_sql += " AND date(detected_at)>=date(?)"
+            active_fault_params.append(start_date)
+            resolved_fault_sql += " AND date(resolved_at)>=date(?)"
+            resolved_fault_params.append(start_date)
+        if end_date:
+            active_fault_sql += " AND date(detected_at)<=date(?)"
+            active_fault_params.append(end_date)
+            resolved_fault_sql += " AND date(resolved_at)<=date(?)"
+            resolved_fault_params.append(end_date)
+        active_faults = conn.execute(active_fault_sql, active_fault_params).fetchone()[0]
+        resolved_faults = conn.execute(resolved_fault_sql, resolved_fault_params).fetchone()[0]
         date_range = conn.execute(metric_sql, metric_params).fetchone()
         hourly_clauses, hourly_params = [], []
         if start_date:
@@ -970,12 +984,36 @@ def report_pdf():
             SUM(COALESCE(sent_count,0)) AS packets_sent,
             SUM(COALESCE(received_count,0)) AS packets_received
             FROM metrics''' + detail_where, detail_params).fetchone()
+        eval_sql = 'SELECT outcome,COUNT(*) AS count FROM test_results'
+        eval_params = []
+        if start_date or end_date:
+            eval_conditions = []
+            if start_date:
+                eval_conditions.append('date(tested_at)>=date(?)')
+                eval_params.append(start_date)
+            if end_date:
+                eval_conditions.append('date(tested_at)<=date(?)')
+                eval_params.append(end_date)
+            eval_sql += ' WHERE ' + ' AND '.join(eval_conditions)
+        eval_sql += ' GROUP BY outcome'
         eval_counts = {row['outcome']: row['count'] for row in conn.execute(
-            'SELECT outcome,COUNT(*) AS count FROM test_results GROUP BY outcome').fetchall()}
+            eval_sql, eval_params).fetchall()}
         service_rows = []
         if table_exists(conn, 'service_checks'):
-            service_rows = conn.execute('''SELECT check_type,target,status,latency_ms,details,checked_at
-                FROM service_checks ORDER BY checked_at DESC,check_id DESC LIMIT 30''').fetchall()
+            service_sql = '''SELECT check_type,target,status,latency_ms,details,checked_at
+                FROM service_checks'''
+            service_params = []
+            if start_date or end_date:
+                service_conditions = []
+                if start_date:
+                    service_conditions.append('date(checked_at)>=date(?)')
+                    service_params.append(start_date)
+                if end_date:
+                    service_conditions.append('date(checked_at)<=date(?)')
+                    service_params.append(end_date)
+                service_sql += ' WHERE ' + ' AND '.join(service_conditions)
+            service_sql += ' ORDER BY checked_at DESC,check_id DESC LIMIT 30'
+            service_rows = conn.execute(service_sql, service_params).fetchall()
         vlan_rows = conn.execute('''SELECT vlan_id,COUNT(*) AS total,
             SUM(CASE WHEN UPPER(status) IN ('UP','ONLINE','ON') THEN 1 ELSE 0 END) AS online
             FROM devices WHERE COALESCE(is_active,1)=1 AND vlan_id IS NOT NULL GROUP BY vlan_id ORDER BY vlan_id''').fetchall()
