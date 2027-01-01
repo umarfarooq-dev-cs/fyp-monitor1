@@ -319,8 +319,9 @@ def api_settings():
 def api_overview():
     try:
         with get_db() as conn:
-            total = conn.execute('SELECT COUNT(*) FROM devices').fetchone()[0]
-            online = conn.execute("SELECT COUNT(*) FROM devices WHERE UPPER(status) IN ('UP','ONLINE','ON')").fetchone()[0]
+            total = conn.execute('SELECT COUNT(*) FROM devices WHERE COALESCE(is_active,1)=1').fetchone()[0]
+            online = conn.execute("SELECT COUNT(*) FROM devices WHERE COALESCE(is_active,1)=1 AND UPPER(status) IN ('UP','ONLINE','ON')").fetchone()[0]
+            active_targets = conn.execute("SELECT COALESCE(SUM(CASE WHEN device_type IN ('router','core_switch') THEN 4 ELSE 1 END),0) FROM devices WHERE COALESCE(is_active,1)=1").fetchone()[0]
             critical = conn.execute("SELECT COUNT(*) FROM faults f LEFT JOIN rules r ON f.rule_id=r.rule_id WHERE f.status IN ('open','acknowledged') AND COALESCE(f.severity,r.severity)='Critical'").fetchone()[0]
             warning = conn.execute("SELECT COUNT(*) FROM faults f LEFT JOIN rules r ON f.rule_id=r.rule_id WHERE f.status IN ('open','acknowledged') AND COALESCE(f.severity,r.severity) IN ('Major','Minor','Warning')").fetchone()[0]
             active = conn.execute("SELECT COUNT(*) FROM faults WHERE status IN ('open','acknowledged')").fetchone()[0]
@@ -343,7 +344,7 @@ def api_overview():
                 total_samples = detailed[1] + (legacy_hourly[1] or 0)
                 avg = total_latency / total_samples if total_samples else None
             return jsonify({'total': total, 'online': online, 'offline': max(total-online, 0),
-                            'ping_targets': 17, 'health': round(online / total * 100, 1) if total else 0,
+                            'ping_targets': int(active_targets), 'health': round(online / total * 100, 1) if total else 0,
                             'critical': critical, 'warning': warning, 'open_faults': active,
                             'active_faults': active, 'avg_latency': round(avg, 2) if avg is not None else None,
                             'last_updated': last_checked})
@@ -477,8 +478,9 @@ def set_device_active(device_id):
 @login_required
 def api_topology():
     with get_db() as conn:
-        rows = conn.execute('SELECT device_id,device_name,ip_address,device_type,vlan_id,status FROM devices ORDER BY device_id').fetchall()
-    return jsonify({'devices': [dict(r) for r in rows], 'vlans': [10,20,30,40], 'ping_targets': 17})
+        rows = conn.execute("SELECT device_id,device_name,ip_address,device_type,vlan_id,status FROM devices WHERE COALESCE(is_active,1)=1 ORDER BY device_id").fetchall()
+    target_count = sum(4 if r['device_type'] in ('router','core_switch') else 1 for r in rows)
+    return jsonify({'devices': [dict(r) for r in rows], 'vlans': [10,20,30,40], 'ping_targets': target_count})
 
 @app.route('/api/faults')
 @login_required
