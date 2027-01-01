@@ -87,7 +87,7 @@
   <section class="bottom-grid">
     <div class="panel" id="analytics">
       <div class="panel-head"><h2><span class="accent">▥</span>Network Performance</h2><div class="range-group"><button class="range-btn active" data-range="1h" onclick="changeRange('1h',this)">1h</button><button class="range-btn" data-range="6h" onclick="changeRange('6h',this)">6h</button><button class="range-btn" data-range="24h" onclick="changeRange('24h',this)">24h</button><button class="range-btn" data-range="7d" onclick="changeRange('7d',this)">7d</button></div></div>
-      <div style="font-size:10px;color:#b3d2ef;margin-bottom:4px">Availability · Latency · Packet Loss (database history)</div><div class="chart-wrap"><canvas id="performanceChart" width="720" height="240"></canvas></div>
+      <div style="font-size:10px;color:#b3d2ef;margin-bottom:4px"><span style="color:#08baff">● Availability (%)</span> · <span style="color:#ff9a19">● Latency (ms, right axis)</span> · <span style="color:#00e5a0">● Packet Loss (%)</span></div><div class="chart-wrap"><canvas id="performanceChart" width="720" height="240"></canvas></div>
     </div>
     <div class="panel">
       <div class="panel-head"><h2><span class="accent">▱</span>VLAN Status</h2></div>
@@ -241,7 +241,42 @@ function filterVlan(vlan){selectedVlan=vlan;document.querySelectorAll('[data-vla
 function searchDevices(){renderDevices();}
 async function changeRange(range,button){selectedRange=range;document.querySelectorAll('.range-btn').forEach(b=>b.classList.remove('active'));button.classList.add('active');await loadGraph(range);}
 async function loadGraph(range){try{const data=await getJSON('/api/graph?range='+encodeURIComponent(range));drawGraph(data.points||[]);}catch(e){drawGraph([]);}}
-function drawGraph(points){const canvas=$('performanceChart'),ctx=canvas.getContext('2d'),w=canvas.width,h=canvas.height;ctx.clearRect(0,0,w,h);ctx.font='11px Arial';ctx.strokeStyle='#23476e';ctx.fillStyle='#a9c5e3';for(let i=0;i<5;i++){const y=18+i*(h-42)/4;ctx.beginPath();ctx.moveTo(35,y);ctx.lineTo(w-8,y);ctx.stroke();ctx.fillText(String(100-i*25),4,y+4);}if(!points.length){ctx.fillText('No recorded graph samples for this time range yet.',55, h/2);return;}const series=[{key:'availability',color:'#08baff',scale:1},{key:'latency',color:'#ff9a19',scale:null},{key:'packet_loss',color:'#00e5a0',scale:1}];series.forEach(s=>{const vals=points.map(p=>p[s.key]).filter(v=>v!==null&&v!==undefined&&v!=='').map(Number).filter(v=>Number.isFinite(v));if(!vals.length)return;const max=s.scale?100:Math.max(100,...vals);ctx.strokeStyle=s.color;ctx.lineWidth=2;ctx.beginPath();let started=false;points.forEach((p,i)=>{const raw=p[s.key];if(raw===null||raw===undefined||raw==='')return;const v=Number(raw);if(!Number.isFinite(v))return;const x=35+i*(w-50)/Math.max(points.length-1,1),y=h-24-(Math.min(v,max)/max)*(h-48);if(!started){ctx.moveTo(x,y);started=true;}else ctx.lineTo(x,y);});ctx.stroke();});ctx.fillStyle='#b8d4f0';ctx.fillText(`${points.length} database sample(s) · ${selectedRange}`,40,h-5);}
+function drawGraph(points){
+  const canvas=$('performanceChart'),ctx=canvas.getContext('2d'),w=canvas.width,h=canvas.height;
+  const left=46,right=w-66,top=20,bottom=h-42,plotWidth=right-left,plotHeight=bottom-top;
+  ctx.clearRect(0,0,w,h);ctx.font='11px Arial';ctx.lineWidth=1;ctx.strokeStyle='#23476e';ctx.fillStyle='#a9c5e3';
+  for(let i=0;i<5;i++){
+    const y=top+i*plotHeight/4,percent=100-i*25;
+    ctx.beginPath();ctx.moveTo(left,y);ctx.lineTo(right,y);ctx.stroke();
+    ctx.fillText(percent+'%',4,y+4);
+  }
+  if(!points.length){ctx.fillText('No recorded graph samples for this time range yet.',left+12,h/2);return;}
+  const latencyValues=points.map(p=>p.latency).filter(v=>v!==null&&v!==undefined&&v!=='').map(Number).filter(Number.isFinite);
+  const latencyMax=Math.max(1,...latencyValues);
+  ctx.fillStyle='#ffbd78';ctx.textAlign='right';ctx.fillText(latencyMax.toFixed(latencyMax<10?1:0)+' ms',w-4,top+4);ctx.fillText('0 ms',w-4,bottom+4);ctx.textAlign='left';
+  const series=[
+    {key:'availability',color:'#08baff',max:100},
+    {key:'packet_loss',color:'#00e5a0',max:100},
+    {key:'latency',color:'#ff9a19',max:latencyMax}
+  ];
+  series.forEach(seriesItem=>{
+    ctx.strokeStyle=seriesItem.color;ctx.lineWidth=2;ctx.beginPath();let started=false;
+    points.forEach((point,index)=>{
+      const raw=point[seriesItem.key];
+      if(raw===null||raw===undefined||raw==='')return;
+      const value=Number(raw);if(!Number.isFinite(value))return;
+      const x=left+index*plotWidth/Math.max(points.length-1,1);
+      const y=bottom-(Math.max(0,Math.min(value,seriesItem.max))/seriesItem.max)*plotHeight;
+      if(!started){ctx.moveTo(x,y);started=true;}else ctx.lineTo(x,y);
+    });
+    if(started)ctx.stroke();
+  });
+  const first=points[0].time,last=points[points.length-1].time;
+  const label=value=>{if(!value)return '—';const date=new Date(String(value).replace(' ','T')+'Z');return Number.isNaN(date.getTime())?String(value):date.toLocaleString([], {month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'});};
+  ctx.fillStyle='#b8d4f0';ctx.font='10px Arial';ctx.fillText(label(first),left,bottom+22);
+  const lastLabel=label(last);ctx.textAlign='right';ctx.fillText(lastLabel,right,bottom+22);ctx.textAlign='left';
+  ctx.fillText(points.length+' database sample(s) · '+selectedRange,left,h-4);
+}
 async function ackFault(id,button){const original=button?button.textContent:'';if(button){button.disabled=true;button.textContent='Saving…';}try{await getJSON(`/api/fault/${id}/acknowledge`,{method:'POST'});toast('Fault acknowledged.');await load();}catch(e){toast(e.message);}finally{if(button){button.disabled=false;button.textContent=original||'Acknowledge';}}}
 async function resolveFault(id,button){const original=button?button.textContent:'';if(button){button.disabled=true;button.textContent='Verifying…';}try{const result=await getJSON(`/api/fault/${id}/resolve`,{method:'POST'});toast(result.verification||'Fault resolved after verification.');await load();}catch(e){toast(e.message);await load();}finally{if(button){button.disabled=false;button.textContent=original||'Resolve';}}}
 function showModal(title,text){$('modalTitle').textContent=title;$('modalBody').textContent=text;$('modal').classList.add('open');}function closeModal(){$('modal').classList.remove('open');}
