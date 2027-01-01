@@ -595,6 +595,8 @@ def api_resolve(fault_id):
             (session.get('username','admin'),verification,fault_id))
         if conn.total_changes == 0:
             return jsonify({'error':'Fault state changed; refresh and try again.'}), 409
+        conn.execute("UPDATE devices SET status='UP',last_checked_at=CURRENT_TIMESTAMP WHERE device_id=?",
+                     (fault['device_id'],))
         conn.execute("INSERT INTO fault_history(device_id,severity,message) VALUES (?,'Info',?)",
                      (fault['device_id'], f"Manually resolved in {duration} - {verification}"))
     return jsonify({'status':'resolved','id':fault_id,'verification':verification})
