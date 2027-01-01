@@ -40,6 +40,8 @@ CREATE TABLE metrics (
     icmp_status INTEGER CHECK(icmp_status IN (0,1)),
     latency_ms REAL,
     packet_loss_percent REAL,
+    sent_count INTEGER,
+    received_count INTEGER,
     http_status INTEGER,
     snmp_cpu_percent REAL,
     interface_status VARCHAR(10),
@@ -62,6 +64,12 @@ CREATE TABLE metrics_hourly (
     max_packet_loss REAL,
     up_count INTEGER,
     down_count INTEGER,
+    latency_total_ms REAL DEFAULT 0,
+    latency_samples INTEGER DEFAULT 0,
+    packet_loss_total REAL DEFAULT 0,
+    packet_loss_samples INTEGER DEFAULT 0,
+    sent_count INTEGER DEFAULT 0,
+    received_count INTEGER DEFAULT 0,
     UNIQUE(device_id, hour_start),
     FOREIGN KEY(device_id) REFERENCES devices(device_id) ON DELETE CASCADE
 );
