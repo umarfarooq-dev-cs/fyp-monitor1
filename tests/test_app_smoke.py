@@ -5,6 +5,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from datetime import datetime
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -145,6 +146,25 @@ class FlaskSmokeTests(unittest.TestCase):
         self.assertEqual(client.get("/api/service-checks").get_json(), [])
         self.assertEqual(client.get("/api/graph?range=1h").status_code, 200)
         self.assertEqual(client.get("/api/graph?range=invalid").status_code, 400)
+
+        # Availability history must use one observation per logical device,
+        # not the 17 interface/target probes.
+        hour_start = datetime.now().strftime("%Y-%m-%d %H:00:00")
+        with sqlite3.connect(DB_PATH) as conn:
+            for device_id in range(1, 12):
+                is_up = 1 if device_id <= 6 else 0
+                conn.execute(
+                    """INSERT INTO metrics_hourly(
+                           device_id,hour_start,device_sample_count,device_up_count,device_down_count)
+                       VALUES (?,?,?,?,?)""",
+                    (device_id, hour_start, 1, is_up, 1 - is_up),
+                )
+        graph = client.get("/api/graph?range=1h").get_json()
+        availability_points = [
+            point["availability"] for point in graph["points"]
+            if point["availability"] is not None
+        ]
+        self.assertEqual(availability_points, [54.5])
 
         csv_response = client.get("/api/export.csv")
         self.assertEqual(csv_response.status_code, 200)
