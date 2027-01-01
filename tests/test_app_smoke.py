@@ -213,6 +213,36 @@ class FlaskSmokeTests(unittest.TestCase):
             "username": "ciadmin", "password": "StrongPass123!"
         })
         self.assertEqual(logged_in.status_code, 302)
+        dashboard = client.get("/")
+        self.assertIn("no-store", dashboard.headers.get("Cache-Control", ""))
+
+        invalid_client = app.test_client()
+        invalid_login = invalid_client.post("/login", data={
+            "username": "ciadmin", "password": "incorrect-password"
+        })
+        self.assertEqual(invalid_login.status_code, 200)
+        self.assertIn(b"Invalid username or password", invalid_login.data)
+        with sqlite3.connect(DB_PATH) as conn:
+            password_hash = conn.execute(
+                "SELECT password_hash FROM users WHERE username='ciadmin'"
+            ).fetchone()[0]
+        self.assertNotEqual(password_hash, "StrongPass123!")
+        self.assertTrue(password_hash.startswith("$2"))
+
+        viewer_created = client.post("/register", data={
+            "username": "civiewer", "password": "ViewerPass123!", "role": "viewer"
+        })
+        self.assertEqual(viewer_created.status_code, 302)
+        viewer_client = app.test_client()
+        viewer_login = viewer_client.post("/login", data={
+            "username": "civiewer", "password": "ViewerPass123!"
+        })
+        self.assertEqual(viewer_login.status_code, 302)
+        self.assertEqual(viewer_client.get("/api/overview").status_code, 200)
+        self.assertEqual(viewer_client.post("/api/scan").status_code, 403)
+        self.assertEqual(viewer_client.post("/api/fault/999/resolve").status_code, 403)
+        self.assertEqual(viewer_client.get("/logout").status_code, 302)
+        self.assertEqual(viewer_client.get("/api/overview").status_code, 401)
 
         dashboard = client.get("/")
         self.assertEqual(dashboard.status_code, 200)
