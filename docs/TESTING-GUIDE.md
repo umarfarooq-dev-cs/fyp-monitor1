@@ -212,6 +212,34 @@ Expected:
 - Missing telemetry never counts as a healthy reading.
 - Do not mark R19/R20/R23/R24 live-validated until actual device OIDs and controlled fault/recovery scenarios have been tested.
 
+## Test 15 — Built-in read-only SNMP ARP and DHCP table collector
+
+The repository includes `telemetry_collector.py`. It can collect network-wide ARP/MAC observations for R16 and DHCP client-to-assigned-IP observations for R18 from SNMP tables. It does not guess vendor OIDs: obtain the correct table-column OIDs from the actual router/switch/DHCP platform documentation first.
+
+Configure the following in the private `.env` file:
+
+- `SNMP_COMMUNITY`: a dedicated read-only community (never use the default `public`).
+- `SNMP_ARP_TABLE_CHECKS`: semicolon-separated `label@host@ip-column-OID@mac-column-OID` entries. Both columns must use the same row index.
+- `ARP_OBSERVATIONS_FILE`: output JSON path consumed by R16.
+- `SNMP_DHCP_LEASE_CHECKS`: semicolon-separated `label@host@client-ip-column-OID@assigned-ip-column-OID` entries. Both columns must use the same row index.
+- `DHCP_CLIENT_OBSERVATIONS_FILE`: output JSON path consumed by R18.
+- `SNMP_COLLECTOR_TIMEOUT`: optional timeout, bounded to 0.5–15 seconds.
+
+Install the Net-SNMP `snmpwalk` utility on the monitoring host, then run one collection cycle from the project directory:
+
+```bash
+python3 telemetry_collector.py --once
+```
+
+Schedule this command through a systemd timer or cron at an interval aligned with the monitoring poll (for example, every 120 seconds). Run it with the same OS account that can read the private `.env` file and write the configured JSON paths. The collector uses read-only SNMP GET/WALK operations only; it does not configure switches, alter interfaces, or request/release DHCP leases. Output files are atomically replaced and restricted to owner read/write permissions. Conflicting DHCP lease rows are omitted rather than guessed; missing/failed data remains unavailable and must not be interpreted as healthy.
+
+Expected:
+- ARP IP and MAC columns are joined by matching SNMP row index; duplicate IPs with multiple MACs are passed to R16.
+- DHCP client and assigned-IP columns are joined by matching row index; APIPA assignments can be passed to R18.
+- Invalid values, unmatched rows and conflicting DHCP assignments are ignored or reported as collector warnings.
+- A missing Net-SNMP utility, default community, malformed configuration or missing output path produces a clear configuration error.
+- Synthetic parser/collector tests run in CI; actual OID correctness and network coverage still require lab validation.
+
 ## Acceptance checklist
 
 - [ ] Dashboard health matches current online/total device counts.
