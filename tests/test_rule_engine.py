@@ -770,7 +770,31 @@ def test_r23_requires_two_consecutive_broadcast_storm_observations():
     print('R23 consecutive broadcast confirmation: PASS')
 
 
+
 test_r23_requires_two_consecutive_broadcast_storm_observations()
+
+
+def test_r23_failed_telemetry_breaks_broadcast_confirmation_streak():
+    c=sqlite3.connect(':memory:'); c.execute('PRAGMA foreign_keys=ON')
+    c.executescript(schema); c.executescript(seed); _insert_rule_test_devices(c)
+    samples=_canonical_endpoint_samples()
+    gateways={'10':True,'20':True,'30':True,'40':True}; state={}
+    high={10:{'percent':65,'latency_ms':240}}
+    evaluate_rules(c,samples,gateways,state,broadcast=high)
+    evaluate_rules(c,samples,gateways,state,
+                   service_results=[('SNMP_BROADCAST','10','ERROR',0,'SNMP timeout')])
+    evaluate_rules(c,samples,gateways,state,broadcast=high)
+    active=c.execute("SELECT COUNT(*) FROM faults WHERE rule_id='R23' AND status IN ('open','acknowledged')").fetchone()[0]
+    if active:
+        raise AssertionError('Failed SNMP telemetry must break the R23 confirmation streak')
+    evaluate_rules(c,samples,gateways,state,broadcast=high)
+    active=c.execute("SELECT COUNT(*) FROM faults WHERE rule_id='R23' AND status IN ('open','acknowledged')").fetchone()[0]
+    if active!=1:
+        raise AssertionError('R23 should fire after two consecutive measured storm observations')
+    print('R23 missing telemetry confirmation reset: PASS')
+
+
+test_r23_failed_telemetry_breaks_broadcast_confirmation_streak()
 
 def test_inactive_target_history_is_cleared_before_reactivation():
     c=sqlite3.connect(':memory:'); c.execute('PRAGMA foreign_keys=ON')
