@@ -257,18 +257,22 @@ def api_overview():
             warning = conn.execute("SELECT COUNT(*) FROM faults f LEFT JOIN rules r ON f.rule_id=r.rule_id WHERE f.status IN ('open','acknowledged') AND r.severity='Warning'").fetchone()[0]
             active = conn.execute("SELECT COUNT(*) FROM faults WHERE status IN ('open','acknowledged')").fetchone()[0]
             detailed = conn.execute('SELECT AVG(latency_ms), COUNT(latency_ms) FROM metrics WHERE latency_ms IS NOT NULL').fetchone()
-            hourly = conn.execute('''SELECT
-                SUM(CASE WHEN COALESCE(device_sample_count,0)>0
-                         THEN COALESCE(device_latency_total_ms,0)
-                         WHEN COALESCE(latency_samples,0)>0 THEN COALESCE(latency_total_ms,0)
-                         ELSE COALESCE(avg_latency_ms,0)*COALESCE(up_count,0) END),
-                SUM(CASE WHEN COALESCE(device_sample_count,0)>0 THEN device_latency_samples
-                         WHEN COALESCE(latency_samples,0)>0 THEN latency_samples
-                         WHEN avg_latency_ms IS NOT NULL THEN COALESCE(up_count,0) ELSE 0 END)
-                FROM metrics_hourly''').fetchone()
-            total_latency = (detailed[0] or 0) * detailed[1] + (hourly[0] or 0)
-            total_samples = detailed[1] + (hourly[1] or 0)
-            avg = total_latency / total_samples if total_samples else None
+            device_hourly = conn.execute('''SELECT SUM(device_latency_total_ms),SUM(device_latency_samples)
+                FROM metrics_hourly WHERE COALESCE(device_sample_count,0)>0''').fetchone()
+            if device_hourly[1]:
+                # New device-level samples already include successful replies from every target.
+                # Do not add per-target fault rows again or latency would be double-counted.
+                avg = device_hourly[0] / device_hourly[1]
+            else:
+                legacy_hourly = conn.execute('''SELECT
+                    SUM(CASE WHEN COALESCE(latency_samples,0)>0 THEN COALESCE(latency_total_ms,0)
+                             ELSE COALESCE(avg_latency_ms,0)*COALESCE(up_count,0) END),
+                    SUM(CASE WHEN COALESCE(latency_samples,0)>0 THEN latency_samples
+                             WHEN avg_latency_ms IS NOT NULL THEN COALESCE(up_count,0) ELSE 0 END)
+                    FROM metrics_hourly''').fetchone()
+                total_latency = (detailed[0] or 0) * detailed[1] + (legacy_hourly[0] or 0)
+                total_samples = detailed[1] + (legacy_hourly[1] or 0)
+                avg = total_latency / total_samples if total_samples else None
             return jsonify({'total': total, 'online': online, 'offline': max(total-online, 0),
                             'ping_targets': 17, 'health': round(online / total * 100, 1) if total else 0,
                             'critical': critical, 'warning': warning, 'open_faults': active,
