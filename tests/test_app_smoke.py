@@ -224,6 +224,7 @@ class FlaskSmokeTests(unittest.TestCase):
         self.assertEqual(settings.status_code, 200)
         self.assertEqual(settings.get_json()["server_poll_interval"], 90)
         self.assertEqual(settings.get_json()["browser_refresh_options"], [15, 30, 60, 120])
+        self.assertFalse(settings.get_json()["server_poll_configurable"])
         self.assertIn(b'id="browserRefresh"', dashboard.data)
         self.assertIn(b'id="serverPollValue"', dashboard.data)
 
@@ -255,6 +256,9 @@ class FlaskSmokeTests(unittest.TestCase):
             "/faults": b"Active Faults &amp; Diagnosis",
             "/reports": b"Network Reports &amp; Analytics",
             "/logs": b"Monitoring Logs",
+            "/evaluation": b"System Evaluation",
+            "/services": b"Service Monitoring",
+            "/settings": b"Application Settings",
         }
         for section_path, expected_title in section_titles.items():
             section_response = client.get(section_path)
