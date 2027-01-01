@@ -161,7 +161,8 @@ def evaluate_rules(conn, samples, gateways, state, service_results=(), arp_map=N
         prev['latency_streak']=prev.get('latency_streak',0)+1 if s.get('latency') is not None and s['latency']>200 else 0
         prev['loss_streak']=prev.get('loss_streak',0)+1 if 5 < (s.get('loss') or 0) < 100 else 0
         prev['last']=s['status']
-        if (not s['up'] and s.get('gateway_up') and prev['down_streak']>=3
+        if (not s['up'] and float(s.get('loss') or 0) >= 100
+                and s.get('gateway_up') and prev['down_streak']>=3
                 and s['device_type'] not in ('router',)
                 and not root_uplink_down and int(s['vlan']) not in vlan_wide_down):
             if s['device_type'] in ('router','core_switch','server'):
@@ -181,7 +182,9 @@ def evaluate_rules(conn, samples, gateways, state, service_results=(), arp_map=N
                     state,severity=fault_severity)
         if prev['latency_streak']>=3: _record(conn,'R04',s['device_id'],f"Latency {s['latency']} ms > 200 ms for 3 polls",state)
         if prev['loss_streak']>=2: _record(conn,'R05',s['device_id'],f"Packet loss {s['loss']}% for 2 polls",state)
-        if len(prev['history'])==5 and prev['flaps']>3: _record(conn,'R14',s['device_id'],f"{s['ip']} changed UP/DOWN more than 3 times in 5 polls",state)
+        if (s['device_type'] not in ('router','core_switch')
+                and len(prev['history'])==5 and prev['flaps']>3):
+            _record(conn,'R14',s['device_id'],f"{s['ip']} changed UP/DOWN more than 3 times in 5 polls",state)
     # Resolve device-unreachable faults only after every configured target for
     # that device is present and UP (important for four-interface core switches).
     # Resolve performance/stability faults only from complete, measured healthy samples.
