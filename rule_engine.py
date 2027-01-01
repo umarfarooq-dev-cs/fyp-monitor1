@@ -226,11 +226,8 @@ def evaluate_rules(conn, samples, gateways, state, service_results=(), arp_map=N
     expected_endpoint_count=cur.execute("SELECT COUNT(*) FROM devices WHERE COALESCE(is_active,1)=1 AND device_type NOT IN ('router','core_switch')").fetchone()[0]
     endpoint_coverage=int(expected_endpoint_count or 0)>0 and len({x['ip'] for x in endpoint_samples})==int(expected_endpoint_count or 0)
     endpoints_down=endpoint_coverage and all(not x['up'] for x in endpoint_samples)
-    root_outage = router_down and endpoints_down
-    root_state = state.setdefault('R06',{'count':0})
-    root_state['count'] = root_state.get('count',0) + 1 if root_outage else 0
-    if root_state['count'] >= 3:
-        _record(conn,'R06',1,'All router VLAN interfaces and all monitored endpoints are down for 3 polls',state)
+    if router_down and endpoints_down:
+        _record(conn,'R06',1,'All router VLAN interfaces and all monitored endpoints are down',state)
     elif gateway_data_complete and endpoint_coverage and all(gateways.get(str(v)) is True for v in (10,20,30,40)) and all(x['up'] for x in endpoint_samples):
         _resolve(conn,'R06',1)
     # R07 core-switch fault is shared across VLAN interfaces; do not clear it
