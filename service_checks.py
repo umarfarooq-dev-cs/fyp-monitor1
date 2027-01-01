@@ -18,6 +18,10 @@ except (TypeError, ValueError):
     TIMEOUT = 3.0
 
 
+class CheckConfigurationError(ValueError):
+    """A check cannot run because its local configuration/tooling is incomplete."""
+
+
 def _dns_query(server, name):
     """Send one bounded DNS A query directly to the configured DNS server."""
     labels = name.rstrip('.').split('.')
@@ -56,6 +60,8 @@ def run_configured_checks():
         try:
             message = fn()
             results.append((kind, target, 'UP', round((time.perf_counter()-start)*1000, 2), message))
+        except CheckConfigurationError as exc:
+            results.append((kind, target, 'ERROR', round((time.perf_counter()-start)*1000, 2), str(exc)[:300]))
         except Exception as exc:
             results.append((kind, target, 'DOWN', round((time.perf_counter()-start)*1000, 2), str(exc)[:300]))
 
@@ -72,7 +78,7 @@ def run_configured_checks():
     for url in filter(None, os.getenv('HTTP_CHECKS', '').split(';')):
         def http(u=url):
             parsed = urlsplit(u)
-            if parsed.scheme not in ('http', 'https') or not parsed.hostname: raise ValueError('Only valid HTTP/HTTPS URLs are allowed')
+            if parsed.scheme not in ('http', 'https') or not parsed.hostname: raise CheckConfigurationError('Only valid HTTP/HTTPS URLs are allowed')
             req = urllib.request.Request(u, method='GET', headers={'User-Agent':'FYP-Network-Monitor/1.0'})
             try:
                 with urllib.request.urlopen(req, timeout=TIMEOUT) as response:
@@ -93,14 +99,14 @@ def run_configured_checks():
     if dhcp_server:
         def dhcp():
             exe = shutil.which('dhcping')
-            if not exe: raise RuntimeError('DHCP check configured but dhcping utility is not installed')
+            if not exe: raise CheckConfigurationError('DHCP check configured but dhcping utility is not installed')
             try:
                 ipaddress.IPv4Address(dhcp_server)
                 ipaddress.IPv4Address(dhcp_client_ip)
             except ipaddress.AddressValueError:
-                raise RuntimeError('DHCPINFORM requires valid DHCP_SERVER and DHCP_CLIENT_IP IPv4 addresses')
+                raise CheckConfigurationError('DHCPINFORM requires valid DHCP_SERVER and DHCP_CLIENT_IP IPv4 addresses')
             if not re.fullmatch(r'(?:[0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}', dhcp_client_mac):
-                raise RuntimeError('DHCPINFORM requires DHCP_CLIENT_MAC in six-octet MAC address format')
+                raise CheckConfigurationError('DHCPINFORM requires DHCP_CLIENT_MAC in six-octet MAC address format')
             # -i sends DHCPINFORM; without it dhcping defaults to DHCPREQUEST
             # and sends a DHCPRELEASE after a response.
             return _run_external([exe, '-i', '-s', dhcp_server,
@@ -114,13 +120,13 @@ def run_configured_checks():
             label, host, oid = item.split('@', 2)
             def snmp_cpu(h=host, o=oid):
                 exe = shutil.which('snmpget')
-                if not exe: raise RuntimeError('Net-SNMP snmpget is not installed')
-                if not community: raise RuntimeError('Set SNMP_COMMUNITY in .env')
+                if not exe: raise CheckConfigurationError('Net-SNMP snmpget is not installed')
+                if not community: raise CheckConfigurationError('Set SNMP_COMMUNITY in .env')
                 output = _run_external([exe, '-v2c', '-c', community, '-t', str(TIMEOUT), '-r', '0', h, o])
                 match = re.search(r':\s*(\d+(?:\.\d+)?)\s*$', output)
-                if not match: raise RuntimeError('SNMP CPU OID did not return a numeric value')
+                if not match: raise CheckConfigurationError('SNMP CPU OID did not return a numeric value')
                 value = float(match.group(1))
-                if not 0 <= value <= 100: raise RuntimeError(f'CPU OID returned out-of-range value: {value}')
+                if not 0 <= value <= 100: raise CheckConfigurationError(f'CPU OID returned out-of-range value: {value}')
                 return f'CPU_PERCENT={value}'
             record('SNMP_CPU', host, snmp_cpu)
         except Exception as exc:
@@ -132,8 +138,8 @@ def run_configured_checks():
             label, host = item.split('@', 1)
             def snmp(h=host):
                 exe = shutil.which('snmpget')
-                if not exe: raise RuntimeError('SNMP configured but Net-SNMP snmpget is not installed')
-                if not community: raise RuntimeError('Set SNMP_COMMUNITY in .env; do not use the public community')
+                if not exe: raise CheckConfigurationError('SNMP configured but Net-SNMP snmpget is not installed')
+                if not community: raise CheckConfigurationError('Set SNMP_COMMUNITY in .env; do not use the public community')
                 return _run_external([exe, '-v2c', '-c', community, '-t', str(TIMEOUT), '-r', '0', h, '1.3.6.1.2.1.1.1.0'])
             record('SNMP', label, snmp)
         except Exception as exc: results.append(('SNMP', item, 'ERROR', 0, str(exc)[:300]))
