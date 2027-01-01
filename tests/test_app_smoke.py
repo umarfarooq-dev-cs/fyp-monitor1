@@ -159,6 +159,12 @@ class FlaskSmokeTests(unittest.TestCase):
         fault_id = create_fault()
         with sqlite3.connect(DB_PATH) as conn:
             conn.execute("UPDATE faults SET severity='Major' WHERE fault_id=?", (fault_id,))
+            expected_severity_counts = conn.execute(
+                "SELECT SUM(CASE WHEN COALESCE(f.severity,r.severity)='Critical' THEN 1 ELSE 0 END),"
+                "SUM(CASE WHEN COALESCE(f.severity,r.severity) IN ('Major','Minor','Warning') THEN 1 ELSE 0 END) "
+                "FROM faults f LEFT JOIN rules r ON r.rule_id=f.rule_id "
+                "WHERE f.status IN ('open','acknowledged')"
+            ).fetchone()
             conn.execute(
                 "INSERT INTO fault_history(device_id,severity,message,event_type) "
                 "VALUES (5,'Critical','[R01] Device Unreachable: controlled test','Fault Detected')"
@@ -169,6 +175,9 @@ class FlaskSmokeTests(unittest.TestCase):
         )
         self.assertEqual(detection_alert["severity"], "Major")
         self.assertNotIn("R01", detection_alert["message"])
+        overview_counts = client.get("/api/overview").get_json()
+        self.assertEqual(overview_counts["critical"], expected_severity_counts[0] or 0)
+        self.assertEqual(overview_counts["warning"], expected_severity_counts[1] or 0)
         acknowledged = client.post(f"/api/fault/{fault_id}/acknowledge")
         self.assertEqual(acknowledged.status_code, 200)
         with sqlite3.connect(DB_PATH) as conn:
