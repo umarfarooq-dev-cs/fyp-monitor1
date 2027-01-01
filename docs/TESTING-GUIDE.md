@@ -71,7 +71,7 @@ Expected:
 
 Expected:
 - A gateway-level condition is identified when supported by the observations.
-- Correlated VLAN-wide and whole-network outage rules require three consecutive complete poll cycles before creating a fault.
+- Correlated VLAN-wide and server-room outage rules require three consecutive complete poll cycles before creating a fault.
 - The diagnosis is not presented as an ordinary single-PC issue.
 - Infrastructure/VLAN impact is Critical where the rule evidence supports it.
 
