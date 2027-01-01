@@ -31,6 +31,7 @@ Optional collector inputs are documented in `.env.example`. Empty/missing teleme
 ## Proposal-alignment corrections
 
 - R09 uses the proposal's immediate VLAN-wide failure condition; it does not wait three polls.
+- R06 and R09 have priority over child R01 diagnoses: new child alerts are suppressed, and any already-open R01 child fault is closed with an explicit `Fault Suppressed` history event and a `suppressed` rule-firing record.
 - R10 is Admin VLAN Isolation: only VLAN 10 is down for three consecutive polls while the other VLANs remain UP. Device-recovery timeline entries are lifecycle events, not R10 rule firings.
 - R13 uses the proposal's immediate Server Room Failure condition for the VLAN 40 gateway, core-switch SVI and Server-PC.
 - R17 requires the configured DNS server IP to remain reachable by ICMP while the DNS lookup fails for two polls.
