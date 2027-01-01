@@ -123,7 +123,10 @@ Copy .env.example to .env and configure only targets that belong to the authoriz
 | HTTP_CHECKS | Explicit HTTP/HTTPS URL checks |
 | DNS_SERVER / DNS_QUERY_NAME | DNS query target and name |
 | DHCP_SERVER / DHCP_CLIENT_IP / DHCP_CLIENT_MAC | Optional DHCPINFORM server and monitoring-host identity |
-| SNMP_TARGETS / SNMP_CPU_CHECKS | Optional SNMP read-only probes |
+| SNMP_TARGETS / SNMP_CPU_CHECKS | Optional SNMP read-only reachability and router CPU probes |
+| SNMP_INTERFACE_CHECKS | Optional interface operational-state OIDs for R20 |
+| SNMP_PORT_VLAN_CHECKS | Optional actual switch-port VLAN OIDs for R24 |
+| SNMP_BROADCAST_CHECKS | Optional broadcast-percentage OIDs for R23; combined with measured VLAN latency |
 
 Do not use placeholder IP addresses from examples as real targets. Do not use a public SNMP community on a production network. SNMPv3 is recommended outside an isolated lab.
 
