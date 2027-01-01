@@ -334,7 +334,7 @@ class FlaskSmokeTests(unittest.TestCase):
         with sqlite3.connect(DB_PATH) as conn:
             fault_id = conn.execute(
                 "INSERT INTO faults(device_id,rule_id,status,detected_at,evidence) "
-                "VALUES (5,'R01','open','2027-01-01 13:00:00','UTC duration regression')"
+                "VALUES (5,'R02','open','2027-01-01 13:00:00','UTC duration regression')"
             ).lastrowid
 
         class OffsetClock(datetime):
@@ -362,9 +362,14 @@ class FlaskSmokeTests(unittest.TestCase):
             self.assertIn("0 min 0 sec", message)
         finally:
             with sqlite3.connect(DB_PATH) as conn:
-                conn.execute("DELETE FROM fault_history WHERE message LIKE '%UTC duration regression%' "
-                             "OR message LIKE '%Manually resolved in 0 min 0 sec%'")
+                conn.execute(
+                    "DELETE FROM fault_history WHERE device_id=5 AND event_type='Fault Resolved' "
+                    "AND message LIKE 'Manually resolved in 0 min 0 sec - Device 192.168.20.15%'"
+                )
                 conn.execute("DELETE FROM faults WHERE evidence='UTC duration regression'")
+                conn.execute(
+                    "UPDATE devices SET status='UNKNOWN',last_checked_at=NULL WHERE device_id=5"
+                )
 
     def test_graph_uses_complete_device_level_poll_logs_without_fault_bias(self):
         timestamp = datetime.utcnow().strftime("%Y-%m-%d %H:%M:%S")
