@@ -7,6 +7,7 @@ from collections import defaultdict
 from datetime import datetime, timedelta
 import ipaddress
 from urllib.parse import urlsplit
+from devices import DEVICES
 
 EXPECTED_VLAN_TARGETS = {10: 4, 20: 6, 30: 4, 40: 3}
 
@@ -127,11 +128,24 @@ def evaluate_rules(conn, samples, gateways, state, service_results=(), arp_map=N
         histories=[state.get('target:'+x['ip'],{}) for x in device_samples]
         if complete and histories and all(len(p.get('history',[]))==5 and p.get('flaps',0)<=3 for p in histories):
             _resolve(conn,'R14',device_id)
-    # Gateway, VLAN and routing rules
+    # Gateway, VLAN and routing rules. Infrastructure contributes one
+    # target per configured interface VLAN, not four targets to its base VLAN.
+    canonical_interfaces={device.name:device.interfaces for device in DEVICES}
+    active_inventory=cur.execute(
+        "SELECT device_name,device_type,vlan_id FROM devices WHERE COALESCE(is_active,1)=1"
+    ).fetchall()
+    expected_vlan_counts=defaultdict(int)
+    for inventory_row in active_inventory:
+        device_name,device_type,device_vlan=inventory_row
+        interfaces=canonical_interfaces.get(device_name,[]) if device_type in ('router','core_switch') else []
+        if interfaces:
+            for interface in interfaces:
+                expected_vlan_counts[int(interface.vlan)]+=1
+        else:
+            expected_vlan_counts[int(device_vlan)]+=1
     for vlan, up in gateways.items():
         vlan=int(vlan); targets=by_vlan.get(vlan,[])
-        expected_vlan_count=cur.execute('''SELECT COALESCE(SUM(CASE WHEN device_type IN ('router','core_switch') THEN 4 ELSE 1 END),0) FROM devices WHERE COALESCE(is_active,1)=1 AND vlan_id=?''',(vlan,)).fetchone()[0]
-        complete_vlan=len({x['ip'] for x in targets})==int(expected_vlan_count or 0)
+        complete_vlan=len({x['ip'] for x in targets})==expected_vlan_counts.get(vlan,0)
         key=f'gateway:{vlan}'; p=state.setdefault(key,{'down':0}); p['down']=p.get('down',0)+1 if not up else 0
         if complete_vlan and all(not x['up'] for x in targets):
             if vlan==20:
