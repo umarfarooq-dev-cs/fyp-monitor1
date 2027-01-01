@@ -553,6 +553,33 @@ def test_r20_recovers_when_only_one_interface_is_configured():
 test_r20_recovers_when_only_one_interface_is_configured()
 
 
+def test_r20_failed_poll_breaks_flapping_history():
+    c=sqlite3.connect(':memory:'); c.execute('PRAGMA foreign_keys=ON')
+    c.executescript(schema); c.executescript(seed); _insert_rule_test_devices(c)
+    samples=_canonical_endpoint_samples()
+    gateways={'10':True,'20':True,'30':True,'40':True}; state={}
+    sequence=[
+        ('UP', []),
+        ('DOWN', []),
+        (None, [('SNMP_INTERFACE','GigabitEthernet0/1','ERROR',10,'timeout')]),
+        ('UP', []),
+        ('DOWN', []),
+    ]
+    for status, service_results in sequence:
+        states={'GigabitEthernet0/1':status} if status else {}
+        evaluate_rules(c,samples,gateways,state,service_results,
+                       interface_states=states)
+    active=c.execute("SELECT COUNT(*) FROM faults WHERE rule_id='R20' AND status IN ('open','acknowledged')").fetchone()[0]
+    if active:
+        raise AssertionError('An SNMP query gap must break R20 consecutive interface-state history')
+    print('R20 failed-query gap handling: PASS')
+
+
+test_r20_failed_poll_breaks_flapping_history()
+
+
+
+
 def test_rule_engine_r01_recovery_does_not_fire_r10():
     c=sqlite3.connect(':memory:'); c.execute('PRAGMA foreign_keys=ON')
     c.executescript(schema); c.executescript(seed); _insert_rule_test_devices(c)
