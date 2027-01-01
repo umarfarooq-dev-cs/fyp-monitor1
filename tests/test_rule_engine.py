@@ -1008,3 +1008,27 @@ def test_r28_snmp_agent_failure_requires_two_polls_and_recovers():
 test_r26_https_service_failure_and_recovery()
 test_r27_non_http_tcp_service_failure_and_error_is_not_fault()
 test_r28_snmp_agent_failure_requires_two_polls_and_recovers()
+
+
+def test_service_extensions_do_not_duplicate_http_rules_or_accumulate_across_host_outage():
+    c,samples,gateways,state=_additional_service_rule_fixture()
+    http_only=[('HTTP','http://192.168.40.11/health','DOWN',10,'503')]
+    tcp_web=[('TCP','192.168.40.11:80','DOWN',10,'refused')]
+    tcp_tls=[('TCP','192.168.40.11:443','DOWN',10,'refused')]
+    for _ in range(2):
+        evaluate_rules(c,samples,gateways,state,http_only+tcp_web+tcp_tls)
+    if c.execute("SELECT COUNT(*) FROM faults WHERE rule_id IN ('R26','R27')").fetchone()[0]:
+        raise AssertionError('HTTP/80 and HTTPS/443 TCP duplicates must not trigger R26/R27')
+    down=[('TCP','192.168.40.11:22','DOWN',10,'refused')]
+    evaluate_rules(c,samples,gateways,state,down)
+    samples[0].update(up=False,status='DOWN')
+    evaluate_rules(c,samples,gateways,state,down)
+    samples[0].update(up=True,status='UP')
+    evaluate_rules(c,samples,gateways,state,down)
+    active=c.execute("SELECT COUNT(*) FROM faults WHERE rule_id='R27' AND status='open'").fetchone()[0]
+    if active:
+        raise AssertionError('R27 failure streak must restart after the monitored host becomes unreachable')
+    print('Service-rule overlap and host-outage reset: PASS')
+
+
+test_service_extensions_do_not_duplicate_http_rules_or_accumulate_across_host_outage()
