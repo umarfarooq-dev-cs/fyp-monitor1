@@ -325,7 +325,7 @@ def api_overview():
             critical = conn.execute("SELECT COUNT(*) FROM faults f LEFT JOIN rules r ON f.rule_id=r.rule_id WHERE f.status IN ('open','acknowledged') AND COALESCE(f.severity,r.severity)='Critical'").fetchone()[0]
             warning = conn.execute("SELECT COUNT(*) FROM faults f LEFT JOIN rules r ON f.rule_id=r.rule_id WHERE f.status IN ('open','acknowledged') AND COALESCE(f.severity,r.severity) IN ('Major','Minor','Warning')").fetchone()[0]
             active = conn.execute("SELECT COUNT(*) FROM faults WHERE status IN ('open','acknowledged')").fetchone()[0]
-            last_checked = conn.execute('SELECT MAX(last_checked_at) FROM devices').fetchone()[0]
+            last_checked = conn.execute('SELECT MAX(last_checked_at) FROM devices WHERE COALESCE(is_active,1)=1').fetchone()[0]
             detailed = conn.execute('SELECT AVG(latency_ms), COUNT(latency_ms) FROM metrics WHERE latency_ms IS NOT NULL').fetchone()
             device_hourly = conn.execute('''SELECT SUM(device_latency_total_ms),SUM(device_latency_samples)
                 FROM metrics_hourly WHERE COALESCE(device_sample_count,0)>0''').fetchone()
@@ -883,7 +883,7 @@ def report_pdf():
 
     with get_db() as conn:
         ensure_fault_metadata(conn)
-        devices = conn.execute('SELECT device_name,ip_address,device_type,vlan_id,status FROM devices ORDER BY device_id').fetchall()
+        devices = conn.execute('SELECT device_name,ip_address,device_type,vlan_id,status,is_active FROM devices ORDER BY device_id').fetchall()
         faults = conn.execute(fault_sql, fault_params).fetchall()
         event_history = []
         if table_exists(conn, 'fault_history'):
@@ -897,8 +897,8 @@ def report_pdf():
                 FROM fault_history fh JOIN devices d ON d.device_id=fh.device_id''' +
                 event_where + ' ORDER BY fh.created_at DESC,fh.alert_id DESC LIMIT 60',
                 event_params).fetchall()
-        online = conn.execute("SELECT COUNT(*) FROM devices WHERE UPPER(status) IN ('UP','ONLINE','ON')").fetchone()[0]
-        total = conn.execute('SELECT COUNT(*) FROM devices').fetchone()[0]
+        online = conn.execute("SELECT COUNT(*) FROM devices WHERE COALESCE(is_active,1)=1 AND UPPER(status) IN ('UP','ONLINE','ON')").fetchone()[0]
+        total = conn.execute('SELECT COUNT(*) FROM devices WHERE COALESCE(is_active,1)=1').fetchone()[0]
         active_faults = conn.execute("SELECT COUNT(*) FROM faults WHERE status IN ('open','acknowledged')").fetchone()[0]
         resolved_faults = conn.execute("SELECT COUNT(*) FROM faults WHERE status='resolved'").fetchone()[0]
         date_range = conn.execute(metric_sql, metric_params).fetchone()
@@ -959,7 +959,7 @@ def report_pdf():
                 FROM service_checks ORDER BY checked_at DESC,check_id DESC LIMIT 30''').fetchall()
         vlan_rows = conn.execute('''SELECT vlan_id,COUNT(*) AS total,
             SUM(CASE WHEN UPPER(status) IN ('UP','ONLINE','ON') THEN 1 ELSE 0 END) AS online
-            FROM devices WHERE vlan_id IS NOT NULL GROUP BY vlan_id ORDER BY vlan_id''').fetchall()
+            FROM devices WHERE COALESCE(is_active,1)=1 AND vlan_id IS NOT NULL GROUP BY vlan_id ORDER BY vlan_id''').fetchall()
 
     tp, fp, tn, fn = (eval_counts.get(key, 0) for key in ('TP','FP','TN','FN'))
     eval_total = tp + fp + tn + fn
@@ -1003,7 +1003,8 @@ def report_pdf():
     ]
     for row in devices:
         raw = str(row['status'] or '').upper()
-        lines.append(f"{row['device_name']} | {row['ip_address']} | {type_labels.get(row['device_type'],'Network Device')} | VLAN {row['vlan_id'] or '—'} | {status_labels.get(raw,'Unknown')}")
+        display_status = 'Inactive' if not row['is_active'] else status_labels.get(raw,'Unknown')
+        lines.append(f"{row['device_name']} | {row['ip_address']} | {type_labels.get(row['device_type'],'Network Device')} | VLAN {row['vlan_id'] or '—'} | {display_status}")
     lines += ['', 'VLAN SUMMARY']
     for row in vlan_rows:
         lines.append(f"VLAN {row['vlan_id']}: {row['online'] or 0}/{row['total']} devices online")
@@ -1081,7 +1082,7 @@ def export_csv():
     ])
     with get_db() as conn:
         rows = conn.execute('''
-            SELECT d.device_name, d.ip_address, d.device_type, d.vlan_id, d.status,
+            SELECT d.device_name, d.ip_address, d.device_type, d.vlan_id, d.status, d.is_active,
                 (SELECT CASE
                     WHEN COALESCE(mh.device_latency_samples,0)>0
                     THEN mh.device_latency_total_ms/mh.device_latency_samples
@@ -1110,9 +1111,9 @@ def export_csv():
         ''').fetchall()
         for row in rows:
             raw_status = str(row['status'] or '').upper()
-            status = 'Online' if raw_status in ('UP', 'ONLINE', 'ON') else (
+            status = 'Inactive' if not row['is_active'] else ('Online' if raw_status in ('UP', 'ONLINE', 'ON') else (
                 'Offline' if raw_status in ('DOWN', 'OFFLINE') else 'Unknown'
-            )
+            ))
             device_type = str(row['device_type'] or 'Unknown').replace('_', ' ').title()
             latency = round(float(row['latency_ms']), 2) if row['latency_ms'] is not None else ''
             packet_loss = round(float(row['packet_loss']), 2) if row['packet_loss'] is not None else ''
