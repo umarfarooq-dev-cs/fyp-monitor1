@@ -130,7 +130,8 @@ def evaluate_rules(conn, samples, gateways, state, service_results=(), arp_map=N
     # Gateway, VLAN and routing rules
     for vlan, up in gateways.items():
         vlan=int(vlan); targets=by_vlan.get(vlan,[])
-        complete_vlan=len({x['ip'] for x in targets})==EXPECTED_VLAN_TARGETS.get(vlan,0)
+        expected_vlan_count=cur.execute('''SELECT COALESCE(SUM(CASE WHEN device_type IN ('router','core_switch') THEN 4 ELSE 1 END),0) FROM devices WHERE COALESCE(is_active,1)=1 AND vlan_id=?''',(vlan,)).fetchone()[0]
+        complete_vlan=len({x['ip'] for x in targets})==int(expected_vlan_count or 0)
         key=f'gateway:{vlan}'; p=state.setdefault(key,{'down':0}); p['down']=p.get('down',0)+1 if not up else 0
         if complete_vlan and all(not x['up'] for x in targets):
             if vlan==20:
@@ -189,7 +190,8 @@ def evaluate_rules(conn, samples, gateways, state, service_results=(), arp_map=N
     gateway_data_complete=all(str(v) in gateways for v in (10,20,30,40))
     endpoint_samples=[x for x in samples if x['device_type'] not in ('router','core_switch')]
     router_down=gateway_data_complete and all(not gateways.get(str(v),False) for v in (10,20,30,40))
-    endpoint_coverage=len({x['ip'] for x in endpoint_samples})==9
+    expected_endpoint_count=cur.execute("SELECT COUNT(*) FROM devices WHERE COALESCE(is_active,1)=1 AND device_type NOT IN ('router','core_switch')").fetchone()[0]
+    endpoint_coverage=len({x['ip'] for x in endpoint_samples})==int(expected_endpoint_count or 0)
     endpoints_down=endpoint_coverage and all(not x['up'] for x in endpoint_samples)
     if router_down and endpoints_down: _record(conn,'R06',1,'All router VLAN interfaces and all monitored endpoints are down',state)
     elif gateway_data_complete and endpoint_coverage and all(gateways.get(str(v)) is True for v in (10,20,30,40)) and all(x['up'] for x in endpoint_samples):
