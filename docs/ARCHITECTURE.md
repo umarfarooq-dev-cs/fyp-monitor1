@@ -1,0 +1,68 @@
+# System Architecture
+
+## 1. Purpose
+
+The application is a server-installed monitoring and explainable fault-diagnosis system for an authorized college network simulated in EVE-NG. The monitoring server is separate from the monitored network devices.
+
+## 2. Logical components
+
+| Component | Responsibility |
+|---|---|
+| EVE-NG topology | Provides the approved router, core switch, server and workstation targets |
+| monitor_db.py | Runs scheduled ICMP and configured service checks |
+| service_checks.py | Implements optional TCP, HTTP/HTTPS, DNS, DHCP and SNMP probes |
+| rule_engine.py | Evaluates R01–R25 diagnosis predicates and records fault transitions |
+| SQLite database | Stores devices, observations, hourly aggregates, faults, history, test scenarios and results |
+| app.py | Provides authenticated pages, APIs, exports and report generation |
+| HTML templates | Present dashboard, inventory, faults, services, reports, evaluation and settings |
+
+## 3. Data flow
+
+1. The background monitor reads the canonical target inventory.
+2. ICMP probes collect reachability, sent/received counts, packet loss and latency.
+3. Optional service probes run only for explicitly configured targets.
+4. Observations are written to the SQLite database.
+5. The rule engine evaluates the latest observations and gateway/telemetry context.
+6. Fault records are created or updated, with lifecycle events stored in fault history.
+7. Flask APIs expose the stored data to authenticated browser pages.
+8. The report endpoint builds PDF summaries and the CSV endpoint exports the current inventory.
+
+## 4. Timing model
+
+- Server monitoring poll: 120 seconds by default.
+- Browser refresh: 30 seconds by default.
+- These are separate schedules. Browser refresh does not trigger a ping scan.
+- Fault confirmation uses multiple poll observations to reduce false alarms.
+- Manual diagnostic scan is a separate administrator action.
+
+## 5. Key calculations
+
+Network health is based on current device state:
+
+Availability history is based on recorded device observations:
+
+Packet loss = (packets sent − packets received) / packets sent × 100.
+
+Average latency uses successful replies only. If there are no successful replies, latency is unavailable rather than zero.
+
+Evaluation metrics are calculated from controlled ground-truth test results:
+
+- Precision = TP / (TP + FP)
+- Recall = TP / (TP + FN)
+- F1 = 2 × Precision × Recall / (Precision + Recall)
+- Accuracy = (TP + TN) / (TP + TN + FP + FN)
+
+When a denominator is zero or no tests have been completed, the interface reports that there is not enough test data.
+
+## 6. Security boundaries
+
+- Authentication is required for operational pages and APIs.
+- Administrator-only actions include manual scans, fault resolution and controlled evaluation actions.
+- CSRF protection is enabled for state-changing requests.
+- Passwords are stored as password hashes.
+- Environment variables and secrets are not returned by the settings API.
+- The monitoring system should remain on a restricted lab network.
+
+## 7. Scope and limitations
+
+The current code contains 11 logical devices and 17 fixed ICMP targets. Optional service checks are not automatically discovered. Advanced rules that need switch/router telemetry or client lease data require those data sources to be configured before they can be validated live. SNMP is optional and is not required for normal ICMP monitoring.
