@@ -65,22 +65,21 @@ def ping_ip(ip):
             command = ['ping', '-c', str(PING_COUNT), '-W', str(PING_TIMEOUT), ip]
         result = subprocess.run(command, capture_output=True, text=True,
                                 timeout=max(5, PING_COUNT * PING_TIMEOUT + 3))
-        output = (result.stdout or '') + '\\n' + (result.stderr or '')
+        output = (result.stdout or '') + '\n' + (result.stderr or '')
 
-        # Prefer the packet counters printed by ping; derive loss from the
-        # transmitted/received counts rather than trusting a rounded display.
+        # Prefer actual packet counters and calculate loss from sent/received.
         sent, received = PING_COUNT, 0
         unix_counts = re.search(
-            r'(\\d+)\\s+packets transmitted,\\s*(\\d+)\\s+(?:packets )?received',
+            r'(\d+)\s+packets transmitted,\s*(\d+)\s+(?:packets )?received',
             output, re.I)
         windows_counts = re.search(
-            r'Packets:\\s*Sent\\s*=\\s*(\\d+),\\s*Received\\s*=\\s*(\\d+)',
+            r'Packets:\s*Sent\s*=\s*(\d+),\s*Received\s*=\s*(\d+)',
             output, re.I)
         counts = unix_counts or windows_counts
         if counts:
             sent, received = int(counts.group(1)), int(counts.group(2))
         else:
-            loss_match = re.search(r'(\\d+(?:\\.\\d+)?)%\\s*(?:packet loss|loss)', output, re.I)
+            loss_match = re.search(r'(\d+(?:\.\d+)?)%\s*(?:packet loss|loss)', output, re.I)
             if loss_match:
                 loss_value = float(loss_match.group(1))
                 received = round(sent * (100.0 - loss_value) / 100.0)
@@ -89,15 +88,15 @@ def ping_ip(ip):
 
         loss = ((sent - received) * 100.0 / sent) if sent > 0 else 100.0
         latency = None
-        # Linux/macOS summary reports min/avg/max; Windows reports Average.
+        # Linux/macOS summary reports min/average/max; Windows reports Average.
         unix_average = re.search(
-            r'(?:rtt|round-trip).*?=\\s*[\\d.]+/([\\d.]+)/[\\d.]+', output, re.I)
-        windows_average = re.search(r'Average\\s*=\\s*([\\d.]+)\\s*ms', output, re.I)
+            r'(?:rtt|round-trip).*?=\s*[\d.]+/([\d.]+)/[\d.]+', output, re.I)
+        windows_average = re.search(r'Average\s*=\s*([\d.]+)\s*ms', output, re.I)
         average_match = unix_average or windows_average
         if average_match:
             latency = float(average_match.group(1))
         else:
-            reply_times = re.findall(r'time[=<]\\s*([\\d.]+)\\s*ms', output, re.I)
+            reply_times = re.findall(r'time[=<]\s*([\d.]+)\s*ms', output, re.I)
             if reply_times:
                 latency = sum(float(value) for value in reply_times) / len(reply_times)
         return (1 if received > 0 else 0), latency, loss, sent, received
