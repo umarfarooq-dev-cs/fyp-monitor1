@@ -36,7 +36,7 @@
     <div class="project-title"><h1>Explainable Rule-Based Fault Diagnosis System</h1><p>College Network Monitoring Dashboard</p></div>
     <div class="top-right">
       <button class="small-btn" id="refreshNowButton" onclick="refreshNow()">↻ Refresh Now</button>
-      <div class="last-update"><span class="live-dot"></span>Last Updated: <span id="lastUpdated">Loading…</span> · Auto-refresh: <span id="autoRefreshLabel">30s</span> · <b>LIVE</b></div>
+      <div class="last-update"><span class="live-dot"></span>Last Checked: <span id="lastUpdated">Loading…</span> · Auto-refresh: <span id="autoRefreshLabel">30s</span> · <b>LIVE</b></div>
       <div class="user-chip"><span class="avatar">{{ (user.username[:1] if user and user.username else 'U')|upper }}</span><span><span class="user-name">{{ user.username if user else 'User' }}</span><br><span class="role">{{ user.role_label if user else '' }}</span></span></div>
       <a class="logout" href="/logout">Logout ↗</a>
     </div>
@@ -197,7 +197,10 @@ async function load(){
     $('activeFaultCount').textContent=overview.active_faults??faults.length;$('faultSub').textContent=`${overview.critical||0} Critical · ${overview.warning||0} Warning`;
     $('avgLatency').textContent=overview.avg_latency==null?'—':`${Number(overview.avg_latency).toFixed(2)} ms`;
     $('legendOnline').textContent=online;$('legendOffline').textContent=overview.offline||0;
-    const now=new Date();$('lastUpdated').textContent=now.toLocaleTimeString();$('sideTime').textContent=now.toLocaleString();
+    const now=new Date(),checkedRaw=overview.last_updated;let checkedAt=null;
+    if(checkedRaw){const parsed=new Date(String(checkedRaw).replace(' ','T')+'Z');if(!Number.isNaN(parsed.getTime()))checkedAt=parsed;}
+    if(checkedAt){const age=Math.max(0,Math.floor((now.getTime()-checkedAt.getTime())/60000));$('lastUpdated').textContent=checkedAt.toLocaleTimeString()+' ('+(age<1?'just now':age+' min ago')+')';$('sideTime').textContent='Last check '+(age<1?'just now':age+' min ago');}
+    else{$('lastUpdated').textContent='No monitoring data yet';$('sideTime').textContent='Waiting for first monitoring check';}
     const banner=$('healthBanner'),infraDown=devices.some(d=>['router','core_switch','server'].includes(d.device_type)&&d.status==='DOWN')||faults.some(f=>String(f.severity).toLowerCase()==='critical'),pcDown=devices.some(d=>d.device_type==='pc'&&d.status==='DOWN');
     banner.classList.remove('warning','critical');
     if(infraDown){banner.classList.add('critical');$('healthIcon').textContent='!';$('healthMessage').textContent='Critical Network Fault Detected';$('healthSub').textContent='A gateway or infrastructure device needs attention.';}
