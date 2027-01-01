@@ -1,6 +1,6 @@
-# Proposal-aligned R01-R25 implementation
+# Proposal-aligned R01-R25 plus executable service extensions R26-R28
 
-`rule_engine.py` contains the executable conditions for all 25 rules from Appendix C of `FYP_Proposal_Final.docx`. `seed-rules.sql` now uses the proposal's rule names, thresholds, severities, causes, actions and verification wording. The rule engine records evidence in `faults`, `fault_history` and `rule_firings`.
+`rule_engine.py` contains the executable conditions for the 25 locked rules R01-R25 from Appendix C of `FYP_Proposal_Final.docx`. R26-R28 are clearly separated additional service-monitoring extensions; they are not represented as proposal rules. `seed-rules.sql` now uses the proposal's rule names, thresholds, severities, causes, actions and verification wording. The rule engine records evidence in `faults`, `fault_history` and `rule_firings`.
 
 ## Inputs that are collected by the monitor now
 
@@ -46,3 +46,16 @@ python tests/test_rule_engine.py
 ```
 
 The test harness creates an in-memory SQLite database and supplies synthetic telemetry for each rule. This proves each rule's code path can fire with qualifying evidence; it does not replace live EVE-NG validation.
+
+
+## Additional executable service rules (not part of the original proposal)
+
+- **R26 — HTTPS Service Down:** a configured HTTPS URL associated with a monitored device fails for two consecutive polls. A successful HTTPS check resolves the fault. A local configuration/tool error is not a network fault.
+- **R27 — TCP Application Service Down:** a configured non-HTTP/non-HTTPS TCP port associated with a monitored device fails for two consecutive polls. Port 80 and 443 are excluded because R08/R22 and R26 cover those services. A successful check resolves the fault; configuration errors do not fire it.
+- **R28 — SNMP Agent Unavailable:** a configured SNMP or SNMP CPU query mapped to a monitored device returns a network failure for two consecutive polls. A successful query resolves the fault; missing Net-SNMP, invalid credentials, and other configuration errors are not treated as network outages. For generic `SNMP_TARGETS`, use the monitored device IP or exact device name as the label so the result can be mapped to inventory.
+
+R26-R28 use the same fault, history, and rule-firing lifecycle as the proposal rules. They are not dummy catalogue entries. The synthetic tests cover trigger thresholds, recovery, and ERROR exclusion. Live verification still depends on valid HTTPS/TCP/SNMP endpoints being configured in the lab.
+
+## Rule-set boundary
+
+The original proposal remains R01-R25. The current implementation adds only R26-R28 because those three additional service diagnoses are independently actionable and can be verified from existing configured collectors. R29-R35 have intentionally not been padded with duplicate or speculative conditions.
