@@ -437,6 +437,8 @@ def evaluate_rules(conn, samples, gateways, state, service_results=(), arp_map=N
     # Additional service rules R26-R28 use only explicitly configured checks.
     # ERROR means local tooling/configuration is incomplete and must not create a network fault.
     for sample in samples:
+        if not sample['up']:
+            continue
         matching_https=[]
         matching_tcp=[]
         for check_type,target,status,*_ in service_results:
@@ -476,7 +478,7 @@ def evaluate_rules(conn, samples, gateways, state, service_results=(), arp_map=N
     snmp_targets=set()
     for check_type,target,status,*_ in snmp_checks:
         snmp_targets.add(str(target))
-        matched=next((sample for sample in samples if sample['ip']==str(target)),None)
+        matched=next((sample for sample in samples if sample['ip']==str(target) or sample['name']==str(target)),None)
         if matched is None:
             continue
         key='R28:'+str(target)
