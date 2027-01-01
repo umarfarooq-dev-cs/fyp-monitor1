@@ -135,6 +135,28 @@ class PingProbeTests(unittest.TestCase):
             "192.168.10.11": ["00:11:22:33:44:55", "00:11:22:33:44:66"]
         })
 
+    def test_dhcp_client_observation_file_validates_client_and_assigned_ips(self):
+        import json
+        import tempfile
+        from pathlib import Path
+
+        observations = {
+            "192.168.10.11": "169.254.10.20",
+            "192.168.10.12": "192.168.10.120",
+            "invalid-client": "192.168.10.121",
+            "192.168.10.13": "not-an-ip",
+        }
+        with tempfile.TemporaryDirectory() as folder:
+            source = Path(folder) / "leases.json"
+            source.write_text(json.dumps(observations), encoding="utf-8")
+            with patch.dict("monitor_db.os.environ", {"DHCP_CLIENT_OBSERVATIONS_FILE": str(source)}):
+                result = monitor_db.get_client_ip_observations()
+
+        self.assertEqual(result, {
+            "192.168.10.11": "169.254.10.20",
+            "192.168.10.12": "192.168.10.120",
+        })
+
     def test_ping_many_deduplicates_targets_and_returns_each_result(self):
         def fake_ping(ip):
             return (1, 2.0, 0.0) if ip.endswith(".1") else (0, None, 100.0)
