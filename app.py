@@ -370,11 +370,15 @@ def api_devices():
             output = []
             for row in rows:
                 d = dict(row)
-                d.update({'id': d['device_id'], 'name': d['device_name'], 'hostname': d['device_name'], 'ip': d['ip_address']})
+                d.update({'id': d['device_id'], 'name': d['device_name'], 'hostname': d['device_name'], 'ip': d['ip_address'], 'is_active': bool(d.get('is_active', 1))})
                 status = str(d.get('status') or 'UNKNOWN').upper()
                 d['status'] = 'UP' if status in ('UP','ONLINE','ON') else ('DOWN' if status in ('DOWN','FAULT','OFF') else 'UNKNOWN')
                 d['device_type_label'] = {'pc':'Workstation','router':'Router','core_switch':'Core Switch','server':'Server'}.get(str(d.get('device_type') or '').lower(), 'Network Device')
-                if d['status'] == 'UP':
+                if not d['is_active']:
+                    d['display_status'] = 'PAUSED'
+                    d['display_status_label'] = 'Monitoring paused'
+                    d['status_label'] = 'Inactive'
+                elif d['status'] == 'UP':
                     d['display_status'] = 'ON'
                     d['display_status_label'] = 'Online'
                     d['status_label'] = 'Online'
