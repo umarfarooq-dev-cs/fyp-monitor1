@@ -771,3 +771,24 @@ def test_r23_requires_two_consecutive_broadcast_storm_observations():
 
 
 test_r23_requires_two_consecutive_broadcast_storm_observations()
+
+def test_inactive_target_history_is_cleared_before_reactivation():
+    c=sqlite3.connect(':memory:'); c.execute('PRAGMA foreign_keys=ON')
+    c.executescript(schema); c.executescript(seed); _insert_rule_test_devices(c)
+    ip='192.168.10.11'
+    state={'target:'+ip:{'last':'DOWN','history':['DOWN','DOWN'],'down_streak':2,
+                         'latency_streak':0,'loss_streak':0,'flaps':0}}
+    gateways={'10':True,'20':True,'30':True,'40':True}
+    evaluate_rules(c,[],gateways,state)
+    if 'target:'+ip in state:
+        raise AssertionError('Inactive target history should be removed from persisted rule state')
+    sample={'device_id':3,'name':'Admin-PC1','ip':ip,'device_type':'pc','vlan':10,
+            'up':False,'status':'DOWN','latency':None,'loss':100,'gateway_up':True}
+    evaluate_rules(c,[sample],gateways,state)
+    active=c.execute("SELECT COUNT(*) FROM faults WHERE device_id=3 AND rule_id='R01' AND status IN ('open','acknowledged')").fetchone()[0]
+    if active:
+        raise AssertionError('Reactivated target must start a new three-poll confirmation streak')
+    print('Inactive/reactivated target history reset: PASS')
+
+
+test_inactive_target_history_is_cleared_before_reactivation()
