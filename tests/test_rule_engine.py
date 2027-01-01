@@ -22,7 +22,7 @@ def run(rule):
                 ('Library-PC1','192.168.30.11',30,9),('Library-PC2','192.168.30.12',30,10),
                 ('Server-PC','192.168.40.11',40,11)]
   samples=[dict(good,name=n,ip=ip,vlan=v,device_id=d,device_type='server' if v==40 else 'pc',up=False,status='DOWN',gateway_up=False) for n,ip,v,d in endpoint_ips]
-  gw={str(v):False for v in (10,20,30,40)}; evaluate_rules(c,samples,gw,st)
+  gw={str(v):False for v in (10,20,30,40)}; [evaluate_rules(c,samples,gw,st) for _ in range(3)]
  elif rule=='R07': samples=[dict(good,device_id=2,name='Core-Switch',ip='192.168.10.2',device_type='core_switch',up=False,status='DOWN')]; [evaluate_rules(c,samples,gw,st) for _ in range(3)]
  elif rule=='R08': sv=[('HTTP','http://192.168.10.11/health','DOWN',1,'down')]; [evaluate_rules(c,samples,gw,st,sv) for _ in range(2)]
  elif rule=='R09':
@@ -30,7 +30,7 @@ def run(rule):
            dict(good,device_id=2,name='Core-Switch-SW1',ip='192.168.10.2',device_type='core_switch',up=False,status='DOWN'),
            dict(good,device_id=3,name='Admin-PC1',ip='192.168.10.11',up=False,status='DOWN'),
            dict(good,device_id=4,name='Admin-PC2',ip='192.168.10.12',up=False,status='DOWN')]
-  evaluate_rules(c,samples,gw,st)
+  [evaluate_rules(c,samples,gw,st) for _ in range(3)]
  elif rule=='R10': samples[0]['was_down']=True; evaluate_rules(c,samples,gw,st)
  elif rule in ('R11','R12'):
   v=20 if rule=='R11' else 30
@@ -40,7 +40,7 @@ def run(rule):
                 name=f'Target-{i}',device_type='router' if i==0 else 'core_switch' if i==1 else 'pc',
                 vlan=v,up=False,status='DOWN',ip=ip) for i,ip in enumerate(target_ips)]
   [evaluate_rules(c,samples,gw,st) for _ in range(3)]
- elif rule=='R13': samples=[dict(good,vlan=40,up=False,status='DOWN',ip=ip) for ip in ('192.168.40.1','192.168.40.2','192.168.40.11')]; gw['40']=False; evaluate_rules(c,samples,gw,st)
+ elif rule=='R13': samples=[dict(good,vlan=40,up=False,status='DOWN',ip=ip,device_id=1 if ip.endswith('.1') else 2 if ip.endswith('.2') else 11,device_type='router' if ip.endswith('.1') else 'core_switch' if ip.endswith('.2') else 'server',gateway_up=False) for ip in ('192.168.40.1','192.168.40.2','192.168.40.11')]; gw['40']=False; [evaluate_rules(c,samples,gw,st) for _ in range(3)]
  elif rule=='R14':
   for x in ['DOWN','UP','DOWN','UP','DOWN']:
    samples[0].update(status=x,up=x=='UP'); evaluate_rules(c,samples,gw,st)
@@ -598,3 +598,69 @@ def test_fault_lifecycle_event_types_are_distinct_and_idempotent():
 
 test_fault_lifecycle_event_types_are_distinct_and_idempotent()
 
+
+
+def test_vlan_wide_and_root_faults_require_three_consecutive_polls():
+    def setup():
+        conn=sqlite3.connect(':memory:')
+        conn.execute('PRAGMA foreign_keys=ON')
+        conn.executescript(schema); conn.executescript(seed)
+        _insert_rule_test_devices(conn)
+        return conn
+
+    gateways={'10':True,'20':True,'30':True,'40':True}
+    vlan10=[
+        {'device_id':1,'name':'Main-Router','ip':'192.168.10.1','device_type':'router','vlan':10},
+        {'device_id':2,'name':'Core-Switch','ip':'192.168.10.2','device_type':'core_switch','vlan':10},
+        {'device_id':3,'name':'Admin-PC1','ip':'192.168.10.11','device_type':'pc','vlan':10},
+        {'device_id':4,'name':'Admin-PC2','ip':'192.168.10.12','device_type':'pc','vlan':10},
+    ]
+    vlan10=[dict(x,up=False,status='DOWN',latency=None,loss=100,gateway_up=False) for x in vlan10]
+    conn=setup(); state={}
+    for _ in range(2): evaluate_rules(conn,vlan10,gateways,state)
+    count=conn.execute("SELECT COUNT(*) FROM faults WHERE rule_id='R09'").fetchone()[0]
+    if count: raise AssertionError('R09 must wait for three complete failed VLAN polls')
+    evaluate_rules(conn,vlan10,gateways,state)
+    count=conn.execute("SELECT COUNT(*) FROM faults WHERE rule_id='R09'").fetchone()[0]
+    if count!=1: raise AssertionError('R09 should fire on the third consecutive failed VLAN poll')
+    conn.close()
+
+    vlan40=[
+        {'device_id':1,'name':'Main-Router','ip':'192.168.40.1','device_type':'router','vlan':40},
+        {'device_id':2,'name':'Core-Switch','ip':'192.168.40.2','device_type':'core_switch','vlan':40},
+        {'device_id':11,'name':'Server-PC','ip':'192.168.40.11','device_type':'server','vlan':40},
+    ]
+    vlan40=[dict(x,up=False,status='DOWN',latency=None,loss=100,gateway_up=False) for x in vlan40]
+    gateways40=dict(gateways, **{'40':False})
+    conn=setup(); state={}
+    for _ in range(2): evaluate_rules(conn,vlan40,gateways40,state)
+    count=conn.execute("SELECT COUNT(*) FROM faults WHERE rule_id='R13'").fetchone()[0]
+    if count: raise AssertionError('R13 must wait for three complete server-room failure polls')
+    evaluate_rules(conn,vlan40,gateways40,state)
+    count=conn.execute("SELECT COUNT(*) FROM faults WHERE rule_id='R13'").fetchone()[0]
+    if count!=1: raise AssertionError('R13 should fire on the third consecutive server-room failure poll')
+    conn.close()
+
+    endpoint_data=[
+        ('Admin-PC1','192.168.10.11',10,3),('Admin-PC2','192.168.10.12',10,4),
+        ('Lab-PC1','192.168.20.15',20,5),('Lab-PC2','192.168.20.12',20,6),
+        ('Lab-PC3','192.168.20.13',20,7),('Lab-PC4','192.168.20.14',20,8),
+        ('Library-PC1','192.168.30.11',30,9),('Library-PC2','192.168.30.12',30,10),
+        ('Server-PC','192.168.40.11',40,11),
+    ]
+    endpoints=[{'device_id':did,'name':name,'ip':ip,'device_type':'server' if vlan==40 else 'pc',
+                'vlan':vlan,'up':False,'status':'DOWN','latency':None,'loss':100,'gateway_up':False}
+               for name,ip,vlan,did in endpoint_data]
+    gateways_down={str(v):False for v in (10,20,30,40)}
+    conn=setup(); state={}
+    for _ in range(2): evaluate_rules(conn,endpoints,gateways_down,state)
+    count=conn.execute("SELECT COUNT(*) FROM faults WHERE rule_id='R06'").fetchone()[0]
+    if count: raise AssertionError('R06 must wait for three complete root-outage polls')
+    evaluate_rules(conn,endpoints,gateways_down,state)
+    count=conn.execute("SELECT COUNT(*) FROM faults WHERE rule_id='R06'").fetchone()[0]
+    if count!=1: raise AssertionError('R06 should fire on the third consecutive root-outage poll')
+    conn.close()
+    print('R06/R09/R13 sustained-outage confirmation: PASS')
+
+
+test_vlan_wide_and_root_faults_require_three_consecutive_polls()
