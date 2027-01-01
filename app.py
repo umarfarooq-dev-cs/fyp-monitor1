@@ -773,6 +773,18 @@ def report_pdf():
         ensure_fault_metadata(conn)
         devices = conn.execute('SELECT device_name,ip_address,device_type,vlan_id,status FROM devices ORDER BY device_id').fetchall()
         faults = conn.execute(fault_sql, fault_params).fetchall()
+        event_history = []
+        if table_exists(conn, 'fault_history'):
+            ensure_fault_history_event_type(conn)
+            event_where = ' WHERE date(fh.created_at)>=date(?)' if start_date else ''
+            event_params = [start_date] if start_date else []
+            if end_date:
+                event_where += (' AND ' if event_where else ' WHERE ') + 'date(fh.created_at)<=date(?)'
+                event_params.append(end_date)
+            event_history = conn.execute('''SELECT d.device_name,fh.event_type,fh.severity,fh.message,fh.created_at
+                FROM fault_history fh JOIN devices d ON d.device_id=fh.device_id''' +
+                event_where + ' ORDER BY fh.created_at DESC,fh.alert_id DESC LIMIT 60',
+                event_params).fetchall()
         online = conn.execute("SELECT COUNT(*) FROM devices WHERE UPPER(status) IN ('UP','ONLINE','ON')").fetchone()[0]
         total = conn.execute('SELECT COUNT(*) FROM devices').fetchone()[0]
         active_faults = conn.execute("SELECT COUNT(*) FROM faults WHERE status IN ('open','acknowledged')").fetchone()[0]
@@ -884,6 +896,18 @@ def report_pdf():
             lines.append(f"  Evidence: {row['evidence']}")
     if not faults:
         lines.append('No faults were recorded for this report period.')
+    lines += ['', 'FAULT LIFECYCLE HISTORY']
+    if event_history:
+        for event in event_history:
+            message = str(event['message'] or '').replace(' (R10)', '')
+            if message.startswith('[') and '] ' in message:
+                message = message.split('] ',1)[1]
+            event_label = event['event_type'] or 'Monitoring Event'
+            lines.append(f"{event['created_at']} | {event['device_name']} | {event_label} | {event['severity']}")
+            if message:
+                lines.append(f"  {message}")
+    else:
+        lines.append('No lifecycle events were recorded for this report period.')
 
     def esc(value):
         return str(value).replace('\\','\\\\').replace('(','\\(').replace(')','\\)').encode('latin-1','replace').decode('latin-1')
