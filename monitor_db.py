@@ -304,6 +304,7 @@ def init_db(cursor):
     migrations = {
         'devices': {
             'last_checked_at': 'TIMESTAMP',
+            'is_active': 'INTEGER NOT NULL DEFAULT 1 CHECK(is_active IN (0,1))',
         },
         'faults': {
             'severity': 'TEXT',
