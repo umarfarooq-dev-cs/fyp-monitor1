@@ -155,7 +155,26 @@ Expected:
 - Viewer users can inspect permitted information but cannot perform administrator actions.
 - Logout ends the session.
 
-## Test 12 — Optional SNMP telemetry collectors
+## Test 12 — Optional network-wide ARP observations (R16)
+
+The monitor can merge local ARP cache entries with a JSON file refreshed by a trusted, read-only collector that can observe the relevant VLANs/switches. Set `ARP_OBSERVATIONS_FILE` in the private `.env` file to an absolute path or a path relative to the project directory. The file format is an object mapping each IPv4 address to one MAC address or a list of MAC addresses:
+
+```json
+{
+  "192.168.10.11": ["00:11:22:33:44:55"],
+  "192.168.10.12": ["00:11:22:33:44:66", "00:11:22:33:44:77"]
+}
+```
+
+Only valid IPv4/MAC entries are accepted. The collector must refresh the file with current observations; stale or incomplete files must not be treated as proof that the network is healthy. The application does not execute switch commands or discover vendor OIDs automatically.
+
+Expected:
+- One IP observed with multiple MAC addresses produces R16 evidence.
+- Invalid IP/MAC entries are ignored.
+- Missing or unreadable collector files do not fabricate a healthy result.
+- Live R16 validation requires a working collector with coverage of the intended VLANs.
+
+## Test 13 — Optional SNMP telemetry collectors
 
 Only run these checks on devices in the authorized lab with SNMP read-only access enabled. Obtain the correct OIDs and interface indexes from the device model documentation; do not assume that vendor-specific VLAN or broadcast OIDs are interchangeable.
 
