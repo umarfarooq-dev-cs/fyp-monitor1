@@ -1,5 +1,6 @@
 import csv
 import io
+import ipaddress
 import logging
 import os
 import sqlite3
@@ -391,6 +392,82 @@ def api_devices():
     except Exception as exc:
         logger.exception('devices failed')
         return jsonify({'error': 'The requested monitoring data is temporarily unavailable.'}), 500
+
+@app.route('/api/devices', methods=['POST'])
+@admin_required
+def create_device():
+    data = request.get_json(silent=True) or {}
+    name = str(data.get('device_name') or '').strip()
+    ip = str(data.get('ip_address') or '').strip()
+    device_type = str(data.get('device_type') or '').strip().lower()
+    vlan = data.get('vlan_id')
+    if not name or len(name) > 80:
+        return jsonify({'error': 'Enter a device name (1–80 characters).'}), 400
+    if device_type not in ('pc', 'server'):
+        return jsonify({'error': 'Only Workstation and Server devices can be added here. Core infrastructure is protected.'}), 400
+    try:
+        ipaddress.ip_address(ip)
+    except ValueError:
+        return jsonify({'error': 'Enter a valid IPv4 address.'}), 400
+    if not isinstance(vlan, int) or vlan not in (10, 20, 30, 40):
+        return jsonify({'error': 'Select a supported VLAN: 10, 20, 30 or 40.'}), 400
+    with get_db() as conn:
+        if conn.execute('SELECT 1 FROM devices WHERE lower(device_name)=lower(?)', (name,)).fetchone():
+            return jsonify({'error': 'A device with this name already exists.'}), 409
+        if conn.execute('SELECT 1 FROM devices WHERE ip_address=?', (ip,)).fetchone():
+            return jsonify({'error': 'This IP address is already assigned to a device.'}), 409
+        row = conn.execute('''INSERT INTO devices(device_name,ip_address,device_type,vlan_id,location,status,is_active)
+            VALUES (?,?,?,?,?,'UNKNOWN',1)''', (name,ip,device_type,vlan,name)).lastrowid
+    return jsonify({'message': 'Device added to the monitoring inventory.', 'device_id': row}), 201
+
+@app.route('/api/devices/<int:device_id>', methods=['PUT'])
+@admin_required
+def update_device(device_id):
+    data = request.get_json(silent=True) or {}
+    name = str(data.get('device_name') or '').strip()
+    ip = str(data.get('ip_address') or '').strip()
+    device_type = str(data.get('device_type') or '').strip().lower()
+    vlan = data.get('vlan_id')
+    if not name or len(name) > 80:
+        return jsonify({'error': 'Enter a device name (1–80 characters).'}), 400
+    if device_type not in ('pc', 'server'):
+        return jsonify({'error': 'Only Workstation and Server devices can be edited here.'}), 400
+    try:
+        ipaddress.ip_address(ip)
+    except ValueError:
+        return jsonify({'error': 'Enter a valid IPv4 address.'}), 400
+    if not isinstance(vlan, int) or vlan not in (10, 20, 30, 40):
+        return jsonify({'error': 'Select a supported VLAN: 10, 20, 30 or 40.'}), 400
+    with get_db() as conn:
+        existing = conn.execute('SELECT device_type FROM devices WHERE device_id=?', (device_id,)).fetchone()
+        if not existing:
+            return jsonify({'error': 'Device not found.'}), 404
+        if existing['device_type'] not in ('pc','server'):
+            return jsonify({'error': 'Core infrastructure devices are protected.'}), 403
+        if conn.execute('SELECT 1 FROM devices WHERE lower(device_name)=lower(?) AND device_id<>?', (name,device_id)).fetchone():
+            return jsonify({'error': 'A device with this name already exists.'}), 409
+        if conn.execute('SELECT 1 FROM devices WHERE ip_address=? AND device_id<>?', (ip,device_id)).fetchone():
+            return jsonify({'error': 'This IP address is already assigned to a device.'}), 409
+        conn.execute('''UPDATE devices SET device_name=?,ip_address=?,device_type=?,vlan_id=?,location=?,
+            status='UNKNOWN',last_checked_at=NULL WHERE device_id=?''',
+            (name,ip,device_type,vlan,name,device_id))
+    return jsonify({'message': 'Device details updated. Status will refresh on the next monitoring cycle.'})
+
+@app.route('/api/devices/<int:device_id>/active', methods=['POST'])
+@admin_required
+def set_device_active(device_id):
+    data = request.get_json(silent=True) or {}
+    active = data.get('is_active')
+    if active not in (True, False, 0, 1):
+        return jsonify({'error': 'Choose whether the device should be active.'}), 400
+    with get_db() as conn:
+        row = conn.execute('SELECT device_type,is_active FROM devices WHERE device_id=?', (device_id,)).fetchone()
+        if not row:
+            return jsonify({'error': 'Device not found.'}), 404
+        if row['device_type'] in ('router','core_switch'):
+            return jsonify({'error': 'Router and Core Switch monitoring cannot be deactivated.'}), 403
+        conn.execute('UPDATE devices SET is_active=? WHERE device_id=?', (int(bool(active)),device_id))
+    return jsonify({'message': 'Device activated.' if active else 'Device deactivated. Its monitoring history and faults have been preserved.'})
 
 @app.route('/api/topology')
 @login_required
