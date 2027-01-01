@@ -123,6 +123,22 @@ class TelemetryCollectorTests(unittest.TestCase):
                 {"192.168.10.11": ["00:11:22:33:44:55"]},
             )
 
+    def test_failed_refresh_clears_previous_observations(self):
+        with tempfile.TemporaryDirectory() as folder:
+            output_path = str(Path(folder) / "arp.json")
+            Path(output_path).write_text(
+                json.dumps({"192.168.10.11": ["00:11:22:33:44:55"]}),
+                encoding="utf-8",
+            )
+            env = {
+                "SNMP_COMMUNITY": "public",
+                "SNMP_ARP_TABLE_CHECKS": "Core@192.168.10.2@1.3.6.1.2.1.1@1.3.6.1.2.1.2",
+                "ARP_OBSERVATIONS_FILE": output_path,
+            }
+            with self.assertRaises(ValueError):
+                collector.refresh_configured_telemetry(env, which=lambda _: "/usr/bin/snmpwalk")
+            self.assertEqual(json.loads(Path(output_path).read_text(encoding="utf-8")), {})
+
     def test_missing_walk_utility_is_a_configuration_error(self):
         with self.assertRaises(ValueError):
             collector.collect_from_environment(
