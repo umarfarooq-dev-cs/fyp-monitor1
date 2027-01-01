@@ -844,6 +844,22 @@ def report_pdf():
             CASE WHEN SUM(COALESCE(device_sent_count,0))>0
                  THEN SUM(device_received_count) ELSE SUM(COALESCE(received_count,0)) END AS packets_received
             FROM metrics_hourly''' + hourly_where, hourly_params).fetchone()
+        detail_clauses, detail_params = [], []
+        if start_date:
+            detail_clauses.append('date(timestamp)>=date(?)')
+            detail_params.append(start_date)
+        if end_date:
+            detail_clauses.append('date(timestamp)<=date(?)')
+            detail_params.append(end_date)
+        detail_where = (' WHERE ' + ' AND '.join(detail_clauses)) if detail_clauses else ''
+        detailed_summary = conn.execute('''SELECT AVG(latency_ms) AS avg_latency,
+            CASE WHEN SUM(COALESCE(sent_count,0))>0
+                 THEN (SUM(sent_count)-SUM(received_count))*100.0/SUM(sent_count)
+                 ELSE AVG(packet_loss_percent) END AS packet_loss,
+            AVG(icmp_status)*100.0 AS availability,
+            SUM(COALESCE(sent_count,0)) AS packets_sent,
+            SUM(COALESCE(received_count,0)) AS packets_received
+            FROM metrics''' + detail_where, detail_params).fetchone()
         eval_counts = {row['outcome']: row['count'] for row in conn.execute(
             'SELECT outcome,COUNT(*) AS count FROM test_results GROUP BY outcome').fetchall()}
         service_rows = []
@@ -863,11 +879,11 @@ def report_pdf():
     period_start = date_range[0] or (start_date or 'No metric history recorded')
     period_end = date_range[1] or (end_date or 'No metric history recorded')
     requested_period = f"{start_date or 'Beginning'} to {end_date or 'Present'}" if start_date or end_date else f"{period_start} to {period_end}"
-    avg_latency = metric_summary['avg_latency']
-    packet_loss = metric_summary['packet_loss']
-    availability = metric_summary['availability']
-    packets_sent = metric_summary['packets_sent'] or 0
-    packets_received = metric_summary['packets_received'] or 0
+    avg_latency = metric_summary['avg_latency'] if metric_summary['avg_latency'] is not None else detailed_summary['avg_latency']
+    packet_loss = metric_summary['packet_loss'] if metric_summary['packet_loss'] is not None else detailed_summary['packet_loss']
+    availability = metric_summary['availability'] if metric_summary['availability'] is not None else detailed_summary['availability']
+    packets_sent = metric_summary['packets_sent'] or detailed_summary['packets_sent'] or 0
+    packets_received = metric_summary['packets_received'] or detailed_summary['packets_received'] or 0
     health = online/total*100 if total else 0
     type_labels = {'pc':'Workstation','router':'Router','core_switch':'Core Switch','server':'Server'}
     status_labels = {'UP':'Online','ONLINE':'Online','ON':'Online','DOWN':'Offline','FAULT':'Offline','OFF':'Offline'}
