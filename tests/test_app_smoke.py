@@ -166,9 +166,27 @@ class FlaskSmokeTests(unittest.TestCase):
         ]
         self.assertEqual(availability_points, [54.5])
 
+        with sqlite3.connect(DB_PATH) as conn:
+            conn.execute(
+                "UPDATE devices SET status='UP',last_checked_at=? WHERE device_id=1",
+                ("2027-01-01 12:00:00",),
+            )
+            conn.execute(
+                """UPDATE metrics_hourly
+                   SET device_latency_total_ms=10,device_latency_samples=2,
+                       device_sent_count=10,device_received_count=8
+                   WHERE device_id=1""",
+            )
         csv_response = client.get("/api/export.csv")
         self.assertEqual(csv_response.status_code, 200)
         self.assertIn("text/csv", csv_response.content_type)
+        csv_text = csv_response.get_data(as_text=True)
+        self.assertIn(
+            "Device Name,IP Address,Type,VLAN,Status,Latency (ms),Packet Loss (%),Last Checked",
+            csv_text,
+        )
+        self.assertIn("Main-Router,192.168.10.1,Router,10,Online,5.0,20.0,2027-01-01 12:00:00",
+                      csv_text)
 
         pdf_response = client.get("/api/report.pdf")
         self.assertEqual(pdf_response.status_code, 200)
