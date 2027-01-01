@@ -327,7 +327,12 @@ class FlaskSmokeTests(unittest.TestCase):
             )
             fault_metric_id = fault_metric.lastrowid
         try:
-            response = app.test_client().get("/api/graph?range=1h")
+            client = app.test_client()
+            with client.session_transaction() as session:
+                session["user_id"] = 999
+                session["username"] = "analytics-test"
+                session["role"] = "admin"
+            response = client.get("/api/graph?range=1h")
             self.assertEqual(response.status_code, 200)
             points = response.get_json()["points"]
             self.assertEqual(len(points), 1)
