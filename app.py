@@ -1267,10 +1267,12 @@ def api_evaluation_start():
         return jsonify({'error':'Choose the expected device state.'}), 400
     with get_db() as conn:
         ensure_evaluation_schema(conn)
-        device = conn.execute('SELECT device_id,device_name,device_type FROM devices WHERE device_id=?',
+        device = conn.execute('SELECT device_id,device_name,device_type,COALESCE(is_active,1) AS is_active FROM devices WHERE device_id=?',
                               (device_id,)).fetchone()
         if not device:
             return jsonify({'error':'The selected device does not exist.'}), 404
+        if not device['is_active']:
+            return jsonify({'error':'Reactivate this device before starting an evaluation test.'}), 409
         active = conn.execute('SELECT scenario_id FROM test_scenarios WHERE end_time IS NULL LIMIT 1').fetchone()
         if active:
             return jsonify({'error':'Complete the currently active evaluation test before starting another.'}), 409
