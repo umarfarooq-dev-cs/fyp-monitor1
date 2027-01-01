@@ -1119,6 +1119,7 @@ def report_pdf():
         page_ids.append(page_id)
         page_lines = [f'COLLEGE NETWORK MONITORING REPORT  |  Page {page_number} of {len(chunks)}'] + chunk
         content = 'BT /F1 9 Tf 42 800 Td 13 TL ' + ' '.join(f'({esc(line)}) Tj T*' for line in page_lines) + ' ET'
+        content += f' BT /F1 7 Tf 42 28 Td (Server-Installed Explainable Rule-Based Fault Diagnosis System for College Networks) Tj ET'
         stream = content.encode('latin-1')
         objects.append(f'<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 842] /Resources << /Font << /F1 3 0 R >> >> /Contents {content_id} 0 R >>'.encode('latin-1'))
         objects.append(f'<< /Length {len(stream)} >>\nstream\n'.encode('latin-1') + stream + b'\nendstream')
