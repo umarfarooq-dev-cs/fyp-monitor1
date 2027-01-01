@@ -223,3 +223,23 @@ class ProposalRuleMigrationTests(unittest.TestCase):
         self.assertEqual(fault, ("R10", "existing incident"))
         self.assertEqual(violations, [])
         connection.close()
+
+
+def test_additional_service_rules_migrate_idempotently_into_existing_database():
+    import sqlite3
+    from pathlib import Path
+    connection=sqlite3.connect(':memory:')
+    connection.executescript((Path(__file__).resolve().parents[1]/'schema-1.sql').read_text(encoding='utf-8'))
+    cursor=connection.cursor()
+    monitor_db._ensure_additional_service_rules(cursor)
+    monitor_db._ensure_additional_service_rules(cursor)
+    rows=connection.execute(
+        "SELECT rule_id,rule_name,persistence_count FROM rules WHERE rule_id IN ('R26','R27','R28') ORDER BY rule_id"
+    ).fetchall()
+    assert rows==[
+        ('R26','HTTPS Service Down',2),
+        ('R27','TCP Application Service Down',2),
+        ('R28','SNMP Agent Unavailable',2),
+    ]
+    assert connection.execute("SELECT COUNT(*) FROM rules").fetchone()[0]==3
+    connection.close()
