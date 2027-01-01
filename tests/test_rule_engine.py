@@ -557,3 +557,44 @@ def test_r01_severity_matches_device_and_vlan_impact():
 
 
 test_r01_severity_matches_device_and_vlan_impact()
+
+def test_fault_lifecycle_event_types_are_distinct_and_idempotent():
+    conn = sqlite3.connect(':memory:')
+    conn.execute('PRAGMA foreign_keys=ON')
+    conn.executescript(schema)
+    conn.executescript(seed)
+    _insert_rule_test_devices(conn)
+    gateways = {'10': True, '20': True, '30': True, '40': True}
+    down = {
+        'device_id': 3, 'name': 'Admin-PC1', 'ip': '192.168.10.11',
+        'device_type': 'pc', 'vlan': 10, 'up': False, 'status': 'DOWN',
+        'latency': None, 'loss': 100, 'gateway_up': True,
+    }
+    state = {}
+    for _ in range(3):
+        evaluate_rules(conn, [down], gateways, state)
+    detected = conn.execute(
+        "SELECT COUNT(*) FROM fault_history WHERE event_type='Fault Detected'"
+    ).fetchone()[0]
+    if detected != 1:
+        raise AssertionError(f'One incident should create one Fault Detected event, got {detected}')
+
+    up = dict(down, up=True, status='UP', latency=2.4, loss=0)
+    evaluate_rules(conn, [up], gateways, state)
+    evaluate_rules(conn, [up], gateways, state)
+    resolved = conn.execute(
+        "SELECT COUNT(*) FROM fault_history WHERE event_type='Fault Resolved'"
+    ).fetchone()[0]
+    recovered = conn.execute(
+        "SELECT COUNT(*) FROM fault_history WHERE event_type='Device Recovered'"
+    ).fetchone()[0]
+    if (resolved, recovered) != (1, 1):
+        raise AssertionError(
+            f'Recovery should create one Fault Resolved and one Device Recovered event, got {(resolved, recovered)}'
+        )
+    conn.close()
+    print('Fault lifecycle event types/idempotency: PASS')
+
+
+test_fault_lifecycle_event_types_are_distinct_and_idempotent()
+
