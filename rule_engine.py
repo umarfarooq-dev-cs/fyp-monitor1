@@ -203,7 +203,7 @@ def evaluate_rules(conn, samples, gateways, state, service_results=(), arp_map=N
         _record(conn, 'R02', 1,
                 'VLAN gateway(s) unreachable for 3 polls: ' + ', '.join(sorted(down_vlans)),
                 state)
-    elif all(str(v) in gateways for v in (10,20,30,40)):
+    elif all(str(v) in gateways and gateways[str(v)] is True for v in (10,20,30,40)):
         _resolve(conn, 'R02', 1)
     if cross_vlan:
         if cross_vlan.get('reachable') is False:
