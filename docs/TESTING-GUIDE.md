@@ -1,0 +1,153 @@
+# EVE-NG Testing and Acceptance Guide
+
+## Before testing
+
+1. Confirm the Ubuntu monitoring service is running and the dashboard is reachable.
+2. Confirm the expected EVE-NG devices and IP addresses match the project inventory.
+3. Confirm the current database has been backed up before any deployment change.
+4. Record the current dashboard state and time.
+5. Do not reset the database between test scenarios; evaluation results and history are evidence.
+
+The current code contains 11 logical devices and 17 ICMP targets. Live network behavior must be validated in EVE-NG; automated synthetic tests alone are not proof of live behavior.
+
+## Test 1 — Normal operation
+
+1. Ensure the expected lab devices are reachable.
+2. Wait for a monitoring cycle.
+3. Open Dashboard and Device Inventory.
+4. Check online/offline counts, last checked values and network health.
+
+Expected:
+- Reachable devices show Online.
+- Network health equals online devices divided by total devices × 100.
+- No false active fault should be created for a stable reachable device.
+
+## Test 2 — Single workstation unavailable
+
+1. Choose one workstation in the lab.
+2. Change its simulated state using the existing EVE-NG lab procedure.
+3. Wait for the configured fault-confirmation cycles.
+4. Open Faults and the fault detail page.
+
+Expected:
+- The workstation is shown Offline after confirmation.
+- A single workstation incident is Minor.
+- The diagnosis contains the affected device and evidence.
+- The fault remains open until recovery is verified.
+
+## Test 3 — Multiple workstations in one VLAN
+
+1. Select two workstations in the same VLAN.
+2. Make both unavailable using the existing lab procedure.
+3. Wait for monitoring and rule evaluation.
+4. Review the fault list.
+
+Expected:
+- Both affected devices are represented.
+- Their severity reflects the multiple-workstation impact (Major).
+- Unrelated VLANs remain correctly represented.
+
+## Test 4 — Gateway or VLAN connectivity issue
+
+1. Use the existing EVE-NG topology controls to simulate the planned gateway/VLAN failure.
+2. Wait for the monitor to collect enough observations.
+3. Review the diagnosis, evidence and severity.
+
+Expected:
+- A gateway-level condition is identified when supported by the observations.
+- The diagnosis is not presented as an ordinary single-PC issue.
+- Infrastructure/VLAN impact is Critical where the rule evidence supports it.
+
+## Test 5 — Server or core infrastructure issue
+
+1. Simulate the planned server or core-switch availability change.
+2. Wait for the configured confirmation cycles.
+3. Review the active fault and dashboard banner.
+
+Expected:
+- The affected infrastructure device is named.
+- Severity is Critical.
+- Evidence and recommended action describe the observed condition.
+
+## Test 6 — Verified recovery and Resolve
+
+1. Restore the affected device in EVE-NG.
+2. Wait for monitoring to detect recovery.
+3. Open the active fault and use Resolve with Verification if it is still open.
+4. Review the resolution response and fault history.
+
+Expected:
+- The affected device is checked three times.
+- Its VLAN gateway is checked once where applicable.
+- A device that is still unreachable cannot be resolved.
+- If the device replies, resolution time, resolver and verification result are recorded.
+- Fault Resolved and Device Recovered events are distinct and not duplicated.
+
+## Test 7 — Service checks
+
+Only perform this test when a service check has been deliberately configured for an authorized lab service.
+
+1. Open Service Checks.
+2. Review the configured target, status, response time and last checked time.
+3. Use Refresh Checks as an administrator when an immediate scan is required.
+
+Expected:
+- Configured checks produce readable Online, Unavailable or Check error results.
+- Unconfigured checks do not create fabricated results.
+- The interface shows a clear empty state when there are no configured results.
+
+## Test 8 — Evaluation mode
+
+1. Open Evaluation as an administrator.
+2. Select a device and expected state.
+3. Start the controlled test.
+4. Apply the matching state in EVE-NG.
+5. Wait for the server poll and fault-confirmation cycle.
+6. Complete the test and review the outcome.
+
+Expected outcomes:
+- TP: fault expected and detected.
+- FP: no fault expected but detected.
+- TN: no fault expected and none detected.
+- FN: fault expected but not detected.
+
+Repeat controlled cases to populate the confusion matrix. Precision, Recall, F1 and Accuracy should be based only on recorded tests.
+
+## Test 9 — Reports and exports
+
+1. Open Reports.
+2. Generate a PDF for the required period.
+3. Export the current device inventory to CSV.
+4. Compare device status and performance values with the dashboard and history.
+
+Expected:
+- PDF contains executive summary, metrics, evaluation results, confusion matrix, devices, VLANs, configured services and fault history.
+- CSV contains readable device names, IP addresses, types, VLANs, statuses and available telemetry.
+- Missing measurements are shown as unavailable, not fabricated as zero.
+
+## Test 10 — Authentication and permissions
+
+1. Test login with valid and invalid credentials.
+2. Test viewer and administrator accounts.
+3. Confirm that protected pages redirect unauthenticated users to login.
+4. Confirm that administrator-only actions are blocked for viewers.
+5. Log out and verify that protected data is not accessible through browser back navigation.
+
+Expected:
+- Invalid login message remains user-friendly.
+- Viewer users can inspect permitted information but cannot perform administrator actions.
+- Logout ends the session.
+
+## Acceptance checklist
+
+- [ ] Dashboard health matches current online/total device counts.
+- [ ] Availability, packet loss and latency are calculated from stored observations.
+- [ ] Dashboard, analytics and PDF summaries use consistent measurements.
+- [ ] Single-PC faults are not assigned Critical severity.
+- [ ] Resolve verifies the device and gateway before closing a fault.
+- [ ] Fault lifecycle events are readable and not duplicated.
+- [ ] Evaluation metrics use recorded controlled ground truth.
+- [ ] Service checks are explicit and optional.
+- [ ] Settings distinguish server polling from browser refresh.
+- [ ] PDF and CSV contain readable values.
+- [ ] Existing login, dashboard, faults, logs, scan and export features continue to work.
