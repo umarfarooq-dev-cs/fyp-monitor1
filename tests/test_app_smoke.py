@@ -327,6 +327,51 @@ class FlaskSmokeTests(unittest.TestCase):
         )
 
 
+    def test_z_evaluation_workflow_records_all_confusion_matrix_outcomes(self):
+        client = app.test_client()
+        logged_in = client.post("/login", data={
+            "username": "ciadmin", "password": "StrongPass123!"
+        })
+        self.assertEqual(logged_in.status_code, 302)
+        self.assertEqual(client.get("/evaluation").status_code, 200)
+
+        initial = client.get("/api/stats").get_json()
+        self.assertEqual(initial["metrics_status"], "not_enough_test_data")
+        self.assertIsNone(initial["precision"])
+        self.assertIsNone(initial["recall"])
+        self.assertIsNone(initial["f1"])
+
+        def run_case(device_id, expected, inject_fault):
+            started = client.post("/api/evaluation/start", json={
+                "device_id": device_id, "expected_status": expected
+            })
+            self.assertEqual(started.status_code, 201, started.get_json())
+            scenario_id = started.get_json()["scenario_id"]
+            if inject_fault:
+                with sqlite3.connect(DB_PATH) as conn:
+                    conn.execute(
+                        "INSERT INTO faults(device_id,rule_id,status,evidence) VALUES (?,'R01','open','controlled evaluation fault')",
+                        (device_id,),
+                    )
+            completed = client.post(f"/api/evaluation/{scenario_id}/complete")
+            self.assertEqual(completed.status_code, 200, completed.get_json())
+            return completed.get_json()["outcome"]
+
+        self.assertEqual(run_case(3, "DOWN", True), "TP")
+        self.assertEqual(run_case(4, "UP", True), "FP")
+        self.assertEqual(run_case(5, "DOWN", False), "FN")
+        self.assertEqual(run_case(6, "UP", False), "TN")
+
+        stats = client.get("/api/stats").get_json()
+        self.assertEqual((stats["TP"], stats["FP"], stats["TN"], stats["FN"]), (1, 1, 1, 1))
+        self.assertEqual(stats["total_tests"], 4)
+        self.assertEqual(stats["precision"], 50.0)
+        self.assertEqual(stats["recall"], 50.0)
+        self.assertEqual(stats["f1"], 50.0)
+        self.assertEqual(stats["accuracy"], 50.0)
+        self.assertEqual(stats["metrics_status"], "available")
+        self.assertEqual(len(client.get("/api/evaluation/scenarios").get_json()), 4)
+
     def test_relative_database_path_is_shared_by_app_and_monitor(self):
         env = os.environ.copy()
         env["DB_PATH"] = "relative-db-check.sqlite3"
