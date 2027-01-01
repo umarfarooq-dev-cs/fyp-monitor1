@@ -38,7 +38,7 @@ Expected:
 - Viewer accounts cannot add, edit or deactivate devices.
 - Deactivation preserves history; no database reset or manual record deletion is needed.
 
-## Test 2 — Single workstation unavailable
+## Test 3 — Single workstation unavailable
 
 1. Choose one workstation in the lab.
 2. Change its simulated state using the existing EVE-NG lab procedure.
@@ -51,7 +51,7 @@ Expected:
 - The diagnosis contains the affected device and evidence.
 - The fault remains open until recovery is verified.
 
-## Test 3 — Multiple workstations in one VLAN
+## Test 4 — Multiple workstations in one VLAN
 
 1. Select two workstations in the same VLAN.
 2. Make both unavailable using the existing lab procedure.
@@ -63,7 +63,7 @@ Expected:
 - Their severity reflects the multiple-workstation impact (Major).
 - Unrelated VLANs remain correctly represented.
 
-## Test 4 — Gateway or VLAN connectivity issue
+## Test 5 — Gateway or VLAN connectivity issue
 
 1. Use the existing EVE-NG topology controls to simulate the planned gateway/VLAN failure.
 2. Wait for the monitor to collect enough observations.
@@ -71,10 +71,11 @@ Expected:
 
 Expected:
 - A gateway-level condition is identified when supported by the observations.
+- Correlated VLAN-wide and whole-network outage rules require three consecutive complete poll cycles before creating a fault.
 - The diagnosis is not presented as an ordinary single-PC issue.
 - Infrastructure/VLAN impact is Critical where the rule evidence supports it.
 
-## Test 5 — Server or core infrastructure issue
+## Test 6 — Server or core infrastructure issue
 
 1. Simulate the planned server or core-switch availability change.
 2. Wait for the configured confirmation cycles.
@@ -85,7 +86,7 @@ Expected:
 - Severity is Critical.
 - Evidence and recommended action describe the observed condition.
 
-## Test 6 — Verified recovery and Resolve
+## Test 7 — Verified recovery and Resolve
 
 1. Restore the affected device in EVE-NG.
 2. Wait for monitoring to detect recovery.
@@ -99,7 +100,7 @@ Expected:
 - If the device replies, resolution time, resolver and verification result are recorded.
 - Fault Resolved and Device Recovered events are distinct and not duplicated.
 
-## Test 7 — Service checks
+## Test 8 — Service checks
 
 Only perform this test when a service check has been deliberately configured for an authorized lab service.
 
@@ -112,7 +113,7 @@ Expected:
 - Unconfigured checks do not create fabricated results.
 - The interface shows a clear empty state when there are no configured results.
 
-## Test 8 — Evaluation mode
+## Test 9 — Evaluation mode
 
 1. Open Evaluation as an administrator.
 2. Select a device and expected state.
@@ -129,7 +130,7 @@ Expected outcomes:
 
 Repeat controlled cases to populate the confusion matrix. Precision, Recall, F1 and Accuracy should be based only on recorded tests.
 
-## Test 9 — Reports and exports
+## Test 10 — Reports and exports
 
 1. Open Reports.
 2. Generate a PDF for the required period.
@@ -141,7 +142,7 @@ Expected:
 - CSV contains readable device names, IP addresses, types, VLANs, statuses and available telemetry.
 - Missing measurements are shown as unavailable, not fabricated as zero.
 
-## Test 10 — Authentication and permissions
+## Test 11 — Authentication and permissions
 
 1. Test login with valid and invalid credentials.
 2. Test viewer and administrator accounts.
