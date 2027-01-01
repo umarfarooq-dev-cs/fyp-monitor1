@@ -487,9 +487,37 @@ def main():
     def json_setting(name):
         raw=os.getenv(name,'').strip()
         if not raw: return {}
-        try: return json.loads(raw)
+        try:
+            value=json.loads(raw)
+            return value if isinstance(value,dict) else {}
         except Exception:
             print(f'Ignoring invalid {name} JSON configuration',flush=True); return {}
+    # Start with optional externally supplied telemetry, then merge fresh SNMP
+    # observations collected during this polling cycle.
+    interface_states=json_setting('INTERFACE_STATES')
+    switch_port_vlans=json_setting('SWITCH_PORT_VLANS')
+    broadcast=json_setting('BROADCAST_TELEMETRY')
+    vlan_latencies={}
+    for sample in samples:
+        if sample.get('up') and sample.get('latency') is not None:
+            vlan_latencies.setdefault(str(sample['vlan']),[]).append(float(sample['latency']))
+    for check_type,target,check_status,check_latency,check_details in service_results:
+        if check_status != 'UP':
+            continue
+        if check_type == 'SNMP_INTERFACE':
+            match=re.search(r'INTERFACE_STATE=(UP|DOWN)',check_details or '')
+            if match:
+                interface_states[str(target)]=match.group(1)
+        elif check_type == 'SNMP_PORT_VLAN':
+            match=re.search(r'PORT_VLAN=(\\d+)',check_details or '')
+            if match:
+                switch_port_vlans[str(target)]=int(match.group(1))
+        elif check_type == 'SNMP_BROADCAST':
+            match=re.search(r'BROADCAST_PERCENT=(\\d+(?:\\.\\d+)?)',check_details or '')
+            latency_values=vlan_latencies.get(str(target),[])
+            if match and latency_values:
+                broadcast[str(target)]={'percent':float(match.group(1)),
+                                        'latency_ms':sum(latency_values)/len(latency_values)}
     # Missing authentication telemetry must not be interpreted as recovery.
     login_failures=get_recent_login_failures(cursor)
     cross_vlan=json_setting('CROSS_VLAN_TELEMETRY')
@@ -499,9 +527,9 @@ def main():
         cross_vlan={'reachable':bool(inter_up),'inter_latency':inter_ms,'intra_latency':intra_ms}
     evaluate_rules(connection, samples, gateway_status, state, service_results,
                    arp_map=get_arp_entries(), cross_vlan=cross_vlan,
-                   interface_states=json_setting('INTERFACE_STATES'),
-                   switch_port_vlans=json_setting('SWITCH_PORT_VLANS'),
-                   broadcast=json_setting('BROADCAST_TELEMETRY'), login_failures=login_failures)
+                   interface_states=interface_states,
+                   switch_port_vlans=switch_port_vlans,
+                   broadcast=broadcast, login_failures=login_failures)
     # Keep only the latest 5000 service-check records.
     cursor.execute('DELETE FROM service_checks WHERE check_id NOT IN (SELECT check_id FROM service_checks ORDER BY check_id DESC LIMIT 5000)')
     save_state(state); connection.commit(); connection.close()
