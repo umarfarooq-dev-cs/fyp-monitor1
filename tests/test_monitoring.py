@@ -158,6 +158,22 @@ class PingProbeTests(unittest.TestCase):
             "192.168.10.12": "192.168.10.120",
         })
 
+    def test_configured_cross_vlan_probe_uses_three_value_ping_results(self):
+        with patch(
+            "monitor_db.ping_ip",
+            side_effect=[(1, 15.0, 0.0), (1, 230.0, 0.0)],
+        ) as ping:
+            result = monitor_db.probe_cross_vlan(
+                "192.0.2.20", "192.0.2.10"
+            )
+
+        self.assertEqual(result, {
+            "reachable": True,
+            "inter_latency": 15.0,
+            "intra_latency": 230.0,
+        })
+        self.assertEqual(ping.call_count, 2)
+
     def test_ping_many_deduplicates_targets_and_returns_each_result(self):
         def fake_ping(ip):
             return (1, 2.0, 0.0) if ip.endswith(".1") else (0, None, 100.0)
