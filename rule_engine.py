@@ -92,6 +92,47 @@ def evaluate_rules(conn, samples, gateways, state, service_results=(), arp_map=N
     for key in list(state):
         if key.startswith('target:') and key[7:] not in active_target_ips:
             state.pop(key,None)
+    # Pre-compute the proposal's higher-priority correlation conditions before
+    # evaluating R01. R06 and R09 suppress child unreachable alerts.
+    canonical_interfaces={device.name:device.interfaces for device in DEVICES}
+    active_inventory=cur.execute(
+        "SELECT device_name,device_type,vlan_id FROM devices WHERE COALESCE(is_active,1)=1"
+    ).fetchall()
+    expected_vlan_counts=defaultdict(int)
+    for inventory_row in active_inventory:
+        device_name,device_type,device_vlan=inventory_row
+        interfaces=canonical_interfaces.get(device_name,[]) if device_type in ('router','core_switch') else []
+        if interfaces:
+            for interface in interfaces:
+                expected_vlan_counts[int(interface.vlan)]+=1
+        else:
+            expected_vlan_counts[int(device_vlan)]+=1
+    preliminary_vlan_samples=defaultdict(list)
+    for sample in samples:
+        preliminary_vlan_samples[int(sample['vlan'])].append(sample)
+    vlan_wide_down={
+        vlan for vlan, targets in preliminary_vlan_samples.items()
+        if expected_vlan_counts.get(vlan,0)>0
+        and len({target['ip'] for target in targets})==expected_vlan_counts[vlan]
+        and all(not target['up'] for target in targets)
+    }
+    preliminary_endpoint_samples=[
+        sample for sample in samples
+        if sample['device_type'] not in ('router','core_switch')
+    ]
+    expected_endpoint_count=cur.execute(
+        "SELECT COUNT(*) FROM devices WHERE COALESCE(is_active,1)=1 AND device_type NOT IN ('router','core_switch')"
+    ).fetchone()[0]
+    endpoint_coverage=int(expected_endpoint_count or 0)>0 and len(
+        {sample['ip'] for sample in preliminary_endpoint_samples}
+    )==int(expected_endpoint_count or 0)
+    gateway_data_complete=all(str(vlan) in gateways for vlan in (10,20,30,40))
+    root_uplink_down=(
+        gateway_data_complete
+        and all(not gateways.get(str(vlan),False) for vlan in (10,20,30,40))
+        and endpoint_coverage
+        and all(not sample['up'] for sample in preliminary_endpoint_samples)
+    )
     for s in samples:
         by_vlan[int(s['vlan'])].append(s); by_ip[s['ip']].append(s); by_device[int(s['device_id'])].append(s)
         key=f"target:{s['ip']}"; prev=state.setdefault(key,{'last':None,'flaps':0,'down_streak':0,'latency_streak':0,'loss_streak':0})
@@ -101,7 +142,9 @@ def evaluate_rules(conn, samples, gateways, state, service_results=(), arp_map=N
         prev['latency_streak']=prev.get('latency_streak',0)+1 if s.get('latency') is not None and s['latency']>200 else 0
         prev['loss_streak']=prev.get('loss_streak',0)+1 if 5 < (s.get('loss') or 0) < 100 else 0
         prev['last']=s['status']
-        if not s['up'] and s.get('gateway_up') and prev['down_streak']>=3 and s['device_type'] not in ('router',):
+        if (not s['up'] and s.get('gateway_up') and prev['down_streak']>=3
+                and s['device_type'] not in ('router',)
+                and not root_uplink_down and int(s['vlan']) not in vlan_wide_down):
             if s['device_type'] in ('router','core_switch','server'):
                 fault_severity = 'Critical'
             else:
@@ -135,21 +178,8 @@ def evaluate_rules(conn, samples, gateways, state, service_results=(), arp_map=N
         histories=[state.get('target:'+x['ip'],{}) for x in device_samples]
         if complete and histories and all(len(p.get('history',[]))==5 and p.get('flaps',0)<=3 for p in histories):
             _resolve(conn,'R14',device_id)
-    # Gateway, VLAN and routing rules. Infrastructure contributes one
-    # target per configured interface VLAN, not four targets to its base VLAN.
-    canonical_interfaces={device.name:device.interfaces for device in DEVICES}
-    active_inventory=cur.execute(
-        "SELECT device_name,device_type,vlan_id FROM devices WHERE COALESCE(is_active,1)=1"
-    ).fetchall()
-    expected_vlan_counts=defaultdict(int)
-    for inventory_row in active_inventory:
-        device_name,device_type,device_vlan=inventory_row
-        interfaces=canonical_interfaces.get(device_name,[]) if device_type in ('router','core_switch') else []
-        if interfaces:
-            for interface in interfaces:
-                expected_vlan_counts[int(interface.vlan)]+=1
-        else:
-            expected_vlan_counts[int(device_vlan)]+=1
+    # Gateway, VLAN and routing rules use the complete active-inventory
+    # target counts computed above for conflict suppression and coverage checks.
     for vlan, up in gateways.items():
         vlan=int(vlan); targets=by_vlan.get(vlan,[])
         complete_vlan=expected_vlan_counts.get(vlan,0)>0 and len({x['ip'] for x in targets})==expected_vlan_counts.get(vlan,0)
