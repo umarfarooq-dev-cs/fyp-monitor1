@@ -103,6 +103,25 @@ def ensure_fault_metadata(conn):
                 conn.execute(f'ALTER TABLE faults ADD COLUMN {name} {declaration}')
     ensure_fault_history_event_type(conn)
 
+def format_fault_duration(started_at, ended_at=None):
+    try:
+        start = datetime.fromisoformat(str(started_at).replace('Z', '+00:00'))
+        end = datetime.fromisoformat(str(ended_at).replace('Z', '+00:00')) if ended_at else datetime.now(start.tzinfo)
+        if start.tzinfo:
+            start = start.astimezone().replace(tzinfo=None)
+            end = end.astimezone().replace(tzinfo=None)
+        seconds = max(0, int((end - start).total_seconds()))
+        days, remainder = divmod(seconds, 86400)
+        hours, remainder = divmod(remainder, 3600)
+        minutes, secs = divmod(remainder, 60)
+        if days:
+            return f'{days} day {hours} hr {minutes} min'
+        if hours:
+            return f'{hours} hr {minutes} min'
+        return f'{minutes} min {secs} sec'
+    except (TypeError, ValueError, OverflowError):
+        return '—'
+
 def user_count():
     try:
         with get_db() as conn:
@@ -364,6 +383,7 @@ def api_faults():
             result = []
             for row in rows:
                 item = dict(row)
+                item['duration'] = format_fault_duration(item.get('detected_at'), item.get('resolved_at'))
                 item['diagnosis'] = 'Probable cause: ' + str(item.get('probable_cause') or 'Insufficient evidence; inspect the device and link.')
                 result.append(item)
             return jsonify(result)
@@ -386,7 +406,9 @@ def api_fault_detail(fault_id):
             WHERE f.fault_id=?''', (fault_id,)).fetchone()
     if not row:
         return jsonify({'error':'Fault not found'}), 404
-    return jsonify(dict(row))
+    result = dict(row)
+    result['duration'] = format_fault_duration(result.get('detected_at'), result.get('resolved_at'))
+    return jsonify(result)
 
 @app.route('/fault/<int:fault_id>')
 @login_required
@@ -395,7 +417,7 @@ def fault_detail_page(fault_id):
     if isinstance(data, tuple):
         return 'Fault not found', 404
     payload = data.get_json()
-    return render_template_string('''<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="csrf-token" content="{{ csrf_token() }}"><title>Fault Detail</title><style>body{margin:0;background:#06132e;color:#eef7ff;font:16px Arial;padding:28px}.panel{max-width:900px;margin:auto;background:#0c2148;border:1px solid #087dca;border-radius:18px;padding:26px;box-shadow:0 0 30px #007bff33}h1{color:#ff6868}p{line-height:1.6}.label{color:#55dfff;font-weight:bold}a{color:#60dcff}.actions{display:flex;gap:10px;flex-wrap:wrap;margin:18px 0}.actions button,.actions a{background:#123d70;color:#fff;border:1px solid #2687c7;border-radius:7px;padding:9px 14px;text-decoration:none;cursor:pointer}.actions button:disabled{opacity:.6;cursor:wait}.message{color:#ffd17a;min-height:22px}</style></head><body><main class="panel"><a href="/faults">← Back to Faults</a><h1>Explainable Fault Diagnosis</h1><h2>{{d.device_name}} — {{d.rule_id}}: {{d.rule_name}}</h2><p><span class="label">Status:</span> {{d.status}} | <span class="label">Severity:</span> {{d.severity}}</p><p><span class="label">Device Type:</span> {{d.device_type}} | <span class="label">VLAN:</span> {{d.vlan_id}}</p><p><span class="label">IP:</span> {{d.ip_address}}</p><p><span class="label">Detected:</span> {{d.detected_at}}</p><p><span class="label">Resolved:</span> {{d.resolved_at or 'Not resolved'}}</p><p><span class="label">Resolved By:</span> {{d.resolved_by or '—'}}</p><p><span class="label">Verification Result:</span> {{d.resolution_verification or 'Pending resolution verification'}}</p><p><span class="label">Evidence:</span> {{d.evidence}}</p><p><span class="label">Probable Cause:</span> {{d.probable_cause}}</p><p><span class="label">Recommended Action:</span> {{d.recommended_action}}</p><p><span class="label">How to Verify:</span> {{d.verification_step}}</p><div class="actions">{% if is_admin and d.status in ['open','acknowledged'] %}<button id="ackButton" onclick="faultAction('acknowledge')">Acknowledge</button><button id="resolveButton" onclick="faultAction('resolve')">Resolve with Verification</button>{% endif %}<a href="/faults">Back to Faults</a></div><div id="actionMessage" class="message" role="status"></div></main><script>async function faultAction(action){const button=document.getElementById(action==='resolve'?'resolveButton':'ackButton');const message=document.getElementById('actionMessage');const original=button.textContent;button.disabled=true;button.textContent=action==='resolve'?'Verifying…':'Saving…';message.textContent='';try{const response=await fetch('/api/fault/'+{{d.fault_id}}+'/'+action,{method:'POST',headers:{'X-CSRFToken':document.querySelector('meta[name="csrf-token"]').content,'Accept':'application/json'}});const result=await response.json();if(!response.ok)throw new Error(result.error||'Action failed');message.textContent=result.verification||('Fault '+action+'d successfully.');if(action==='resolve')window.location.reload();else window.location.reload();}catch(error){message.textContent=error.message;}finally{button.disabled=false;button.textContent=original;}}</script></body></html>''', d=payload, is_admin=session.get('role') == 'admin')
+    return render_template_string('''<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="csrf-token" content="{{ csrf_token() }}"><title>Fault Detail</title><style>body{margin:0;background:#06132e;color:#eef7ff;font:16px Arial;padding:28px}.panel{max-width:900px;margin:auto;background:#0c2148;border:1px solid #087dca;border-radius:18px;padding:26px;box-shadow:0 0 30px #007bff33}h1{color:#ff6868}p{line-height:1.6}.label{color:#55dfff;font-weight:bold}a{color:#60dcff}.actions{display:flex;gap:10px;flex-wrap:wrap;margin:18px 0}.actions button,.actions a{background:#123d70;color:#fff;border:1px solid #2687c7;border-radius:7px;padding:9px 14px;text-decoration:none;cursor:pointer}.actions button:disabled{opacity:.6;cursor:wait}.message{color:#ffd17a;min-height:22px}</style></head><body><main class="panel"><a href="/faults">← Back to Faults</a><h1>Explainable Fault Diagnosis</h1><h2>{{d.device_name}} — {{d.rule_id}}: {{d.rule_name}}</h2><p><span class="label">Status:</span> {{d.status}} | <span class="label">Severity:</span> {{d.severity}}</p><p><span class="label">Device Type:</span> {{d.device_type}} | <span class="label">VLAN:</span> {{d.vlan_id}}</p><p><span class="label">IP:</span> {{d.ip_address}}</p><p><span class="label">Detected:</span> {{d.detected_at}}</p><p><span class="label">Resolved:</span> {{d.resolved_at or 'Not resolved'}}</p><p><span class="label">Duration:</span> {{d.duration}}</p><p><span class="label">Resolved By:</span> {{d.resolved_by or '—'}}</p><p><span class="label">Verification Result:</span> {{d.resolution_verification or 'Pending resolution verification'}}</p><p><span class="label">Evidence:</span> {{d.evidence}}</p><p><span class="label">Probable Cause:</span> {{d.probable_cause}}</p><p><span class="label">Recommended Action:</span> {{d.recommended_action}}</p><p><span class="label">How to Verify:</span> {{d.verification_step}}</p><div class="actions">{% if is_admin and d.status in ['open','acknowledged'] %}<button id="ackButton" onclick="faultAction('acknowledge')">Acknowledge</button><button id="resolveButton" onclick="faultAction('resolve')">Resolve with Verification</button>{% endif %}<a href="/faults">Back to Faults</a></div><div id="actionMessage" class="message" role="status"></div></main><script>async function faultAction(action){const button=document.getElementById(action==='resolve'?'resolveButton':'ackButton');const message=document.getElementById('actionMessage');const original=button.textContent;button.disabled=true;button.textContent=action==='resolve'?'Verifying…':'Saving…';message.textContent='';try{const response=await fetch('/api/fault/'+{{d.fault_id}}+'/'+action,{method:'POST',headers:{'X-CSRFToken':document.querySelector('meta[name="csrf-token"]').content,'Accept':'application/json'}});const result=await response.json();if(!response.ok)throw new Error(result.error||'Action failed');message.textContent=result.verification||('Fault '+action+'d successfully.');if(action==='resolve')window.location.reload();else window.location.reload();}catch(error){message.textContent=error.message;}finally{button.disabled=false;button.textContent=original;}}</script></body></html>''', d=payload, is_admin=session.get('role') == 'admin')
 
 @app.route('/api/alerts')
 @login_required
