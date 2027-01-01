@@ -46,7 +46,7 @@
   <label>VLAN<select id="deviceVlan"><option value="10">VLAN 10 · Admin</option><option value="20">VLAN 20 · Lab</option><option value="30">VLAN 30 · Library</option><option value="40">VLAN 40 · Server</option></select></label>
   <button class="btn primary" id="deviceSave" type="submit">Add Device</button><button class="btn" type="button" onclick="resetDeviceForm()">Clear</button>
  </form>
- <p class="muted" id="deviceFormMessage" role="status">New devices are added to monitoring automatically. Deactivation preserves history.</p>
+ <p class="muted" id="deviceFormMessage" role="status">New devices are added to monitoring automatically. Deactivation preserves history. Server IP changes may also require the deployment administrator to update separately configured service-check targets.</p>
  {% endif %}
  <div class="toolbar"><input id="deviceSearch" placeholder="Search device or IP"><select id="vlanFilter"><option value="">All VLANs</option><option value="10">VLAN 10 · Admin</option><option value="20">VLAN 20 · Lab</option><option value="30">VLAN 30 · Library</option><option value="40">VLAN 40 · Server</option></select><select id="statusFilter"><option value="">All statuses</option><option value="UP">Online</option><option value="DOWN">Offline / Fault</option><option value="INACTIVE">Inactive</option></select></div>
  <div class="table-wrap"><table><thead><tr><th>Device</th><th>IP Address</th><th>Type</th><th>VLAN</th><th>Status</th><th>State</th>{% if user.role == 'admin' %}<th>Actions</th>{% endif %}</tr></thead><tbody id="deviceRows"><tr><td colspan="{{ 7 if user.role == 'admin' else 6 }}">Loading devices…</td></tr></tbody></table></div>
