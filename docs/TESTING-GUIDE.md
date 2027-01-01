@@ -174,7 +174,26 @@ Expected:
 - Missing or unreadable collector files do not fabricate a healthy result.
 - Live R16 validation requires a working collector with coverage of the intended VLANs.
 
-## Test 13 — Optional SNMP telemetry collectors
+## Test 13 — Optional DHCP client lease observations (R18)
+
+R18 can use an optional JSON file refreshed by a trusted DHCP/server-side collector. Set `DHCP_CLIENT_OBSERVATIONS_FILE` in the private `.env` file. The JSON object maps each monitored endpoint's expected IP to its currently observed assigned IPv4 address:
+
+```json
+{
+  "192.168.10.11": "192.168.10.120",
+  "192.168.10.12": "169.254.10.20"
+}
+```
+
+An assigned address in `169.254.0.0/16` is APIPA evidence. Invalid IPv4 values are ignored. Missing or unreadable files mean lease telemetry is unavailable, not that clients are healthy. The collector must be refreshed with current client observations and must cover the monitored endpoints. DHCPINFORM checks server response only and does not prove that client leases are valid.
+
+Expected:
+- Valid client-to-assigned-IP entries are attached only to matching monitored endpoints.
+- APIPA observations can contribute to R18 confirmation.
+- Invalid addresses and absent collector data do not fabricate recovery.
+- Live R18 validation requires a working collector with client coverage.
+
+## Test 14 — Optional SNMP telemetry collectors
 
 Only run these checks on devices in the authorized lab with SNMP read-only access enabled. Obtain the correct OIDs and interface indexes from the device model documentation; do not assume that vendor-specific VLAN or broadcast OIDs are interchangeable.
 
