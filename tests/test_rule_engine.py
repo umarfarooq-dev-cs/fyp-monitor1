@@ -112,8 +112,8 @@ def test_r01_recovery_does_not_create_proposal_r10():
     history=c.execute("SELECT COUNT(*) FROM fault_history WHERE device_id=3 AND message LIKE '%Device recovered%'").fetchone()[0]
     firings=c.execute("SELECT COUNT(*) FROM rule_firings WHERE device_id=3 AND rule_id='R10'").fetchone()[0]
     active=c.execute("SELECT COUNT(*) FROM faults WHERE device_id=3 AND status IN ('open','acknowledged')").fetchone()[0]
-    if (history,firings,active)!=(0,0,0):
-        raise AssertionError(f'R01 recovery must not masquerade as proposal R10; got {(history,firings,active)}')
+    if (history,firings,active)!=(1,0,0):
+        raise AssertionError(f'R01 recovery timeline must not create a proposal R10 rule firing; got {(history,firings,active)}')
     print('R01 recovery remains separate from proposal R10: PASS')
 
 test_r01_recovery_does_not_create_proposal_r10()
@@ -191,12 +191,12 @@ def test_ping_recovery_does_not_clear_independent_service_faults():
         raise AssertionError(f'ICMP recovery must not clear service faults: {statuses}')
     history=c.execute("SELECT COUNT(*) FROM fault_history WHERE device_id=3 AND message LIKE '%Device recovered%'").fetchone()[0]
     firings=c.execute("SELECT COUNT(*) FROM rule_firings WHERE device_id=3 AND rule_id='R10'").fetchone()[0]
-    if (history,firings)!=(0,0):
-        raise AssertionError(f'ICMP recovery must not create proposal R10; got {(history,firings)}')
+    if (history,firings)!=(1,0):
+        raise AssertionError(f'ICMP recovery should be a lifecycle event, not proposal R10; got {(history,firings)}')
     resolve_all(c.cursor(),3)
     history_again=c.execute("SELECT COUNT(*) FROM fault_history WHERE device_id=3 AND message LIKE '%Device recovered%'").fetchone()[0]
-    if history_again != 0:
-        raise AssertionError('Repeated monitor cycle must not create an R10 recovery event')
+    if history_again != 1:
+        raise AssertionError('Repeated monitor cycle must not duplicate the recovery timeline event')
     print('ICMP recovery isolation/idempotency: PASS')
 
 test_ping_recovery_does_not_clear_independent_service_faults()
