@@ -586,6 +586,8 @@ class FlaskSmokeTests(unittest.TestCase):
             self.assertIn(b"FINAL-EVIDENCE-MARKER",response.data)
             self.assertIn(b"Page 2 of",response.data)
             self.assertIn(b"/BaseFont /Helvetica-Bold",response.data)
+            self.assertIn(b"/Title (College Network Monitoring Report)",response.data)
+            self.assertIn(b"/Creator (College Network Monitoring System)",response.data)
             self.assertIn(b"EXECUTIVE SUMMARY",response.data)
             self.assertIn(b"Server-Installed Explainable Rule-Based Fault Diagnosis System for College Networks",response.data)
         finally:
