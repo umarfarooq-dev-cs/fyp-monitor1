@@ -62,6 +62,7 @@
   <label for="evalExpected">Expected state</label><select id="evalExpected"><option value="DOWN">Offline / Fault expected</option><option value="UP">Online / No fault expected</option></select>
   <button class="btn primary" id="evalStart" onclick="startEvaluation()">Start Test</button>
   <button class="btn" id="evalComplete" onclick="completeEvaluation()" disabled>Complete Test</button>
+  <button class="btn" id="evalCancel" onclick="cancelEvaluation()" disabled>Cancel Test</button>
  </div>
  {% else %}
  <p class="muted">Viewer access: evaluation results are read-only. An administrator can start and complete controlled tests.</p>
@@ -148,12 +149,13 @@ async function loadEvaluation(){
   if(select){const selected=select.value;select.innerHTML=devices.map(d=>'<option value="'+Number(d.device_id)+'">'+esc(d.device_name)+' · '+esc(d.ip_address)+'</option>').join('');if(selected)select.value=selected;}
   const active=scenarios.find(x=>!x.end_time);
   activeEvaluationId=active?active.scenario_id:null;
-  const start=document.getElementById('evalStart'),complete=document.getElementById('evalComplete');
+  const start=document.getElementById('evalStart'),complete=document.getElementById('evalComplete'),cancel=document.getElementById('evalCancel');
   if(start)start.disabled=!!active;
   if(complete)complete.disabled=!active;
+  if(cancel)cancel.disabled=!active;
   if(active){document.getElementById('evalMessage').textContent='Test #'+active.scenario_id+' is active for '+active.device_name+'. Apply '+String(active.fault_type).replace('Expected DOWN','Offline').replace('Expected UP','Online')+' state in EVE-NG, wait for the monitoring poll, then complete the test.';}
   else if(start)document.getElementById('evalMessage').textContent='No active test. Select a device and expected state to begin.';
-  document.getElementById('evalRows').innerHTML=scenarios.map(x=>{const outcome=x.outcome?({TP:'Correct detection',FP:'False alarm',TN:'Correctly clear',FN:'Missed fault'}[x.outcome]||'Completed'):'In progress';const time=x.detection_time_seconds==null?'—':Number(x.detection_time_seconds).toFixed(1)+' sec';return '<tr><td>#'+Number(x.scenario_id)+'</td><td>'+esc(x.device_name)+'</td><td>'+esc(String(x.fault_type||'').replace('Expected DOWN','Offline').replace('Expected UP','Online')||'—')+'</td><td>'+esc(outcome)+'</td><td>'+esc(time)+'</td><td>'+esc(x.start_time)+'</td><td>'+esc(x.end_time||'In progress')+'</td></tr>';}).join('')||'<tr><td colspan="7">No evaluation tests have been recorded yet.</td></tr>';
+  document.getElementById('evalRows').innerHTML=scenarios.map(x=>{const outcome=x.outcome?({TP:'Correct detection',FP:'False alarm',TN:'Correctly clear',FN:'Missed fault'}[x.outcome]||'Completed'):(x.scenario_status||'In progress');const time=x.detection_time_seconds==null?'—':Number(x.detection_time_seconds).toFixed(1)+' sec';return '<tr><td>#'+Number(x.scenario_id)+'</td><td>'+esc(x.device_name)+'</td><td>'+esc(String(x.fault_type||'').replace('Expected DOWN','Offline').replace('Expected UP','Online')||'—')+'</td><td>'+esc(outcome)+'</td><td>'+esc(time)+'</td><td>'+esc(x.start_time)+'</td><td>'+esc(x.end_time||'In progress')+'</td></tr>';}).join('')||'<tr><td colspan="7">No evaluation tests have been recorded yet.</td></tr>';
  }catch(e){document.getElementById('evalMessage').textContent='Evaluation data could not be loaded: '+e.message;}
 }
 async function startEvaluation(){
@@ -163,6 +165,13 @@ async function startEvaluation(){
  try{const result=await api('/api/evaluation/start',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({device_id:Number(device),expected_status:expected})});document.getElementById('evalMessage').textContent=result.message;await loadEvaluation();}
  catch(e){document.getElementById('evalMessage').textContent=e.message;}
  finally{button.textContent='Start Test';button.disabled=!!activeEvaluationId;}
+}
+async function cancelEvaluation(){
+ if(!activeEvaluationId)return;
+ const id=activeEvaluationId,button=document.getElementById('evalCancel');button.disabled=true;button.textContent='Cancelling…';
+ try{const result=await api('/api/evaluation/'+id+'/cancel',{method:'POST'});document.getElementById('evalMessage').textContent=result.message;await loadEvaluation();}
+ catch(e){document.getElementById('evalMessage').textContent=e.message;}
+ finally{button.textContent='Cancel Test';button.disabled=!activeEvaluationId;}
 }
 async function completeEvaluation(){
  if(!activeEvaluationId)return;
