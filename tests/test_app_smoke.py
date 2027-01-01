@@ -321,10 +321,11 @@ class FlaskSmokeTests(unittest.TestCase):
                     )
             # Fault-only metric rows must not be mixed into the healthy monitoring
             # stream and distort availability or packet-loss history.
-            conn.execute(
+            fault_metric = conn.execute(
                 "INSERT INTO metrics(device_id,icmp_status,latency_ms,packet_loss_percent,sent_count,received_count) "
                 "VALUES (7,0,NULL,100,5,0)"
             )
+            fault_metric_id = fault_metric.lastrowid
         try:
             response = app.test_client().get("/api/graph?range=1h")
             self.assertEqual(response.status_code, 200)
@@ -338,10 +339,7 @@ class FlaskSmokeTests(unittest.TestCase):
         finally:
             with sqlite3.connect(DB_PATH) as conn:
                 conn.execute("DELETE FROM monitoring_logs WHERE timestamp=?", (timestamp,))
-                conn.execute(
-                    "DELETE FROM metrics WHERE device_id=7 AND packet_loss_percent=100 "
-                    "AND timestamp >= datetime('now','-2 minutes')"
-                )
+                conn.execute("DELETE FROM metrics WHERE metric_id=?", (fault_metric_id,))
 
     def test_topology_and_http_routes(self):
         self.assertEqual(len(DEVICES), 11)
