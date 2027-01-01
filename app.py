@@ -454,12 +454,11 @@ def update_device(device_id):
         return jsonify({'error': 'Enter a device name (1–80 characters).'}), 400
     if device_type not in ('pc', 'server'):
         return jsonify({'error': 'Only Workstation and Server devices can be edited here.'}), 400
-    try:
-        ipaddress.IPv4Address(ip)
-    except ValueError:
-        return jsonify({'error': 'Enter a valid IPv4 address.'}), 400
     if not isinstance(vlan, int) or vlan not in (10, 20, 30, 40):
         return jsonify({'error': 'Select a supported VLAN: 10, 20, 30 or 40.'}), 400
+    ip, address_error = validate_inventory_address(ip, vlan)
+    if address_error:
+        return jsonify({'error': address_error}), 400 if 'reserved' not in address_error else 409
     with get_db() as conn:
         existing = conn.execute('SELECT device_type FROM devices WHERE device_id=?', (device_id,)).fetchone()
         if not existing:
