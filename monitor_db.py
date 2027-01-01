@@ -136,17 +136,51 @@ def get_arp():
     return found
 
 def get_arp_entries():
-    """Return IP -> list of MACs, preserving duplicate-IP evidence."""
+    """Return IP -> MAC observations from the local ARP cache and optional network collector file.
+
+    ARP_OBSERVATIONS_FILE is a JSON object mapping IPv4 addresses to one or
+    more MAC addresses, for example:
+      {"192.168.10.11":["00:11:22:33:44:55"],
+       "192.168.10.12":["00:11:22:33:44:66"]}
+    A trusted read-only switch/router collector may refresh this file each poll.
+    Invalid entries are ignored; no missing data is treated as a healthy result.
+    """
     found = {}
     try:
         result = subprocess.run(['arp','-a'],capture_output=True,text=True,timeout=5)
         for line in result.stdout.splitlines():
-            m = re.search(r'\((\d+\.\d+\.\d+\.\d+)\) at ([0-9a-f:]+)', line, re.I)
-            if not m:
-                m = re.search(r'^\s*(\d+\.\d+\.\d+\.\d+)\s+([0-9a-f-]{17})\s+', line, re.I)
-            if m: found.setdefault(m.group(1), []).append(m.group(2).lower())
-    except Exception: pass
-    return found
+            match = re.search(r'\((\d+\.\d+\.\d+\.\d+)\) at ([0-9a-f:]+)', line, re.I)
+            if not match:
+                match = re.search(r'^\s*(\d+\.\d+\.\d+\.\d+)\s+([0-9a-f-]{17})\s+', line, re.I)
+            if match:
+                found.setdefault(match.group(1), []).append(match.group(2).lower().replace('-', ':'))
+    except Exception:
+        pass
+
+    observations_file = os.getenv('ARP_OBSERVATIONS_FILE', '').strip()
+    if observations_file:
+        path = os.path.expanduser(observations_file)
+        if not os.path.isabs(path):
+            path = os.path.join(BASE_DIR, path)
+        try:
+            with open(path, encoding='utf-8') as handle:
+                observations = json.load(handle)
+            if not isinstance(observations, dict):
+                raise ValueError('top-level JSON value must be an IP-to-MAC object')
+            for raw_ip, raw_macs in observations.items():
+                try:
+                    ip = str(__import__('ipaddress').IPv4Address(raw_ip))
+                except (ValueError, TypeError):
+                    continue
+                macs = raw_macs if isinstance(raw_macs, list) else [raw_macs]
+                for raw_mac in macs:
+                    mac = str(raw_mac).strip().lower().replace('-', ':')
+                    if re.fullmatch(r'(?:[0-9a-f]{2}:){5}[0-9a-f]{2}', mac):
+                        found.setdefault(ip, []).append(mac)
+        except (OSError, ValueError, TypeError, json.JSONDecodeError) as exc:
+            print(f'ARP collector file unavailable or invalid: {exc}', flush=True)
+
+    return {ip: sorted(set(macs)) for ip, macs in found.items() if macs}
 
 def load_state():
     try:
