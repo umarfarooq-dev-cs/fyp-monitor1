@@ -175,10 +175,12 @@ def evaluate_rules(conn, samples, gateways, state, service_results=(), arp_map=N
         else:
             state.setdefault(f'R09:{vlan}',{'count':0})['count']=0
             all_targets_up=complete_vlan and all(x['up'] for x in targets)
-            if vlan==20 and all_targets_up:
-                state.setdefault('R11',{'count':0})['count']=0; _resolve(conn,'R11',targets[0]['device_id'])
-            if vlan==30 and all_targets_up:
-                state.setdefault('R12',{'count':0})['count']=0; _resolve(conn,'R12',targets[0]['device_id'])
+            if vlan==20:
+                state.setdefault('R11',{'count':0})['count']=0
+                if all_targets_up: _resolve(conn,'R11',targets[0]['device_id'])
+            if vlan==30:
+                state.setdefault('R12',{'count':0})['count']=0
+                if all_targets_up: _resolve(conn,'R12',targets[0]['device_id'])
             if all_targets_up:
                 _resolve(conn,'R09',targets[0]['device_id'])
             if vlan==40:
