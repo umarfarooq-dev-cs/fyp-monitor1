@@ -1215,30 +1215,31 @@ def export_csv():
     with get_db() as conn:
         rows = conn.execute('''
             SELECT d.device_name, d.ip_address, d.device_type, d.vlan_id, d.status, d.is_active,
-                (SELECT CASE
-                    WHEN COALESCE(mh.device_latency_samples,0)>0
-                    THEN mh.device_latency_total_ms/mh.device_latency_samples
-                    WHEN COALESCE(mh.latency_samples,0)>0
-                    THEN mh.latency_total_ms/mh.latency_samples
-                    ELSE mh.avg_latency_ms END
-                 FROM metrics_hourly mh WHERE mh.device_id=d.device_id
-                 ORDER BY mh.hour_start DESC LIMIT 1) AS latency_ms,
-                (SELECT CASE
-                    WHEN COALESCE(mh.device_sent_count,0)>0
-                    THEN (mh.device_sent_count-mh.device_received_count)*100.0/mh.device_sent_count
-                    WHEN COALESCE(mh.sent_count,0)>0
-                    THEN (mh.sent_count-mh.received_count)*100.0/mh.sent_count
-                    WHEN COALESCE(mh.device_packet_loss_samples,0)>0
-                    THEN mh.device_packet_loss_total/mh.device_packet_loss_samples
-                    WHEN COALESCE(mh.packet_loss_samples,0)>0
-                    THEN mh.packet_loss_total/mh.packet_loss_samples
-                    ELSE mh.max_packet_loss END
-                 FROM metrics_hourly mh WHERE mh.device_id=d.device_id
-                 ORDER BY mh.hour_start DESC LIMIT 1) AS packet_loss,
-                COALESCE(d.last_checked_at,
-                    (SELECT MAX(m.timestamp) FROM metrics m WHERE m.device_id=d.device_id),
-                    (SELECT MAX(mh.hour_start) FROM metrics_hourly mh WHERE mh.device_id=d.device_id)
-                ) AS last_checked
+                CASE WHEN d.last_checked_at IS NOT NULL THEN
+                    (SELECT CASE
+                        WHEN COALESCE(mh.device_latency_samples,0)>0
+                        THEN mh.device_latency_total_ms/mh.device_latency_samples
+                        WHEN COALESCE(mh.latency_samples,0)>0
+                        THEN mh.latency_total_ms/mh.latency_samples
+                        ELSE mh.avg_latency_ms END
+                     FROM metrics_hourly mh WHERE mh.device_id=d.device_id
+                     ORDER BY mh.hour_start DESC LIMIT 1)
+                    ELSE NULL END AS latency_ms,
+                CASE WHEN d.last_checked_at IS NOT NULL THEN
+                    (SELECT CASE
+                        WHEN COALESCE(mh.device_sent_count,0)>0
+                        THEN (mh.device_sent_count-mh.device_received_count)*100.0/mh.device_sent_count
+                        WHEN COALESCE(mh.sent_count,0)>0
+                        THEN (mh.sent_count-mh.received_count)*100.0/mh.sent_count
+                        WHEN COALESCE(mh.device_packet_loss_samples,0)>0
+                        THEN mh.device_packet_loss_total/mh.device_packet_loss_samples
+                        WHEN COALESCE(mh.packet_loss_samples,0)>0
+                        THEN mh.packet_loss_total/mh.packet_loss_samples
+                        ELSE mh.max_packet_loss END
+                     FROM metrics_hourly mh WHERE mh.device_id=d.device_id
+                     ORDER BY mh.hour_start DESC LIMIT 1)
+                    ELSE NULL END AS packet_loss,
+                d.last_checked_at AS last_checked
             FROM devices d ORDER BY d.device_id
         ''').fetchall()
         for row in rows:
