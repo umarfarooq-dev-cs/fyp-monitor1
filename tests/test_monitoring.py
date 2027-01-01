@@ -112,6 +112,29 @@ class PingProbeTests(unittest.TestCase):
         _, _, broadcast = monitor_db.merge_snmp_telemetry(results, samples)
         self.assertEqual(broadcast, {})
 
+    def test_network_arp_observation_file_is_validated_and_merged(self):
+        import json
+        import tempfile
+        from pathlib import Path
+
+        observations = {
+            "192.168.10.11": ["00:11:22:33:44:55", "00-11-22-33-44-66"],
+            "not-an-ip": ["00:11:22:33:44:77"],
+            "192.168.10.12": ["invalid-mac"],
+        }
+        with tempfile.TemporaryDirectory() as folder:
+            source = Path(folder) / "arp.json"
+            source.write_text(json.dumps(observations), encoding="utf-8")
+            with patch.dict("monitor_db.os.environ", {"ARP_OBSERVATIONS_FILE": str(source)}), patch(
+                "monitor_db.subprocess.run",
+                return_value=CompletedProcess(args=["arp"], returncode=0, stdout="", stderr=""),
+            ):
+                result = monitor_db.get_arp_entries()
+
+        self.assertEqual(result, {
+            "192.168.10.11": ["00:11:22:33:44:55", "00:11:22:33:44:66"]
+        })
+
     def test_ping_many_deduplicates_targets_and_returns_each_result(self):
         def fake_ping(ip):
             return (1, 2.0, 0.0) if ip.endswith(".1") else (0, None, 100.0)
