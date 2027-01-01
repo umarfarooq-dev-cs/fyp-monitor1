@@ -66,6 +66,14 @@ class PingProbeTests(unittest.TestCase):
         self.assertAlmostEqual((sent - received) * 100.0 / sent, 100.0 / 3.0, places=2)
         self.assertEqual((loss_samples, sent, received), (3, 15, 10))
         self.assertEqual(loss_total, 100.0)
+        device_samples, device_up, device_down, device_latency_total, device_latency_samples, device_sent, device_received = connection.execute(
+            "SELECT device_sample_count,device_up_count,device_down_count,"
+            "device_latency_total_ms,device_latency_samples,device_sent_count,device_received_count "
+            "FROM metrics_hourly WHERE device_id=1"
+        ).fetchone()
+        self.assertEqual((device_samples, device_up, device_down), (3, 2, 1))
+        self.assertEqual((device_latency_total, device_latency_samples), (30.0, 2))
+        self.assertEqual((device_sent, device_received), (15, 10))
         connection.close()
 
     def test_ping_many_deduplicates_targets_and_returns_each_result(self):
