@@ -73,6 +73,25 @@ def _resolve(conn, rule_id, device_id, evidence='Condition returned to normal'):
                            VALUES (?, 'Info', ?, 'Device Recovered')""",
                         (device_id, f'Device recovered after R01: {evidence}'))
 
+def _suppress(conn, rule_id, device_id, evidence):
+    """Close a lower-priority diagnosis when a confirmed parent correlation supersedes it."""
+    cur=conn.cursor()
+    cur.execute(
+        "UPDATE faults SET status='resolved',resolved_at=CURRENT_TIMESTAMP "
+        "WHERE device_id=? AND rule_id=? AND status IN ('open','acknowledged')",
+        (device_id,rule_id)
+    )
+    if cur.rowcount:
+        cur.execute(
+            'INSERT INTO rule_firings(rule_id,device_id,result,details) VALUES (?,?,?,?)',
+            (rule_id,device_id,'suppressed',evidence)
+        )
+        cur.execute(
+            "INSERT INTO fault_history(device_id,severity,message,event_type) VALUES (?, 'Info', ?, 'Fault Suppressed')",
+            (device_id,f'[{rule_id}] suppressed by higher-priority correlation: {evidence}')
+        )
+
+
 def evaluate_rules(conn, samples, gateways, state, service_results=(), arp_map=None,
                    cross_vlan=None, interface_states=None, switch_port_vlans=None,
                    broadcast=None, login_failures=None):
@@ -205,6 +224,8 @@ def evaluate_rules(conn, samples, gateways, state, service_results=(), arp_map=N
                     _record(conn,'R13',server_rows[0][0],
                             'Server-room gateway, core-switch interface and configured server targets are down (immediate)',state)
             # Proposal R09 is immediate: all monitored targets in a VLAN are down.
+            for device_id in {target['device_id'] for target in targets}:
+                _suppress(conn,'R01',device_id,f'R09 VLAN-wide failure: all monitored VLAN {vlan} targets are down')
             p=state.setdefault(f'R09:{vlan}',{'count':0})
             p['count']=1
             _record(conn,'R09',targets[0]['device_id'],
@@ -276,6 +297,8 @@ def evaluate_rules(conn, samples, gateways, state, service_results=(), arp_map=N
     endpoint_coverage=int(expected_endpoint_count or 0)>0 and len({x['ip'] for x in endpoint_samples})==int(expected_endpoint_count or 0)
     endpoints_down=endpoint_coverage and all(not x['up'] for x in endpoint_samples)
     if router_down and endpoints_down:
+        for device_id in {sample['device_id'] for sample in endpoint_samples}:
+            _suppress(conn,'R01',device_id,'R06 root uplink correlation: all VLAN gateways and endpoints are down')
         _record(conn,'R06',1,'All router VLAN interfaces and all monitored endpoints are down',state)
     elif gateway_data_complete and endpoint_coverage and all(gateways.get(str(v)) is True for v in (10,20,30,40)) and all(x['up'] for x in endpoint_samples):
         _resolve(conn,'R06',1)
