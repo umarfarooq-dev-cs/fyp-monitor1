@@ -73,6 +73,14 @@ class DashboardTemplateTests(unittest.TestCase):
         self.assertIn("History could not be loaded: '+esc(e.message)", source)
         self.assertIn("No samples recorded for this period.</td></tr>", source)
 
+    def test_dashboard_summary_modals_are_human_readable(self):
+        source = TEMPLATE.read_text(encoding="utf-8")
+        self.assertIn("Network Topology Summary", source)
+        self.assertIn("ACTIVE DEVICE INVENTORY", source)
+        self.assertIn("Active Faults — Diagnosis Summary", source)
+        self.assertNotIn("JSON.stringify(currentFaults", source)
+        self.assertNotIn("JSON.stringify(d,null,2)", source)
+
     def test_topology_device_detail_interaction_is_present(self):
         source = TEMPLATE.read_text(encoding="utf-8")
         self.assertIn("showTopologyDevice", source)
