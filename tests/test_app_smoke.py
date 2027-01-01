@@ -349,6 +349,10 @@ class FlaskSmokeTests(unittest.TestCase):
 
         try:
             with patch.object(app_module, "datetime", OffsetClock):
+                self.assertEqual(
+                    app_module.format_fault_duration("2027-01-01 13:00:00"),
+                    "0 min 0 sec",
+                )
                 with patch.object(app_module, "ping_ip_details", side_effect=[
                     (1, 2.1, 0.0, 3, 3), (1, 1.0, 0.0, 1, 1)
                 ]):
