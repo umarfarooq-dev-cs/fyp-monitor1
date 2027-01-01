@@ -123,14 +123,28 @@ class FlaskSmokeTests(unittest.TestCase):
         self.assertIn(b'id="serverPollValue"', dashboard.data)
 
         self.assertEqual(client.get("/api/devices").status_code, 200)
+        with sqlite3.connect(DB_PATH) as conn:
+            conn.execute(
+                """INSERT INTO monitoring_logs(
+                    device_id,timestamp,ip_address,vlan_id,status,sent_count,
+                    received_count,packet_loss_percent,latency_ms,message
+                ) VALUES (5,?,?,?,?,?,?,?,?,?)""",
+                ("2026-12-27 10:15:00", "192.168.20.15", 20, "UP", 5, 4,
+                 20.0, 2.35, "ICMP reachable; 20.00% packet loss"),
+            )
         logs = client.get("/api/logs?page=1&search=Lab&date=2026-12-27")
         self.assertEqual(logs.status_code, 200)
         self.assertEqual(logs.get_json()["per_page"], 20)
         self.assertIn("items", logs.get_json())
         self.assertEqual(
             [column["key"] for column in logs.get_json()["columns"]],
-            ["timestamp", "device"],
+            ["timestamp", "device", "ip_address_assigned", "vlan_id", "icmp_status",
+             "sent_count", "received_count", "latency_ms", "packet_loss_percent", "message"],
         )
+        self.assertEqual(logs.get_json()["items"][0]["sent_count"], 5)
+        self.assertEqual(logs.get_json()["items"][0]["received_count"], 4)
+        self.assertEqual(logs.get_json()["items"][0]["message"],
+                         "ICMP reachable; 20.00% packet loss")
         section_titles = {
             "/devices": b"Device Inventory",
             "/faults": b"Active Faults &amp; Diagnosis",
