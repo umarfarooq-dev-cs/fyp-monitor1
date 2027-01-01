@@ -92,6 +92,37 @@ class TelemetryCollectorTests(unittest.TestCase):
             )
             self.assertEqual(os.stat(path).st_mode & 0o077, 0)
 
+    def test_refresh_without_configuration_is_a_noop(self):
+        summary = collector.refresh_configured_telemetry(
+            {}, runner=lambda *args, **kwargs: self.fail("no SNMP command should run"),
+            which=lambda _: None,
+        )
+        self.assertEqual(summary, {"arp_ips": 0, "dhcp_leases": 0, "errors": []})
+
+    def test_refresh_writes_configured_arp_observations(self):
+        with tempfile.TemporaryDirectory() as folder:
+            output_path = str(Path(folder) / "arp.json")
+            env = {
+                "SNMP_COMMUNITY": "lab-read-only",
+                "SNMP_ARP_TABLE_CHECKS": "Core@192.168.10.2@1.3.6.1.2.1.4.22.1.3@1.3.6.1.2.1.4.22.1.2",
+                "ARP_OBSERVATIONS_FILE": output_path,
+            }
+            def fake_run(command, **kwargs):
+                oid = command[-1]
+                if oid.endswith(".3"):
+                    body = ".1.3.6.1.2.1.4.22.1.3.1.192.168.10.11 = IpAddress: 192.168.10.11\\n"
+                else:
+                    body = ".1.3.6.1.2.1.4.22.1.2.1.192.168.10.11 = Hex-STRING: 00 11 22 33 44 55\\n"
+                return SimpleNamespace(returncode=0, stdout=body, stderr="")
+            summary = collector.refresh_configured_telemetry(
+                env, runner=fake_run, which=lambda _: "/usr/bin/snmpwalk"
+            )
+            self.assertEqual(summary["arp_ips"], 1)
+            self.assertEqual(
+                json.loads(Path(output_path).read_text(encoding="utf-8")),
+                {"192.168.10.11": ["00:11:22:33:44:55"]},
+            )
+
     def test_missing_walk_utility_is_a_configuration_error(self):
         with self.assertRaises(ValueError):
             collector.collect_from_environment(
