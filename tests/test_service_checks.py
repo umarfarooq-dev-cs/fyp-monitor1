@@ -78,6 +78,50 @@ class ServiceCheckTests(unittest.TestCase):
         self.assertEqual(results[0][0:3], ("HTTP", "ftp://192.0.2.20/file", "ERROR"))
         self.assertIn("HTTP/HTTPS", results[0][4])
 
+    def test_snmp_interface_check_returns_operational_state(self):
+        config = {
+            "SNMP_COMMUNITY": "lab-readonly",
+            "SNMP_INTERFACE_CHECKS": "GigabitEthernet0/1@192.0.2.1@1.3.6.1.2.1.2.2.1.8.1",
+        }
+        with patch.dict(os.environ, config, clear=True):
+            with patch("service_checks._snmp_numeric_value", return_value=2):
+                results = service_checks.run_configured_checks()
+        self.assertEqual(results[0][0:3], ("SNMP_INTERFACE", "GigabitEthernet0/1", "UP"))
+        self.assertEqual(results[0][4], "INTERFACE_STATE=DOWN")
+
+    def test_snmp_port_vlan_check_returns_validated_vlan(self):
+        config = {
+            "SNMP_COMMUNITY": "lab-readonly",
+            "SNMP_PORT_VLAN_CHECKS": "192.0.2.20@192.0.2.2@1.3.6.1.4.1.9.9.46.1.6.1.1.1.1",
+        }
+        with patch.dict(os.environ, config, clear=True):
+            with patch("service_checks._snmp_numeric_value", return_value=20):
+                results = service_checks.run_configured_checks()
+        self.assertEqual(results[0][0:3], ("SNMP_PORT_VLAN", "192.0.2.20", "UP"))
+        self.assertEqual(results[0][4], "PORT_VLAN=20")
+
+    def test_snmp_broadcast_check_returns_percentage(self):
+        config = {
+            "SNMP_COMMUNITY": "lab-readonly",
+            "SNMP_BROADCAST_CHECKS": "20@192.0.2.2@1.3.6.1.4.1.9.9.XX.1",
+        }
+        with patch.dict(os.environ, config, clear=True):
+            with patch("service_checks._snmp_numeric_value", return_value=62.5):
+                results = service_checks.run_configured_checks()
+        self.assertEqual(results[0][0:3], ("SNMP_BROADCAST", "20", "UP"))
+        self.assertEqual(results[0][4], "BROADCAST_PERCENT=62.5")
+
+    def test_snmp_telemetry_rejects_out_of_range_vlan_and_broadcast_values(self):
+        config = {
+            "SNMP_COMMUNITY": "lab-readonly",
+            "SNMP_PORT_VLAN_CHECKS": "192.0.2.20@192.0.2.2@1.3.6.1.2.1.1.1.0",
+            "SNMP_BROADCAST_CHECKS": "20@192.0.2.2@1.3.6.1.2.1.1.1.0",
+        }
+        with patch.dict(os.environ, config, clear=True):
+            with patch("service_checks._snmp_numeric_value", side_effect=[4095, 120]):
+                results = service_checks.run_configured_checks()
+        self.assertEqual([item[2] for item in results], ["ERROR", "ERROR"])
+
     def test_service_timeout_reads_environment_and_is_bounded(self):
         original = service_checks.TIMEOUT
         try:
