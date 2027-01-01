@@ -52,6 +52,23 @@ def _run_external(command):
     return (result.stdout or 'Command completed').strip()[:300]
 
 
+def _snmp_numeric_value(host, oid, community):
+    """Read one numeric scalar through an explicitly configured read-only SNMP OID."""
+    exe = shutil.which('snmpget')
+    if not exe:
+        raise CheckConfigurationError('Net-SNMP snmpget is not installed')
+    if not community:
+        raise CheckConfigurationError('Set a read-only SNMP_COMMUNITY in .env')
+    output = _run_external([
+        exe, '-v2c', '-c', community, '-t', str(TIMEOUT), '-r', '0',
+        host, oid,
+    ])
+    match = re.search(r'(?:\\((\\d+(?:\\.\\d+)?)\\)|:\\s*(\\d+(?:\\.\\d+)?)\\s*$)', output)
+    if not match:
+        raise CheckConfigurationError('Configured SNMP OID did not return a numeric value')
+    return float(match.group(1) or match.group(2))
+
+
 def run_configured_checks():
     """Return checks; unconfigured checks are intentionally omitted."""
     results = []
@@ -143,4 +160,48 @@ def run_configured_checks():
                 return _run_external([exe, '-v2c', '-c', community, '-t', str(TIMEOUT), '-r', '0', h, '1.3.6.1.2.1.1.1.0'])
             record('SNMP', label, snmp)
         except Exception as exc: results.append(('SNMP', item, 'ERROR', 0, str(exc)[:300]))
+    # Optional SNMP interface state checks.
+    # Format: interface-label@host@ifOperStatus-OID;...
+    for item in filter(None, os.getenv('SNMP_INTERFACE_CHECKS', '').split(';')):
+        try:
+            label, host, oid = item.split('@', 2)
+            def interface_state(h=host, o=oid):
+                value = _snmp_numeric_value(h, o, community)
+                if value != int(value) or not 1 <= value <= 7:
+                    raise CheckConfigurationError('SNMP interface-state OID returned an unsupported ifOperStatus value')
+                return f'INTERFACE_STATE={"UP" if int(value) == 1 else "DOWN"}'
+            record('SNMP_INTERFACE', label, interface_state)
+        except Exception as exc:
+            results.append(('SNMP_INTERFACE', item, 'ERROR', 0, str(exc)[:300]))
+
+    # Format: endpoint-IP@switch-host@access-port-VLAN-OID;...
+    for item in filter(None, os.getenv('SNMP_PORT_VLAN_CHECKS', '').split(';')):
+        try:
+            endpoint_ip, host, oid = item.split('@', 2)
+            ipaddress.IPv4Address(endpoint_ip)
+            def port_vlan(h=host, o=oid):
+                value = _snmp_numeric_value(h, o, community)
+                if value != int(value) or not 1 <= value <= 4094:
+                    raise CheckConfigurationError('SNMP port-VLAN OID returned an invalid VLAN ID')
+                return f'PORT_VLAN={int(value)}'
+            record('SNMP_PORT_VLAN', endpoint_ip, port_vlan)
+        except Exception as exc:
+            results.append(('SNMP_PORT_VLAN', item, 'ERROR', 0, str(exc)[:300]))
+
+    # Format: vlan-ID@switch-host@vendor-broadcast-percent-OID;...
+    for item in filter(None, os.getenv('SNMP_BROADCAST_CHECKS', '').split(';')):
+        try:
+            vlan, host, oid = item.split('@', 2)
+            vlan_id = int(vlan)
+            if vlan_id not in (10, 20, 30, 40):
+                raise ValueError('Broadcast telemetry VLAN must be 10, 20, 30 or 40')
+            def broadcast_percent(h=host, o=oid):
+                value = _snmp_numeric_value(h, o, community)
+                if not 0 <= value <= 100:
+                    raise CheckConfigurationError('SNMP broadcast-percentage OID must return a value from 0 to 100')
+                return f'BROADCAST_PERCENT={value}'
+            record('SNMP_BROADCAST', str(vlan_id), broadcast_percent)
+        except Exception as exc:
+            results.append(('SNMP_BROADCAST', item, 'ERROR', 0, str(exc)[:300]))
+
     return results
