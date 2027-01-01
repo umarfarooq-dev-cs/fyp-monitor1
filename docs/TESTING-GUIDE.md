@@ -225,13 +225,13 @@ Configure the following in the private `.env` file:
 - `DHCP_CLIENT_OBSERVATIONS_FILE`: output JSON path consumed by R18.
 - `SNMP_COLLECTOR_TIMEOUT`: optional timeout, bounded to 0.5–15 seconds.
 
-Install the Net-SNMP `snmpwalk` utility on the monitoring host, then run one collection cycle from the project directory:
+Install the Net-SNMP `snmpwalk` utility on the monitoring host. Once these settings are configured, the background monitor automatically refreshes the SNMP ARP/DHCP observations during each normal monitoring poll; no separate timer is required. To run a one-off diagnostic collection manually from the project directory, use:
 
 ```bash
 python3 telemetry_collector.py --once
 ```
 
-Schedule this command through a systemd timer or cron at an interval aligned with the monitoring poll (for example, every 120 seconds). Run it with the same OS account that can read the private `.env` file and write the configured JSON paths. The collector uses read-only SNMP GET/WALK operations only; it does not configure switches, alter interfaces, or request/release DHCP leases. Output files are atomically replaced and restricted to owner read/write permissions. Conflicting DHCP lease rows are omitted rather than guessed; missing/failed data remains unavailable and must not be interpreted as healthy.
+Run the manual command with the same OS account that can read the private `.env` file and write the configured JSON paths. The collector uses read-only SNMP GET/WALK operations only; it does not configure switches, alter interfaces, or request/release DHCP leases. Output files are atomically replaced and restricted to owner read/write permissions. Conflicting DHCP lease rows are omitted rather than guessed; missing/failed data remains unavailable and must not be interpreted as healthy. If optional SNMP collection is unavailable or fails, the core ICMP monitoring cycle continues.
 
 Expected:
 - ARP IP and MAC columns are joined by matching SNMP row index; duplicate IPs with multiple MACs are passed to R16.
