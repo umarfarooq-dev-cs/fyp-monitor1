@@ -251,8 +251,8 @@ def evaluate_rules(conn, samples, gateways, state, service_results=(), arp_map=N
         _resolve(conn,'R07',2)
     # R15 partial VLAN reachability after three polls
     observed_vlans={int(v) for v in by_vlan}
-    complete_topology=observed_vlans=={10,20,30,40} and all(
-        len({x['ip'] for x in by_vlan[v]})==EXPECTED_VLAN_TARGETS[v] for v in EXPECTED_VLAN_TARGETS)
+    complete_topology=observed_vlans==set(expected_vlan_counts) and all(
+        len({x['ip'] for x in by_vlan[v]})==expected_vlan_counts[v] for v in expected_vlan_counts)
     vlan_up=[any(x['up'] for x in by_vlan[v]) for v in sorted(by_vlan)] if complete_topology else []
     p=state.setdefault('R15_partial',{'count':0}); mixed=bool(vlan_up and any(vlan_up) and not all(vlan_up)); p['count']=p['count']+1 if mixed else 0
     if p['count']>=3: _record(conn,'R15',1,'Some VLANs are reachable while other VLANs are unreachable',state)
