@@ -448,7 +448,7 @@ def evaluate_rules(conn, samples, gateways, state, service_results=(), arp_map=N
                         matching_https.append((target,status))
                 elif check_type == 'TCP':
                     host,port_text=target.rsplit(':',1)
-                    if host.strip('[]').lower()==str(sample['ip']).lower() and int(port_text)!=80:
+                    if host.strip('[]').lower()==str(sample['ip']).lower() and int(port_text) not in (80,443):
                         matching_tcp.append((target,status))
             except (ValueError,TypeError):
                 continue
