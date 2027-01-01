@@ -899,5 +899,50 @@ class FlaskSmokeTests(unittest.TestCase):
 
 
 
+    def test_fault_detail_includes_vlan_gateway_last_seen_and_recent_history(self):
+        client = app.test_client()
+        self.assertEqual(client.post("/login", data={
+            "username": "ciadmin", "password": "StrongPass123!"
+        }).status_code, 302)
+        with sqlite3.connect(DB_PATH) as conn:
+            conn.execute(
+                "UPDATE devices SET last_checked_at='2027-01-01 12:00:00' WHERE device_id=5"
+            )
+            cursor = conn.execute(
+                "INSERT INTO faults(device_id,rule_id,status,evidence) VALUES (5,'R01','open','detail evidence')"
+            )
+            fault_id = cursor.lastrowid
+            conn.execute(
+                """INSERT INTO monitoring_logs
+                   (device_id,timestamp,ip_address,vlan_id,status,sent_count,received_count,
+                    packet_loss_percent,latency_ms,message)
+                   VALUES (1,'2027-01-01 12:01:00','192.168.20.1',20,'UP',1,1,0,1.1,'gateway check')"""
+            )
+            conn.execute(
+                """INSERT INTO fault_history(device_id,severity,message,event_type,created_at)
+                   VALUES (5,'Minor','PC fault detected','Fault Detected','2027-01-01 12:02:00')"""
+            )
+        try:
+            response = client.get(f"/api/faults/{fault_id}")
+            self.assertEqual(response.status_code, 200)
+            detail = response.get_json()
+            self.assertEqual(detail["vlan_id"], 20)
+            self.assertEqual(detail["last_seen"], "2027-01-01 12:00:00")
+            self.assertEqual(detail["gateway_ip"], "192.168.20.1")
+            self.assertEqual(detail["gateway_status"], "Online")
+            self.assertEqual(detail["recent_history"][0]["event_type"], "Fault Detected")
+            page = client.get(f"/fault/{fault_id}")
+            self.assertEqual(page.status_code, 200)
+            self.assertIn(b"Recent Device History", page.data)
+            self.assertIn(b"Gateway Status:</b> Online", page.data)
+        finally:
+            with sqlite3.connect(DB_PATH) as conn:
+                conn.execute("DELETE FROM faults WHERE evidence='detail evidence'")
+                conn.execute("DELETE FROM fault_history WHERE message='PC fault detected'")
+                conn.execute("DELETE FROM monitoring_logs WHERE message='gateway check'")
+                conn.execute("UPDATE devices SET last_checked_at=NULL WHERE device_id=5")
+
+
+
 if __name__ == "__main__":
     unittest.main()
