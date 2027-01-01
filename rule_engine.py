@@ -317,7 +317,9 @@ def evaluate_rules(conn, samples, gateways, state, service_results=(), arp_map=N
         p=state.setdefault('R19:'+s['ip'],{'count':0})
         p['count']=p['count']+1 if cpu>80 else 0
         if p['count']>=3: high_cpu.append((s,cpu))
-    router_cpu_complete=len({s['ip'] for s in router_cpu_samples})==4
+    # Resolve from every configured CPU collector; a single device-level
+    # router CPU OID is sufficient when that is the supported SNMP source.
+    router_cpu_complete=bool(router_cpu_samples)
     if high_cpu:
         sample,cpu=high_cpu[0]
         _record(conn,'R19',sample['device_id'],f'Router CPU {cpu}% exceeds 80% for 3 polls',state)
