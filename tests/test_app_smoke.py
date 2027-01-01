@@ -393,6 +393,21 @@ class FlaskSmokeTests(unittest.TestCase):
         self.assertEqual(stats["accuracy"], 60.0)
         self.assertEqual(stats["metrics_status"], "available")
         self.assertEqual(len(client.get("/api/evaluation/scenarios").get_json()), 5)
+        cancelled_start = client.post("/api/evaluation/start", json={
+            "device_id": 8, "expected_status": "DOWN"
+        })
+        self.assertEqual(cancelled_start.status_code, 201)
+        cancelled_id = cancelled_start.get_json()["scenario_id"]
+        cancelled = client.post(f"/api/evaluation/{cancelled_id}/cancel")
+        self.assertEqual(cancelled.status_code, 200)
+        self.assertIn("cancelled", cancelled.get_json()["message"].lower())
+        with sqlite3.connect(DB_PATH) as conn:
+            self.assertEqual(conn.execute(
+                "SELECT COUNT(*) FROM test_results WHERE scenario_id=?", (cancelled_id,)
+            ).fetchone()[0], 0)
+        scenario_rows = client.get("/api/evaluation/scenarios").get_json()
+        self.assertEqual(len(scenario_rows), 6)
+        self.assertEqual(scenario_rows[0]["scenario_status"], "Cancelled")
         pdf = client.get("/api/report.pdf")
         self.assertEqual(pdf.status_code, 200)
         self.assertIn(b"Precision: 50.00%", pdf.data)
