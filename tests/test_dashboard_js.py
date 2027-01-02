@@ -156,6 +156,15 @@ class DashboardTemplateTests(unittest.TestCase):
         self.assertNotIn("JSON.stringify(currentFaults", source)
         self.assertNotIn("JSON.stringify(d,null,2)", source)
 
+    def test_dashboard_distinguishes_confirming_and_degraded_device_states(self):
+        source = TEMPLATE.read_text(encoding="utf-8")
+        self.assertIn("confirming=d.display_status==='CONFIRMING'", source)
+        self.assertIn("degraded=d.display_status==='DEGRADED'", source)
+        self.assertIn("confirming?'CONFIRMING'", source)
+        self.assertIn("degraded?'DEGRADED'", source)
+        self.assertIn("overview.confirming", source)
+        self.assertIn("overview.degraded", source)
+
     def test_device_management_explains_safe_delete_and_preserved_history(self):
         source = SECTION_TEMPLATE.read_text(encoding="utf-8")
         self.assertIn("deleteDevice(", source)
