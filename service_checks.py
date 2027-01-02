@@ -94,6 +94,15 @@ def _snmp_numeric_value(host, oid, community):
     return float(match.group(1) or match.group(2))
 
 
+def _snmp_read_for_host(host, oid, community):
+    try:
+        return _snmp_numeric_value(host, oid, community)
+    except CheckConfigurationError:
+        raise
+    except Exception as exc:
+        raise RuntimeError(f'SNMP_HOST={host}; {exc}') from exc
+
+
 def run_configured_checks():
     """Return checks; unconfigured checks are intentionally omitted."""
     results = []
@@ -216,10 +225,10 @@ def run_configured_checks():
         try:
             label, host, oid = item.split('@', 2)
             def interface_state(h=host, o=oid):
-                value = _snmp_numeric_value(h, o, community)
+                value = _snmp_read_for_host(h, o, community)
                 if value != int(value) or not 1 <= value <= 7:
                     raise CheckConfigurationError('SNMP interface-state OID returned an unsupported ifOperStatus value')
-                return f'INTERFACE_STATE={"UP" if int(value) == 1 else "DOWN"}'
+                return f'SNMP_HOST={h}; INTERFACE_STATE={"UP" if int(value) == 1 else "DOWN"}'
             record('SNMP_INTERFACE', label, interface_state)
         except Exception as exc:
             results.append(('SNMP_INTERFACE', item, 'ERROR', 0, str(exc)[:300]))
@@ -230,10 +239,10 @@ def run_configured_checks():
             endpoint_ip, host, oid = item.split('@', 2)
             ipaddress.IPv4Address(endpoint_ip)
             def port_vlan(h=host, o=oid):
-                value = _snmp_numeric_value(h, o, community)
+                value = _snmp_read_for_host(h, o, community)
                 if value != int(value) or not 1 <= value <= 4094:
                     raise CheckConfigurationError('SNMP port-VLAN OID returned an invalid VLAN ID')
-                return f'PORT_VLAN={int(value)}'
+                return f'SNMP_HOST={h}; PORT_VLAN={int(value)}'
             record('SNMP_PORT_VLAN', endpoint_ip, port_vlan)
         except Exception as exc:
             results.append(('SNMP_PORT_VLAN', item, 'ERROR', 0, str(exc)[:300]))
@@ -246,10 +255,10 @@ def run_configured_checks():
             if vlan_id not in (10, 20, 30, 40):
                 raise ValueError('Broadcast telemetry VLAN must be 10, 20, 30 or 40')
             def broadcast_percent(h=host, o=oid):
-                value = _snmp_numeric_value(h, o, community)
+                value = _snmp_read_for_host(h, o, community)
                 if not 0 <= value <= 100:
                     raise CheckConfigurationError('SNMP broadcast-percentage OID must return a value from 0 to 100')
-                return f'BROADCAST_PERCENT={value}'
+                return f'SNMP_HOST={h}; BROADCAST_PERCENT={value}'
             record('SNMP_BROADCAST', str(vlan_id), broadcast_percent)
         except Exception as exc:
             results.append(('SNMP_BROADCAST', item, 'ERROR', 0, str(exc)[:300]))
