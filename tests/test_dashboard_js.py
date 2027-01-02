@@ -327,5 +327,50 @@ class DashboardTemplateTests(unittest.TestCase):
         self.assertIn("showTopologyDevice(card.dataset.deviceName", source)
 
 
+    def test_settings_save_and_reset_update_browser_preference(self):
+        source = SECTION_TEMPLATE.read_text(encoding="utf-8")
+        save_match = re.search(r"function saveBrowserSettings\\(\\)\\{.*?\\n\\}", source, flags=re.S)
+        reset_match = re.search(r"function resetBrowserSettings\\(\\)\\{.*?\\n\\}", source, flags=re.S)
+        self.assertIsNotNone(save_match, "Settings save handler is missing")
+        self.assertIsNotNone(reset_match, "Settings reset handler is missing")
+        harness = r"""
+const elements = {
+  settingsBrowserRefresh: {value: '60'},
+  settingsBrowserCurrent: {textContent: ''},
+  settingsMessage: {textContent: ''}
+};
+global.document = {getElementById: id => elements[id]};
+const values = new Map();
+global.localStorage = {
+  setItem: (key, value) => values.set(key, String(value)),
+  getItem: key => values.has(key) ? values.get(key) : null,
+  removeItem: key => values.delete(key)
+};
+""" + save_match.group(0) + "\\n" + reset_match.group(0) + r"""
+saveBrowserSettings();
+if (localStorage.getItem('fypDashboardRefreshSeconds') !== '60') {
+  throw new Error('Save did not persist the selected refresh interval');
+}
+if (elements.settingsBrowserCurrent.textContent !== '60 sec') {
+  throw new Error('Save did not update the displayed preference');
+}
+resetBrowserSettings();
+if (localStorage.getItem('fypDashboardRefreshSeconds') !== null) {
+  throw new Error('Reset did not remove the saved preference');
+}
+if (elements.settingsBrowserRefresh.value !== '30' ||
+    elements.settingsBrowserCurrent.textContent !== '30 sec') {
+  throw new Error('Reset did not restore the 30-second default');
+}
+"""
+        result = subprocess.run(
+            [shutil.which("node"), "-e", harness],
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr or result.stdout)
+
+
 if __name__ == "__main__":
     unittest.main()
