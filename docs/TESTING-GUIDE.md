@@ -346,7 +346,7 @@ The Flask smoke suite verifies compact duration formatting: 45m, 16h 9m, 2d 3h 9
  
 ## Safe device removal regression
 
-The inventory smoke test verifies that an unused custom device can be permanently deleted, while canonical topology devices and devices with monitoring/fault/evaluation history cannot be hard-deleted. Historical devices remain available for audit and should be deactivated instead. The API returns an explicit conflict message and the UI explains why deletion is unavailable.
+The inventory smoke test verifies that an unused custom device can be permanently deleted, while canonical topology devices and devices with monitoring/fault/evaluation history cannot be hard-deleted. Historical devices remain available for audit and should be deactivated instead. The API returns an explicit conflict message and the UI explains why deletion is unavailable. The inventory API also returns the VLAN-derived gateway (`192.168.<VLAN>.1`); the device form displays this as a read-only value and updates it when the VLAN selection changes. The Enabled state is controlled through Deactivate/Reactivate actions, and paused devices retain their history.
 
 ## PDF availability trend regression
 
