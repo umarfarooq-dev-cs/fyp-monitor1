@@ -296,7 +296,7 @@ Expected:
 - [ ] Dashboard health matches current online/total device counts.
 - [ ] Availability, packet loss and latency are calculated from stored observations.
 - [ ] Dashboard, analytics and PDF summaries use consistent measurements.
-- [ ] Single-PC faults are Minor, multiple PCs in one VLAN are Major, and infrastructure faults are Critical where rule evidence supports it.
+- [ ] Original R01–R25 severity metadata matches proposal Appendix C exactly.
 - [ ] Fault durations use compact readable units (for example, 45m, 16h 9m, 2d 3h).
 - [ ] Resolve verifies the device and gateway before closing a fault.
 - [ ] Fault lifecycle events are readable and not duplicated.
