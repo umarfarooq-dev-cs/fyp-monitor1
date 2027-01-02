@@ -362,5 +362,5 @@ class ExampleConfigurationTests(unittest.TestCase):
     def test_unverified_cross_vlan_probes_are_disabled_by_default(self):
         from pathlib import Path
         example = (Path(__file__).resolve().parents[1] / ".env.example").read_text(encoding="utf-8")
-        self.assertRegex(example, r"(?m)^INTER_VLAN_PROBE=\\s*$")
-        self.assertRegex(example, r"(?m)^INTRA_VLAN_PROBE=\\s*$")
+        self.assertRegex(example, r"(?m)^INTER_VLAN_PROBE=\s*$")
+        self.assertRegex(example, r"(?m)^INTRA_VLAN_PROBE=\s*$")
