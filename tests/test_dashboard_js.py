@@ -271,6 +271,12 @@ class DashboardTemplateTests(unittest.TestCase):
         self.assertIn("min ago", source)
         self.assertIn("setInterval(loadSectionLastChecked,30000)", source)
 
+    def test_report_analytics_uses_saved_browser_refresh_interval(self):
+        source = (ROOT / "templates" / "section.html").read_text(encoding="utf-8")
+        self.assertIn("function browserRefreshSeconds()",source)
+        self.assertIn("activeReportRange=range",source)
+        self.assertIn("setInterval(()=>{loadReport();loadGraph(activeReportRange);},browserRefreshSeconds()*1000)",source)
+
     def test_only_rule_specific_icmp_faults_offer_manual_resolution(self):
         dashboard = (ROOT / "templates" / "index.html").read_text(encoding="utf-8")
         section = (ROOT / "templates" / "section.html").read_text(encoding="utf-8")
