@@ -393,6 +393,42 @@ class FlaskSmokeTests(unittest.TestCase):
                     "UPDATE devices SET status='UNKNOWN',last_checked_at=NULL WHERE device_id=5"
                 )
 
+    def test_fault_titles_and_explanation_fields_are_consistent(self):
+        client = app.test_client()
+        with client.session_transaction() as session:
+            session["user_id"] = 999
+            session["username"] = "fault-title-test"
+            session["role"] = "admin"
+        cases = [
+            (1,"R02","Gateway Unreachable"),
+            (1,"R06","Router Uplink Failure"),
+            (3,"R09","VLAN Unreachable"),
+            (11,"R13","Server Room Failure"),
+        ]
+        fault_ids = []
+        with sqlite3.connect(DB_PATH) as conn:
+            for device_id,rule_id,_ in cases:
+                fault_ids.append(conn.execute(
+                    "INSERT INTO faults(device_id,rule_id,status,evidence) VALUES (?,?, 'open', ?)",
+                    (device_id,rule_id,rule_id+" synthetic evidence"),
+                ).lastrowid)
+        try:
+            active = {item["id"]:item for item in client.get("/api/faults").get_json()}
+            for fault_id,(_,rule_id,expected_title) in zip(fault_ids,cases):
+                self.assertEqual(active[fault_id]["rule_name"],expected_title)
+                detail = client.get(f"/api/faults/{fault_id}").get_json()
+                self.assertEqual(detail["rule_name"],expected_title)
+                self.assertTrue(detail["probable_cause"])
+                self.assertTrue(detail["recommended_action"])
+                self.assertTrue(detail["verification_step"])
+                self.assertIn(rule_id,detail["evidence"])
+        finally:
+            with sqlite3.connect(DB_PATH) as conn:
+                conn.executemany(
+                    "DELETE FROM faults WHERE fault_id=?",
+                    [(fault_id,) for fault_id in fault_ids],
+                )
+
     def test_fault_duration_uses_compact_readable_units(self):
         self.assertEqual(
             app_module.format_fault_duration(
