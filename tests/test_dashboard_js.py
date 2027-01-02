@@ -198,6 +198,14 @@ class DashboardTemplateTests(unittest.TestCase):
         self.assertIn("legendWarning", source)
         self.assertIn("Status: waiting", source)
 
+    def test_auto_refresh_feedback_is_short_and_clear(self):
+        dashboard = TEMPLATE.read_text(encoding="utf-8")
+        section = SECTION_TEMPLATE.read_text(encoding="utf-8")
+        self.assertIn("Auto-refresh set to '+seconds+' seconds.", dashboard)
+        self.assertIn("Auto-refresh set to 30 seconds.", dashboard)
+        self.assertIn("Auto-refresh set to '+value+' seconds.", section)
+        self.assertIn("Auto-refresh set to 30 seconds.", section)
+
     def test_last_checked_uses_consistent_utc_date_and_time(self):
         source = TEMPLATE.read_text(encoding="utf-8")
         self.assertIn("checkedAt.getUTCFullYear()", source)
