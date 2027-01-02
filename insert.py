@@ -35,14 +35,19 @@ def main():
                  device.vlan, device.name, 'UNKNOWN'))
 
     with sqlite3.connect(DB_PATH) as conn:
-        count = conn.execute('SELECT COUNT(*) FROM devices').fetchone()[0]
+        total_count = conn.execute('SELECT COUNT(*) FROM devices').fetchone()[0]
+        canonical_count = conn.execute(
+            'SELECT COUNT(*) FROM devices WHERE device_id BETWEEN 1 AND ?',
+            (len(DEVICES),),
+        ).fetchone()[0]
         target_count = len(get_ping_targets())
-        print(f'Devices in database: {count} (expected {len(DEVICES)})')
+        print(f'Canonical devices in database: {canonical_count} (expected {len(DEVICES)})')
+        print(f'Total devices including custom inventory: {total_count}')
         print(f'Ping targets in topology: {target_count} (expected 17)')
         for row in conn.execute('SELECT device_name,ip_address,device_type,vlan_id FROM devices ORDER BY device_id'):
             print(' | '.join(str(value) for value in row))
-        if count != len(DEVICES):
-            raise SystemExit(f'ERROR: topology must contain exactly {len(DEVICES)} device records')
+        if canonical_count != len(DEVICES):
+            raise SystemExit(f'ERROR: canonical topology must contain {len(DEVICES)} device records')
         if target_count != 17:
             raise SystemExit('ERROR: topology must contain exactly 17 ICMP ping targets')
 
