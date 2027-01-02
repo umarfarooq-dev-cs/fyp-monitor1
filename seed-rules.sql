@@ -1,5 +1,5 @@
--- Proposal-aligned R01-R25 rules (Appendix C).
-INSERT OR REPLACE INTO rules (rule_id,rule_name,predicate,time_window_seconds,persistence_count,severity,category,probable_cause,recommended_action,verification_step,enabled) VALUES
+-- Proposal-aligned R01-R25 rules (Appendix C), followed by separate R26-R28 service extensions.
+INSERT INTO rules (rule_id,rule_name,predicate,time_window_seconds,persistence_count,severity,category,probable_cause,recommended_action,verification_step,enabled) VALUES
 ('R01', 'Device Unreachable', '100% loss for 3 consecutive polls AND same-VLAN gateway UP', 120, 3, 'Critical', 'Connectivity', 'Power or uplink failure', 'Check device power and cabling.', 'Ping the target again.', 1),
 ('R02', 'VLAN Gateway Down', 'VLAN gateway unreachable for 3 consecutive polls', 120, 3, 'Critical', 'Connectivity', 'Router sub-interface down', 'Check the router e0/0.x sub-interface.', 'Run show ip interface brief.', 1),
 ('R03', 'Inter-VLAN Routing Fail', 'Gateways UP but cross-VLAN probe fails for 3 polls', 120, 3, 'Major', 'Routing', 'Inter-VLAN routing disabled', 'Verify inter-VLAN routing configuration.', 'Ping across VLANs from router console.', 1),
@@ -9,7 +9,7 @@ INSERT OR REPLACE INTO rules (rule_id,rule_name,predicate,time_window_seconds,pe
 ('R07', 'Core Switch VLAN Down', 'Core switch 192.168.x.2 DOWN while gateway .1 UP for 3 polls', 120, 3, 'Major', 'Switching', 'Switch VLAN interface down', 'Check the core-switch VLAN interface.', 'Ping the local switch interface.', 1),
 ('R08', 'HTTP Service Down', 'Configured TCP port 80/HTTP check fails for 2 polls', 120, 2, 'Major', 'Service', 'Web server service stopped', 'Check web server service status.', 'Run curl locally.', 1),
 ('R09', 'VLAN-Wide Failure', 'All 3 or more monitored IPs in one VLAN down; immediate', 120, 1, 'Critical', 'Correlation', 'VLAN broadcast-domain issue', 'Report aggregate VLAN failure and inspect VLAN configuration.', 'Check VLAN configuration.', 1),
-('R10', 'Device Recovered', 'Previously DOWN device becomes UP', 120, 1, 'Info', 'Connectivity', 'Device recovered after outage', 'Record recovery and monitor for flapping.', 'Confirm successful ping.', 1),
+('R10', 'Admin VLAN Isolation', 'Only VLAN 10 is down for 3 consecutive polls while all other VLANs remain UP', 360, 3, 'Minor', 'Isolation', 'VLAN 10 trunk or allowed-VLAN misconfiguration', 'Inspect the trunk and allowed VLAN list for VLAN 10.', 'Confirm VLAN 10 targets recover while other VLANs remain reachable.', 1),
 ('R11', 'Lab VLAN Failure', 'All monitored VLAN 20 targets down for 3 polls', 120, 3, 'Major', 'VLAN status', 'Lab network segment cut', 'Check Lab switch and VLAN 20 segment.', 'Ping the Lab gateway.', 1),
 ('R12', 'Library VLAN Failure', 'All monitored VLAN 30 targets down for 3 polls', 120, 3, 'Major', 'VLAN status', 'Library network segment cut', 'Check Library switch and VLAN 30 segment.', 'Ping the Library gateway.', 1),
 ('R13', 'Server Room Failure', 'VLAN 40 gateway .1, core switch .2 and server .11 down; immediate', 120, 1, 'Critical', 'VLAN status', 'Critical server-room infrastructure down', 'Inspect server-room power and network.', 'Check the core routing table.', 1),
@@ -24,4 +24,18 @@ INSERT OR REPLACE INTO rules (rule_id,rule_name,predicate,time_window_seconds,pe
 ('R22', 'Service Down but Ping UP', 'ICMP succeeds but TCP port 80 fails for 2 polls', 240, 2, 'Major', 'Service', 'Web service stopped while device is UP', 'Check web service and port 80.', 'Confirm curl/browser opens service.', 1),
 ('R23', 'Broadcast Storm', 'Broadcast traffic > 50% of link AND same-VLAN latency > 200 ms for 2 polls', 240, 2, 'Critical', 'Performance', 'Switching loop or faulty NIC flooding', 'Check loop/trunk and isolate faulty port.', 'Confirm broadcast drops and latency normalises.', 1),
 ('R24', 'Wrong VLAN Assignment', 'Client subnet VLAN differs from actual switch-port VLAN', 120, 1, 'Major', 'Configuration', 'Port assigned to wrong VLAN', 'Correct the switch-port VLAN assignment.', 'Compare port VLAN and client subnet.', 1),
-('R25', 'Repeated Login Failure', 'More than 5 failed dashboard/device logins in 10 minutes', 600, 1, 'Warning', 'Security', 'Wrong password or brute-force attempt', 'Review authentication logs and temporarily lock account.', 'Confirm only valid logins succeed.', 1);
+('R25', 'Repeated Login Failure', 'More than 5 failed dashboard/device logins in 10 minutes', 600, 1, 'Warning', 'Security', 'Wrong password or brute-force attempt', 'Review authentication logs and temporarily lock account.', 'Confirm only valid logins succeed.', 1),
+('R26', 'HTTPS Service Down', 'Configured HTTPS endpoint fails for 2 consecutive polls; local configuration errors are not faults', 240, 2, 'Major', 'Service', 'Secure web service stopped or unavailable', 'Check the HTTPS service and TLS listener on port 443.', 'Verify the configured HTTPS URL responds successfully.', 1),
+('R27', 'TCP Application Service Down', 'Configured non-HTTP/non-HTTPS TCP application port fails for 2 consecutive polls', 240, 2, 'Major', 'Service', 'A configured TCP application service is unavailable', 'Check the configured application service and listening port.', 'Verify the configured TCP port accepts a connection.', 1),
+('R28', 'SNMP Agent Unavailable', 'Configured SNMP agent/query returns a network failure for 2 consecutive polls; configuration/tool errors are excluded', 240, 2, 'Warning', 'Service', 'Configured device SNMP agent or read-only query is unavailable', 'Check SNMP agent state, access controls and read-only credentials.', 'Verify the configured SNMP query returns a valid response.', 1)
+ON CONFLICT(rule_id) DO UPDATE SET
+    rule_name=excluded.rule_name,
+    predicate=excluded.predicate,
+    time_window_seconds=excluded.time_window_seconds,
+    persistence_count=excluded.persistence_count,
+    severity=excluded.severity,
+    category=excluded.category,
+    probable_cause=excluded.probable_cause,
+    recommended_action=excluded.recommended_action,
+    verification_step=excluded.verification_step,
+    enabled=excluded.enabled;

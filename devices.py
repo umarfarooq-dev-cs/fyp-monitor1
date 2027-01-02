@@ -1,4 +1,4 @@
-# Canonical project topology: 12 devices and 17 ICMP targets.
+# Canonical project topology: 11 devices and 17 ICMP targets.
 from dataclasses import dataclass, field
 
 @dataclass
@@ -27,9 +27,6 @@ class Device:
     def __getitem__(self, key):
         return self.get(key)
 
-# Monitoring node is a local server-side process and is deliberately not pinged.
-MONITOR_SELF_IP = '192.168.20.11'
-
 DEVICES = [
     Device('Main-Router', 'router', '192.168.10.1', 10, [
         Interface('192.168.10.1', 10, 'Main-GW-VLAN10'),
@@ -43,7 +40,6 @@ DEVICES = [
         Interface('192.168.30.2', 30, 'Core-SW-VLAN30'),
         Interface('192.168.40.2', 40, 'Core-SW-VLAN40'),
     ]),
-    Device('Monitoring-Node', 'monitor', MONITOR_SELF_IP, 20, []),
     Device('Admin-PC1', 'pc', '192.168.10.11', 10, []),
     Device('Admin-PC2', 'pc', '192.168.10.12', 10, []),
     Device('Lab-PC1', 'pc', '192.168.20.15', 20, []),
@@ -65,8 +61,6 @@ FLAT_TARGETS = [
 def get_ping_targets():
     targets = []
     for device in DEVICES:
-        if device.name == 'Monitoring-Node':
-            continue
         if device.interfaces:
             for interface in device.interfaces:
                 targets.append({'device': device.name, 'ip': interface.ip,
@@ -78,10 +72,10 @@ def get_ping_targets():
                             'device_type': device.type})
     return targets
 
-# Expected: len(DEVICES) == 12 and len(get_ping_targets()) == 17.
+# Expected: len(DEVICES) == 11 and len(get_ping_targets()) == 17.
 
 def normalize_legacy_device_rows(cursor):
-    """Consolidate older 17-row/interface-based DBs into the proposal's 12 devices.
+    """Consolidate older interface-based DBs into the canonical 11-device topology.
 
     Existing metrics, faults, alerts and rule logs are re-linked to the canonical
     device IDs. The interface-specific IP remains stored in metrics.ip_address_assigned.
@@ -89,6 +83,40 @@ def normalize_legacy_device_rows(cursor):
     connection = cursor.connection
     connection.commit()
     connection.execute('PRAGMA foreign_keys=OFF')
+    # Preserve the legacy Monitoring-Node and its history as an inactive
+    # archived inventory row. Move it above every existing ID before canonical
+    # network-device IDs are normalized, so no foreign-key history is discarded.
+    monitor_row = cursor.execute("SELECT device_id FROM devices WHERE device_name='Monitoring-Node'").fetchone()
+    if monitor_row:
+        monitor_id = int(monitor_row[0])
+        linked_tables = [('metrics','device_id'),('faults','device_id'),
+                         ('fault_history','device_id'),('rule_firings','device_id'),
+                         ('metrics_hourly','device_id'),('test_scenarios','injected_device_id')]
+        # Include historical tables when choosing the archive ID: older databases
+        # may contain orphaned hourly rows after previous partial migrations.
+        highest_id = int(cursor.execute(
+            'SELECT COALESCE(MAX(device_id),0) FROM devices'
+        ).fetchone()[0])
+        for table, column in linked_tables:
+            exists = cursor.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,)).fetchone()
+            if exists:
+                value = cursor.execute(f'SELECT COALESCE(MAX({column}),0) FROM {table}').fetchone()[0]
+                highest_id = max(highest_id, int(value or 0))
+        archived_monitor_id = highest_id + 1
+        for table, column in linked_tables:
+            exists = cursor.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,)).fetchone()
+            if exists:
+                cursor.execute(f'UPDATE {table} SET {column}=? WHERE {column}=?',
+                               (archived_monitor_id, monitor_id))
+        device_columns = {row[1] for row in cursor.execute('PRAGMA table_info(devices)')}
+        if 'is_active' in device_columns:
+            cursor.execute('UPDATE devices SET device_id=?,is_active=0 WHERE device_id=?',
+                           (archived_monitor_id, monitor_id))
+        else:
+            # Older databases receive the is_active column in init_db after this migration.
+            cursor.execute('UPDATE devices SET device_id=? WHERE device_id=?',
+                           (archived_monitor_id, monitor_id))
+
     canonical_ids = {device.name: index for index, device in enumerate(DEVICES, start=1)}
     rows = cursor.execute('SELECT device_id,device_name FROM devices').fetchall()
     migrations = []
@@ -144,11 +172,12 @@ def normalize_legacy_device_rows(cursor):
 
     # Insert/update canonical device rows, preserving their existing history.
     for device_id, device in enumerate(DEVICES, start=1):
-        status = 'UP' if device.type == 'monitor' else 'UNKNOWN'
+        status = 'UNKNOWN'
         cursor.execute('''INSERT INTO devices(device_id,device_name,ip_address,device_type,vlan_id,location,status)
             VALUES (?,?,?,?,?,?,?) ON CONFLICT(device_id) DO UPDATE SET
             device_name=excluded.device_name,ip_address=excluded.ip_address,
-            device_type=excluded.device_type,vlan_id=excluded.vlan_id,location=excluded.location''',
+            device_type=excluded.device_type,vlan_id=excluded.vlan_id,location=excluded.location
+            WHERE devices.device_name IN ('Core-Switch')''',
             (device_id,device.name,device.ip,device.type,device.vlan,device.name,status))
     connection.commit()
     connection.execute('PRAGMA foreign_keys=ON')

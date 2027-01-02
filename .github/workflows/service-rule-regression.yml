@@ -1,0 +1,26 @@
+name: Additional service-rule regression
+
+on:
+  push:
+    branches:
+      - V3-new-updated-version
+  pull_request:
+
+jobs:
+  service-rule-regression:
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.8'
+      - name: Install project dependencies
+        run: python -m pip install -r requirements.txt
+      - name: Compile changed source and tests
+        run: python -m py_compile rule_engine.py service_checks.py tests/test_rule_engine.py tests/test_service_checks.py
+      - name: Run rule-engine regressions
+        run: python tests/test_rule_engine.py
+      - name: Run service-check regressions
+        run: PYTHONPATH=. python tests/test_service_checks.py
