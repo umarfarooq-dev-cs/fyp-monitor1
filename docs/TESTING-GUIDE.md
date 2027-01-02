@@ -64,7 +64,10 @@ Expected:
 4. Open Faults and the fault detail page.
 
 Expected:
-- The workstation is shown Offline after confirmation.
+- After the first failed server poll, the workstation is shown as Confirming, not Offline.
+- It remains Confirming after the second consecutive failed poll.
+- It becomes Offline on the third consecutive failed poll, matching R01 confirmation.
+- A successful poll before the third failure resets the streak and returns the workstation to Online.
 - A single workstation incident is Minor.
 - The diagnosis contains the affected device and evidence.
 - The fault remains open until recovery is verified.
