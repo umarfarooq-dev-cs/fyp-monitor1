@@ -384,6 +384,30 @@ def api_overview():
         logger.exception('overview failed')
         return jsonify({'error': 'The requested monitoring data is temporarily unavailable.'}), 500
 
+CANONICAL_DEVICE_NAMES = {item.name for item in DEVICES}
+
+
+def device_has_history(conn, device_id):
+    history_tables = (
+        ('monitoring_logs','device_id'),
+        ('metrics','device_id'),
+        ('metrics_hourly','device_id'),
+        ('faults','device_id'),
+        ('fault_history','device_id'),
+        ('rule_firings','device_id'),
+        ('test_scenarios','injected_device_id'),
+    )
+    for table, column in history_tables:
+        if not table_exists(conn, table):
+            continue
+        columns = {item[1] for item in conn.execute(f'PRAGMA table_info({table})')}
+        if column in columns and conn.execute(
+            f'SELECT 1 FROM {table} WHERE {column}=? LIMIT 1', (device_id,)
+        ).fetchone():
+            return True
+    return False
+
+
 @app.route('/api/devices')
 @login_required
 def api_devices():
@@ -406,9 +430,15 @@ def api_devices():
                 d.update({
                     'id': d['device_id'], 'name': d['device_name'],
                     'hostname': d['device_name'], 'ip': d['ip_address'],
-                    'is_active': bool(d.get('is_active', 1)),
-                    'can_delete': d['device_name'] not in {item.name for item in DEVICES}
+                    'is_active': bool(d.get('is_active', 1))
                 })
+                protected = d['device_name'] in CANONICAL_DEVICE_NAMES
+                has_history = device_has_history(conn, d['id'])
+                d['can_delete'] = not protected and not has_history
+                d['delete_block_reason'] = (
+                    'Protected project topology' if protected
+                    else ('History retained' if has_history else '')
+                )
                 status = str(d.get('status') or 'UNKNOWN').upper()
                 d['status'] = 'UP' if status in ('UP','ONLINE','ON') else ('DOWN' if status in ('DOWN','FAULT','OFF') else 'UNKNOWN')
                 d['device_type_label'] = {'pc':'Workstation','router':'Router','core_switch':'Core Switch','server':'Server'}.get(str(d.get('device_type') or '').lower(), 'Network Device')
@@ -518,31 +548,15 @@ def delete_device(device_id):
         ).fetchone()
         if row is None:
             return jsonify({'error':'Device not found.'}), 404
-        canonical_names = {item.name for item in DEVICES}
-        if row['device_name'] in canonical_names:
+        if row['device_name'] in CANONICAL_DEVICE_NAMES:
             return jsonify({
                 'error':'A device in the approved 11-device project topology cannot be permanently deleted. Deactivate it to preserve the topology and audit history.'
             }), 409
 
-        history_tables = (
-            ('monitoring_logs','device_id'),
-            ('metrics','device_id'),
-            ('metrics_hourly','device_id'),
-            ('faults','device_id'),
-            ('fault_history','device_id'),
-            ('rule_firings','device_id'),
-            ('test_scenarios','injected_device_id'),
-        )
-        for table, column in history_tables:
-            if not table_exists(conn, table):
-                continue
-            columns = {item[1] for item in conn.execute(f'PRAGMA table_info({table})')}
-            if column in columns and conn.execute(
-                f'SELECT 1 FROM {table} WHERE {column}=? LIMIT 1', (device_id,)
-            ).fetchone():
-                return jsonify({
-                    'error':'This device has monitoring, fault or evaluation history. Deactivate it instead so the audit history is preserved.'
-                }), 409
+        if device_has_history(conn, device_id):
+            return jsonify({
+                'error':'This device has monitoring, fault or evaluation history. Deactivate it instead so the audit history is preserved.'
+            }), 409
         conn.execute('DELETE FROM devices WHERE device_id=?', (device_id,))
     return jsonify({'message':'Device permanently deleted from the inventory.'})
 
