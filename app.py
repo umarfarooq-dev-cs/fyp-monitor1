@@ -1163,6 +1163,9 @@ def report_pdf():
         # monitoring_logs is the complete per-target poll stream. Fault-only
         # metrics rows must never be used as a fallback for network-wide KPIs.
         log_where = detail_where.replace('timestamp', 'l.timestamp')
+        # Match the dashboard graph and detailed_log_count: inactive devices
+        # must not affect period-wide availability, latency or packet-loss KPIs.
+        summary_where = log_where + (' AND ' if log_where else ' WHERE ') + 'COALESCE(d.is_active,1)=1'
         detailed_summary = conn.execute('''WITH device_poll AS (
             SELECT strftime('%Y-%m-%d %H:%M',l.timestamp) AS poll_minute,
                 l.device_id,
@@ -1176,7 +1179,7 @@ def report_pdf():
                 SUM(CASE WHEN l.latency_ms IS NOT NULL
                          THEN COALESCE(l.received_count,0) ELSE 0 END) AS latency_samples
             FROM monitoring_logs l JOIN devices d ON d.device_id=l.device_id''' +
-            log_where + '''
+            summary_where + '''
             GROUP BY strftime('%Y-%m-%d %H:%M',l.timestamp),l.device_id
         )
         SELECT SUM(latency_total)/NULLIF(SUM(latency_samples),0) AS avg_latency,
