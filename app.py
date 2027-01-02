@@ -1116,7 +1116,7 @@ def report_pdf():
             SELECT time,ROUND(SUM(is_up)*100.0/COUNT(*),1) AS availability
             FROM device_minute GROUP BY time ORDER BY time DESC LIMIT 24
         )
-        SELECT time,availability FROM availability_by_minute ORDER BY time''').fetchall()
+        SELECT time,availability FROM availability_by_minute ORDER BY time''', detail_params).fetchall()
         eval_sql = 'SELECT outcome,COUNT(*) AS count FROM test_results'
         eval_params = []
         if start_date or end_date:
