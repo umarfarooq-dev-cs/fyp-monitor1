@@ -397,7 +397,7 @@ class FlaskSmokeTests(unittest.TestCase):
             self.assertEqual(response.status_code, 200)
             with sqlite3.connect(DB_PATH) as conn:
                 message = conn.execute(
-                    "SELECT message FROM fault_history WHERE device_id=5 "
+                    "SELECT message FROM fault_history WHERE device_id=1 "
                     "AND event_type='Fault Resolved' ORDER BY alert_id DESC LIMIT 1"
                 ).fetchone()[0]
             self.assertIn("0m", message)
