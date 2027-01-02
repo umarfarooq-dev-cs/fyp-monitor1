@@ -329,8 +329,8 @@ class DashboardTemplateTests(unittest.TestCase):
 
     def test_settings_save_and_reset_update_browser_preference(self):
         source = SECTION_TEMPLATE.read_text(encoding="utf-8")
-        save_match = re.search(r"function saveBrowserSettings\\(\\)\\{.*?\\n \\}", source, flags=re.S)
-        reset_match = re.search(r"function resetBrowserSettings\\(\\)\\{.*?\\n \\}", source, flags=re.S)
+        save_match = re.search(r"function saveBrowserSettings\(\)\s*\{.*?\n\s*\}", source, flags=re.S)
+        reset_match = re.search(r"function resetBrowserSettings\(\)\s*\{.*?\n\s*\}", source, flags=re.S)
         self.assertIsNotNone(save_match, "Settings save handler is missing")
         self.assertIsNotNone(reset_match, "Settings reset handler is missing")
         harness = r"""
@@ -346,7 +346,7 @@ global.localStorage = {
   getItem: key => values.has(key) ? values.get(key) : null,
   removeItem: key => values.delete(key)
 };
-""" + save_match.group(0) + "\\n" + reset_match.group(0) + r"""
+""" + save_match.group(0) + "\n" + reset_match.group(0) + r"""
 saveBrowserSettings();
 if (localStorage.getItem('fypDashboardRefreshSeconds') !== '60') {
   throw new Error('Save did not persist the selected refresh interval');
