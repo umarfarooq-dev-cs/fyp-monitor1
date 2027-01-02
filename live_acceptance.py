@@ -74,7 +74,8 @@ def _check_database():
     _check("Database file", True, f"Found at {path}")
     required = {"devices", "monitoring_logs", "service_checks", "faults", "rules"}
     try:
-        with _read_only_connection(path) as connection:
+        connection = _read_only_connection(path)
+        try:
             tables = {
                 row[0] for row in connection.execute(
                     "SELECT name FROM sqlite_master WHERE type='table'"
@@ -89,7 +90,7 @@ def _check_database():
             names = [device.name for device in monitor_db.DEVICES]
             placeholders = ",".join("?" for _ in names)
             rows = connection.execute(
-                f"SELECT device_name, ip_address, is_active FROM devices "
+                f"SELECT device_name, ip_address FROM devices "
                 f"WHERE device_name IN ({placeholders}) ORDER BY device_id",
                 names,
             ).fetchall()
@@ -119,6 +120,8 @@ def _check_database():
             _check("Database foreign keys", not violations,
                    "No violations" if not violations else f"{len(violations)} violation(s)")
             return not missing_devices and len(latest) == len(targets) and not violations
+        finally:
+            connection.close()
     except (OSError, sqlite3.Error) as exc:
         _check("Database read", False, str(exc))
         return False
@@ -128,9 +131,13 @@ def _check_ping_targets():
     targets = monitor_db.get_ping_targets()
     _check("Topology definition", len(monitor_db.DEVICES) == 11 and len(targets) == 17,
            f"{len(monitor_db.DEVICES)} devices, {len(targets)} ICMP targets")
-    results = monitor_db.ping_many(
-        [target["ip"] for target in targets], max_workers=8, include_counts=True
-    )
+    try:
+        results = monitor_db.ping_many(
+            [target["ip"] for target in targets], max_workers=8, include_counts=True
+        )
+    except (OSError, RuntimeError, subprocess.SubprocessError) as exc:
+        _check("Live ICMP baseline", False, f"Probe could not run: {exc}")
+        return False
     up_count = 0
     for target in targets:
         up, latency, loss, sent, received = results[target["ip"]]
