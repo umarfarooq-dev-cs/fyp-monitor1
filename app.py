@@ -1473,6 +1473,13 @@ def report_pdf():
     response.headers['Content-Disposition'] = 'attachment; filename=college_network_report.pdf'
     return response
 
+def safe_csv_cell(value):
+    """Prevent spreadsheet formula execution when CSV text is opened in office apps."""
+    if isinstance(value, str) and value.lstrip(' \\t\\r\\n').startswith(('=', '+', '-', '@')):
+        return "'" + value
+    return value
+
+
 @app.route('/api/export.csv')
 @login_required
 def export_csv():
@@ -1535,8 +1542,10 @@ def export_csv():
             latency = round(float(row['latency_ms']), 2) if row['latency_ms'] is not None else ''
             packet_loss = round(float(row['packet_loss']), 1) if row['packet_loss'] is not None else ''
             writer.writerow([
-                row['device_name'], row['ip_address'], device_type, row['vlan_id'],
-                status, latency, packet_loss, row['last_checked'] or ''
+                safe_csv_cell(value) for value in (
+                    row['device_name'], row['ip_address'], device_type, row['vlan_id'],
+                    status, latency, packet_loss, row['last_checked'] or ''
+                )
             ])
     response = make_response('\ufeff' + output.getvalue())
     response.headers['Content-Type'] = 'text/csv; charset=utf-8'
