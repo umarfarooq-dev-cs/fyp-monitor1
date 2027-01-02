@@ -369,3 +369,22 @@ class ExampleConfigurationTests(unittest.TestCase):
         from pathlib import Path
         example = (Path(__file__).resolve().parents[1] / ".env.example").read_text(encoding="utf-8")
         self.assertRegex(example, r"(?m)^SECRET_KEY=\s*$")
+
+
+class InsertDatabasePathTests(unittest.TestCase):
+    def test_relative_db_path_is_resolved_from_project_directory(self):
+        import os
+        import tempfile
+        from insert import resolve_db_path
+        with tempfile.TemporaryDirectory() as base_dir:
+            expected = os.path.abspath(os.path.join(base_dir, "instance", "network_monitor.db"))
+            self.assertEqual(resolve_db_path(base_dir, "instance/network_monitor.db"), expected)
+
+    def test_absolute_db_path_is_preserved(self):
+        import os
+        import tempfile
+        from insert import resolve_db_path
+        with tempfile.TemporaryDirectory() as base_dir:
+            with tempfile.TemporaryDirectory() as database_dir:
+                expected = os.path.join(database_dir, "network_monitor.db")
+                self.assertEqual(resolve_db_path(base_dir, expected), expected)
