@@ -1088,6 +1088,9 @@ def report_pdf():
                 event_params).fetchall()
         online = conn.execute("SELECT COUNT(*) FROM devices WHERE COALESCE(is_active,1)=1 AND UPPER(status) IN ('UP','ONLINE','ON')").fetchone()[0]
         total = conn.execute('SELECT COUNT(*) FROM devices WHERE COALESCE(is_active,1)=1').fetchone()[0]
+        last_checked = conn.execute(
+            'SELECT MAX(last_checked_at) FROM devices WHERE COALESCE(is_active,1)=1'
+        ).fetchone()[0]
         active_fault_sql = "SELECT COUNT(*) FROM faults WHERE status IN ('open','acknowledged')"
         active_fault_params = []
         resolved_fault_sql = "SELECT COUNT(*) FROM faults WHERE status='resolved'"
@@ -1262,7 +1265,7 @@ def report_pdf():
         availability = metric_summary['availability']
         packets_sent = metric_summary['packets_sent'] or 0
         packets_received = metric_summary['packets_received'] or 0
-    health = online/total*100 if total else 0
+    health = online/total*100 if total and last_checked else None
     type_labels = {'pc':'PC','router':'Router','core_switch':'Core Switch','server':'Server'}
     status_labels = {'UP':'Online','ONLINE':'Online','ON':'Online','DOWN':'Offline','FAULT':'Offline','OFF':'Offline','CONFIRMING':'Confirming','DEGRADED':'Degraded'}
     service_labels = {'TCP':'TCP Port','HTTP':'HTTP / HTTPS','DNS':'DNS','DHCP':'DHCP','SNMP':'SNMP','SNMP_CPU':'SNMP CPU'}
@@ -1273,7 +1276,8 @@ def report_pdf():
         f'Metric History: {period_start} to {period_end}',
         '',
         'EXECUTIVE SUMMARY',
-        f'Network Health: {online}/{total} devices online ({health:.1f}%)',
+        f'Network Health: {online}/{total} devices online ({health:.1f}%)' if health is not None else 'Network Health: Awaiting first monitoring poll',
+        f'Last Checked: {last_checked or "Not yet checked"}',
         f'Availability: {availability:.1f}%' if availability is not None else 'Availability: —',
         f'Average Latency: {avg_latency:.2f} ms' if avg_latency is not None else 'Average Latency: —',
         f'Packet Loss: {packet_loss:.1f}%' if packet_loss is not None else 'Packet Loss: —',
