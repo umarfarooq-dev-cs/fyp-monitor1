@@ -24,8 +24,21 @@ class CheckConfigurationError(ValueError):
 
 def _dns_query(server, name):
     """Send one bounded DNS A query directly to the configured DNS server."""
+    try:
+        server = str(ipaddress.IPv4Address(str(server).strip()))
+    except ipaddress.AddressValueError as exc:
+        raise CheckConfigurationError('DNS_SERVER must be a valid IPv4 address') from exc
+    name = str(name or '').strip()
     labels = name.rstrip('.').split('.')
-    qname = b''.join(bytes([len(x.encode('idna'))]) + x.encode('idna') for x in labels) + b'\0'
+    if not name or any(not label for label in labels):
+        raise CheckConfigurationError('DNS_QUERY_NAME must be a valid DNS hostname')
+    try:
+        encoded_labels = [label.encode('idna') for label in labels]
+    except UnicodeError as exc:
+        raise CheckConfigurationError('DNS_QUERY_NAME contains an invalid hostname label') from exc
+    if any(len(label) > 63 for label in encoded_labels) or sum(len(label) + 1 for label in encoded_labels) > 254:
+        raise CheckConfigurationError('DNS_QUERY_NAME exceeds DNS hostname length limits')
+    qname = b''.join(bytes([len(label)]) + label for label in encoded_labels) + b'\0'
     txid = int.from_bytes(os.urandom(2), 'big')
     packet = struct.pack('!HHHHHH', txid, 0x0100, 1, 0, 0, 0) + qname + struct.pack('!HH', 1, 1)
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
@@ -88,7 +101,12 @@ def run_configured_checks():
     for item in filter(None, os.getenv('TCP_CHECKS', '').split(';')):
         try:
             label, endpoint = item.split('@', 1); host, port = endpoint.rsplit(':', 1)
+            label, host = label.strip(), host.strip()
+            if not label or not host:
+                raise CheckConfigurationError('TCP check requires a label and host')
             port = int(port)
+            if not 1 <= port <= 65535:
+                raise CheckConfigurationError('TCP port must be between 1 and 65535')
             def tcp(h=host, p=port):
                 with socket.create_connection((h, p), timeout=TIMEOUT): return f'TCP {h}:{p} accepted connection'
             record('TCP', f'{host}:{port}', tcp)
@@ -97,7 +115,13 @@ def run_configured_checks():
     for url in filter(None, os.getenv('HTTP_CHECKS', '').split(';')):
         def http(u=url):
             parsed = urlsplit(u)
-            if parsed.scheme not in ('http', 'https') or not parsed.hostname: raise CheckConfigurationError('Only valid HTTP/HTTPS URLs are allowed')
+            try:
+                parsed.port
+            except ValueError as exc:
+                raise CheckConfigurationError('HTTP/HTTPS URL contains an invalid port') from exc
+            if (parsed.scheme not in ('http', 'https') or not parsed.hostname
+                    or parsed.username is not None or parsed.password is not None):
+                raise CheckConfigurationError('Only valid HTTP/HTTPS URLs without embedded credentials are allowed')
             req = urllib.request.Request(u, method='GET', headers={'User-Agent':'FYP-Network-Monitor/1.0'})
             try:
                 with urllib.request.urlopen(req, timeout=TIMEOUT) as response:
