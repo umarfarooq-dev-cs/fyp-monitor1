@@ -68,7 +68,7 @@ Expected:
 - It remains Confirming after the second consecutive failed poll.
 - It becomes Offline on the third consecutive failed poll, matching R01 confirmation.
 - A successful poll before the third failure resets the streak and returns the workstation to Online.
-- A single workstation incident is Minor.
+- R01 is Critical, matching the locked Appendix C severity.
 - The diagnosis contains the affected device and evidence.
 - The fault remains open until recovery is verified.
 
@@ -81,7 +81,7 @@ Expected:
 
 Expected:
 - Both affected devices are represented.
-- Their severity reflects the multiple-workstation impact (Major).
+- R01 remains Critical regardless of the number of affected workstations.
 - Unrelated VLANs remain correctly represented.
 
 ## Test 5 — Gateway or VLAN connectivity issue
@@ -94,7 +94,7 @@ Expected:
 - A gateway-level condition is identified when supported by the observations.
 - R09's proposal-defined VLAN-wide failure and R13's Server Room Failure use their immediate proposal conditions; R10 and the applicable persistence-based rules require their documented consecutive polls.
 - The diagnosis is not presented as an ordinary single-PC issue.
-- Infrastructure/VLAN impact is Critical where the rule evidence supports it.
+- Original R01–R25 severities must match Appendix C exactly.
 
 ## Test 6 — Server or core infrastructure issue
 
@@ -309,7 +309,7 @@ Expected:
 
 ## Automated fault severity and duration regression
 
-The offline rule-engine suite verifies that a single unreachable workstation is Minor, two unreachable workstations in the same VLAN are Major, and an unreachable server is Critical. These are synthetic rule-engine tests; they do not prove the same conditions on the live EVE-NG topology.
+The offline rule-engine suite verifies that R01 remains Critical for unreachable endpoints. Rule severities are checked against proposal Appendix C. These are synthetic rule-engine tests; they do not prove the same conditions on the live EVE-NG topology.
 
 The Flask smoke suite verifies compact duration formatting: 45m, 16h 9m, 2d 3h 9m, seconds-only values, and invalid timestamp fallback. SQLite timestamps are interpreted as UTC.
 
@@ -325,14 +325,11 @@ The offline PDF chart test inserts two minutes of synthetic per-device monitorin
 
 ## Fault severity acceptance
 
-The severity policy is based on incident impact, not on a rule's static label alone:
+The original rule severity policy is locked to proposal Appendix C:
 
-- One unavailable end-user PC: Minor.
-- Two or more unavailable end-user PCs in the same VLAN: Major for each affected PC diagnosis.
-- Router, core switch, server, gateway or complete VLAN outage: Critical.
-- Performance/service/security warnings retain their rule-specific Warning/Major classifications.
+- R01 Critical; R02 Critical; R03 Major; R04/R05 Warning; R06 Critical; R07 Major; R08 Major; R09 Critical; R10 Minor; R11/R12 Major; R13 Critical; R14 Warning; R15 Major; R16 Critical; R17/R18 Major; R19/R20 Warning; R21 Warning; R22 Major; R23 Critical; R24 Major; R25 Warning.
 
-Run `python tests/test_rule_engine.py` to verify the R01 dynamic severity cases and the seeded rule severity metadata. The test also checks that the fault record and its Fault Detected history event retain the same severity in schemas supporting Major/Minor. Legacy databases with an older, narrower fault-history severity constraint retain the compatibility mapping until their schema is safely migrated.
+Run `python tests/test_rule_engine.py` to verify the proposal-locked severity values and the seeded rule severity metadata. The test also checks that the fault record and its Fault Detected history event retain the same severity in schemas supporting Major/Minor. Legacy databases with an older, narrower fault-history severity constraint retain the compatibility mapping until their schema is safely migrated.
 
 
 ## Recent automated regression coverage
