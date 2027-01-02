@@ -1269,3 +1269,30 @@ def test_severity_policy_and_fault_history_keep_exact_tiers():
 
 
 test_severity_policy_and_fault_history_keep_exact_tiers()
+
+
+def test_r02_shared_gateway_fault_does_not_duplicate_or_stick_after_resolve():
+    c=sqlite3.connect(':memory:'); c.execute('PRAGMA foreign_keys=ON')
+    c.executescript(schema); c.executescript(seed); _insert_rule_test_devices(c)
+    c.execute("INSERT INTO faults(device_id,rule_id,severity,status,evidence) VALUES (5,'R02','Critical','open','Gateway unavailable after verified resolve')")
+    samples=_canonical_endpoint_samples()
+    state={}
+    gateways={'10':False,'20':False,'30':False,'40':False}
+    for _ in range(3): evaluate_rules(c,samples,gateways,state)
+    active=c.execute("SELECT COUNT(*) FROM faults WHERE rule_id='R02' AND status IN ('open','acknowledged')").fetchone()[0]
+    if active != 1:
+        raise AssertionError(f'R02 must not duplicate an existing shared gateway fault: {active}')
+    gateways={'10':True,'20':True,'30':True,'40':True}
+    evaluate_rules(c,samples,gateways,state)
+    active=c.execute("SELECT COUNT(*) FROM faults WHERE rule_id='R02' AND status IN ('open','acknowledged')").fetchone()[0]
+    status=c.execute("SELECT status FROM faults WHERE rule_id='R02'").fetchone()[0]
+    if active or status != 'resolved':
+        raise AssertionError(f'Recovered gateway must resolve R02 even when its device_id differs: {status}/{active}')
+    history=c.execute("SELECT COUNT(*) FROM fault_history WHERE device_id=5 AND event_type='Fault Resolved'").fetchone()[0]
+    if history != 1:
+        raise AssertionError(f'Expected one resolution event against the affected device, got {history}')
+    c.close()
+    print('R02 shared gateway duplicate prevention and recovery: PASS')
+
+
+test_r02_shared_gateway_fault_does_not_duplicate_or_stick_after_resolve()
