@@ -370,7 +370,7 @@ class FlaskSmokeTests(unittest.TestCase):
         with sqlite3.connect(DB_PATH) as conn:
             fault_id = conn.execute(
                 "INSERT INTO faults(device_id,rule_id,status,detected_at,evidence) "
-                "VALUES (5,'R02','open','2027-01-01 13:00:00','UTC duration regression')"
+                "VALUES (1,'R02','open','2027-01-01 13:00:00','UTC duration regression')"
             ).lastrowid
 
         class OffsetClock(datetime):
@@ -404,12 +404,12 @@ class FlaskSmokeTests(unittest.TestCase):
         finally:
             with sqlite3.connect(DB_PATH) as conn:
                 conn.execute(
-                    "DELETE FROM fault_history WHERE device_id=5 AND event_type='Fault Resolved' "
-                    "AND message LIKE 'Manually resolved in 0m - Device 192.168.20.15%'"
+                    "DELETE FROM fault_history WHERE device_id=1 AND event_type IN ('Fault Resolved','Condition Recovered') "
+                    "AND message LIKE 'Manually resolved in 0m - All four VLAN gateways%'"
                 )
                 conn.execute("DELETE FROM faults WHERE evidence='UTC duration regression'")
                 conn.execute(
-                    "UPDATE devices SET status='UNKNOWN',last_checked_at=NULL WHERE device_id=5"
+                    "UPDATE devices SET status='UNKNOWN',last_checked_at=NULL WHERE device_id=1"
                 )
 
     def test_fault_titles_and_explanation_fields_are_consistent(self):
