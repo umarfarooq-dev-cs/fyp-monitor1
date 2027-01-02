@@ -179,6 +179,15 @@ class DashboardTemplateTests(unittest.TestCase):
         self.assertIn('role="button" tabindex="0"', source)
         self.assertIn("filterVlan(${v})", source)
 
+    def test_network_map_shows_live_router_and_core_switch_states(self):
+        source = TEMPLATE.read_text(encoding="utf-8")
+        self.assertIn('id="topoRouter"', source)
+        self.assertIn('id="topoCoreSwitch"', source)
+        self.assertIn("function updateTopologyNodes(devices)", source)
+        self.assertIn("node.classList.add(state)", source)
+        self.assertIn("legendWarning", source)
+        self.assertIn("Status: waiting", source)
+
     def test_health_banner_uses_clear_severity_labels_and_counts(self):
         source = TEMPLATE.read_text(encoding="utf-8")
         self.assertIn("Critical Network Fault Detected", source)
