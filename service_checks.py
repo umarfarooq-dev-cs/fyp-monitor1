@@ -27,7 +27,7 @@ def _validate_snmp_target(host, oid):
         ipaddress.IPv4Address(str(host).strip())
     except ipaddress.AddressValueError as exc:
         raise CheckConfigurationError('SNMP target must be a valid IPv4 address') from exc
-    if not re.fullmatch(r'\\.?[0-9]+(?:\\.[0-9]+)+', str(oid).strip()):
+    if not re.fullmatch(r'\.?[0-9]+(?:\.[0-9]+)+', str(oid).strip()):
         raise CheckConfigurationError('SNMP OID must use numeric dotted notation')
 
 
