@@ -1236,3 +1236,36 @@ def test_r01_severity_is_minor_for_one_pc_major_for_multiple_and_critical_for_in
 
 
 test_r01_severity_is_minor_for_one_pc_major_for_multiple_and_critical_for_infrastructure()
+
+
+def test_severity_policy_and_fault_history_keep_exact_tiers():
+    c=sqlite3.connect(':memory:'); c.execute('PRAGMA foreign_keys=ON')
+    c.executescript(schema); c.executescript(seed); _insert_rule_test_devices(c)
+    expected_seed={
+        'R01':'Minor', 'R02':'Critical', 'R07':'Critical',
+        'R09':'Critical', 'R10':'Critical', 'R11':'Critical',
+        'R12':'Critical', 'R13':'Critical',
+    }
+    actual=dict(c.execute(
+        "SELECT rule_id,severity FROM rules WHERE rule_id IN "
+        "('R01','R02','R07','R09','R10','R11','R12','R13')"
+    ).fetchall())
+    if actual != expected_seed:
+        raise AssertionError(f'Rule severity metadata mismatch: {actual}')
+    sample={'device_id':3,'name':'Admin-PC1','ip':'192.168.10.11','device_type':'pc',
+            'vlan':10,'up':False,'status':'DOWN','latency':None,'loss':100,'gateway_up':True}
+    state={}; gateways={'10':True,'20':True,'30':True,'40':True}
+    for _ in range(3): evaluate_rules(c,[sample],gateways,state)
+    fault_severity=c.execute(
+        "SELECT severity FROM faults WHERE rule_id='R01' AND device_id=3"
+    ).fetchone()[0]
+    history_severity=c.execute(
+        "SELECT severity FROM fault_history WHERE event_type='Fault Detected' AND device_id=3"
+    ).fetchone()[0]
+    if (fault_severity,history_severity) != ('Minor','Minor'):
+        raise AssertionError(f'Fault and history severity must agree: {(fault_severity,history_severity)}')
+    c.close()
+    print('Severity policy and exact fault-history tiers: PASS')
+
+
+test_severity_policy_and_fault_history_keep_exact_tiers()
