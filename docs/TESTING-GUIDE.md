@@ -10,6 +10,18 @@
 
 The current code contains 11 logical devices and 17 ICMP targets. Live network behavior must be validated in EVE-NG; automated synthetic tests alone are not proof of live behavior.
 
+## One-command live acceptance report
+
+From the deployed project directory, with the project's virtual environment activated, run:
+
+```bash
+python live_acceptance.py
+```
+
+This read-only diagnostic checks the `fyp-monitor.service` state, dashboard HTTP login page, database schema and foreign keys, canonical 11-device inventory, stored observations for all 17 ping targets, and current ICMP reachability (10 requests per target, concurrently). It prints a text report and does not modify the database, private `.env`, systemd configuration or network devices. Run `python live_acceptance.py --skip-ping` to check the server and database without sending ICMP probes.
+
+A DOWN ping is reported as a live observation/warning, not automatically treated as a software defect; investigate it against the intended EVE-NG fault scenario. Keep the complete terminal output for review. Do not paste passwords, SNMP communities, secret keys or the contents of `.env`.
+
 ## Verified lab addressing and monitoring-server routes
 
 The supplied router, core-switch and Ubuntu CLI outputs confirm the following addressing:
