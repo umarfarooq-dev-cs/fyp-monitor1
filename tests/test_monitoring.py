@@ -7,6 +7,49 @@ import monitor_db
 
 
 class PingProbeTests(unittest.TestCase):
+    def test_cross_vlan_probe_measures_both_configured_targets(self):
+        with patch(
+            "monitor_db.ping_ip",
+            side_effect=[(1, 12.5, 0.0), (1, 4.0, 0.0)],
+        ) as ping:
+            result = monitor_db.probe_cross_vlan(
+                " 192.168.10.11 ", "192.168.40.2"
+            )
+
+        self.assertEqual(
+            result,
+            {
+                "reachable": True,
+                "inter_latency": 12.5,
+                "intra_latency": 4.0,
+            },
+        )
+        self.assertEqual(
+            ping.call_args_list,
+            [
+                unittest.mock.call("192.168.10.11"),
+                unittest.mock.call("192.168.40.2"),
+            ],
+        )
+
+    def test_cross_vlan_probe_preserves_failed_probe_and_missing_latency(self):
+        with patch(
+            "monitor_db.ping_ip",
+            side_effect=[(0, None, 100.0), (1, 3.5, 0.0)],
+        ):
+            result = monitor_db.probe_cross_vlan(
+                "192.168.10.11", "192.168.40.2"
+            )
+
+        self.assertEqual(
+            result,
+            {
+                "reachable": False,
+                "inter_latency": None,
+                "intra_latency": 3.5,
+            },
+        )
+
     def test_ping_uses_ten_packet_profile_for_r05_measurement(self):
         output = (
             "64 bytes from 192.0.2.10: icmp_seq=1 ttl=64 time=10.0 ms\n"
