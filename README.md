@@ -60,7 +60,7 @@ The monitoring process is installed on a separate server. The web dashboard read
 - Poll interval: 120 seconds.
 - ICMP requests: 10 per target per 120-second poll, providing 10% loss resolution for R05.
 - The baseline lab contains 17 ping targets across 11 monitored logical devices; the monitoring server is separate.
-- R01–R25 severity metadata follows Appendix C exactly; R26 onward is a separate extension set. R06 additionally requires explicit DOWN telemetry for a router e0/0.x subinterface, not gateway reachability alone.
+- Seeded R01–R25 severity metadata follows Appendix C; confirmed R01 endpoint incidents use impact tiers (one PC Minor, multiple PCs Major, server Critical), and R07 core-switch incidents are Critical at runtime. R26 onward is a separate extension set. R06 additionally requires explicit DOWN telemetry for a router e0/0.x subinterface, not gateway reachability alone.
 - Ten ICMP requests per target provide 10% packet-loss resolution per poll. R05 fires when measured loss is >5% and <100% for two consecutive polls; 100% loss remains eligible for R01's three-poll outage rule, not R05. The final proposal should be updated to document this measurement profile.
 
 ## Ubuntu installation
