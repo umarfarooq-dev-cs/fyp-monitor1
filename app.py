@@ -670,16 +670,64 @@ def api_fault_detail(fault_id):
             return jsonify({'error':'Fault not found'}), 404
         result = dict(row)
         vlan_id = result.get('vlan_id')
-        gateway_ip = f"192.168.{int(vlan_id)}.1" if vlan_id is not None else None
-        gateway_row = conn.execute('''SELECT status,timestamp FROM monitoring_logs
-            WHERE ip_address=? ORDER BY timestamp DESC,log_id DESC LIMIT 1''',
-            (gateway_ip,)).fetchone() if gateway_ip else None
-        result['gateway_ip'] = gateway_ip
-        result['gateway_status'] = (
-            'Online' if gateway_row and gateway_row['status'] == 'UP' else
-            'Offline' if gateway_row and gateway_row['status'] == 'DOWN' else 'Unknown'
+        rule_id = str(result.get('rule_id') or '').upper()
+        evidence = str(result.get('evidence') or '')
+        affected_vlans = []
+        if rule_id == 'R02':
+            match = re.search(r'unreachable for \\d+ polls:\\s*([0-9,\\s]+)', evidence, re.IGNORECASE)
+            if match:
+                affected_vlans = [int(value) for value in re.findall(r'10|20|30|40', match.group(1))]
+            if not affected_vlans:
+                affected_vlans = [10, 20, 30, 40]
+        elif rule_id == 'R06':
+            affected_vlans = [10, 20, 30, 40]
+        elif rule_id == 'R07':
+            match = re.search(r'192\\.168\\.(10|20|30|40)\\.2\\b', evidence)
+            if match:
+                affected_vlans = [int(match.group(1))]
+        elif rule_id == 'R09':
+            match = re.search(r'\\bVLAN\\s+(10|20|30|40)\\b', evidence, re.IGNORECASE)
+            if match:
+                affected_vlans = [int(match.group(1))]
+        elif rule_id == 'R11':
+            affected_vlans = [20]
+        elif rule_id == 'R12':
+            affected_vlans = [30]
+        elif rule_id == 'R13':
+            affected_vlans = [40]
+        if not affected_vlans and vlan_id is not None:
+            affected_vlans = [int(vlan_id)]
+        result['affected_vlans'] = affected_vlans
+        result['vlan_label'] = (
+            'All VLANs' if rule_id == 'R06' or set(affected_vlans) == {10, 20, 30, 40}
+            else ('VLAN ' + ', '.join(str(value) for value in affected_vlans)
+                  if affected_vlans else '—')
         )
-        result['gateway_last_checked_at'] = gateway_row['timestamp'] if gateway_row else None
+        gateway_vlans = [10, 20, 30, 40] if rule_id in ('R02', 'R06') else affected_vlans
+        gateway_details = []
+        for gateway_vlan in gateway_vlans:
+            gateway_ip = f"192.168.{gateway_vlan}.1"
+            gateway_row = conn.execute('''SELECT status,timestamp FROM monitoring_logs
+                WHERE ip_address=? ORDER BY timestamp DESC,log_id DESC LIMIT 1''',
+                (gateway_ip,)).fetchone()
+            gateway_status = (
+                'Online' if gateway_row and gateway_row['status'] == 'UP' else
+                'Offline' if gateway_row and gateway_row['status'] == 'DOWN' else 'Unknown'
+            )
+            gateway_details.append({
+                'vlan_id': gateway_vlan,
+                'ip': gateway_ip,
+                'status': gateway_status,
+                'last_checked_at': gateway_row['timestamp'] if gateway_row else None,
+            })
+        result['gateway_details'] = gateway_details
+        primary_gateway = next(
+            (item for item in gateway_details if item['vlan_id'] in affected_vlans),
+            gateway_details[0] if gateway_details else None
+        )
+        result['gateway_ip'] = primary_gateway['ip'] if primary_gateway else None
+        result['gateway_status'] = primary_gateway['status'] if primary_gateway else 'Unknown'
+        result['gateway_last_checked_at'] = primary_gateway['last_checked_at'] if primary_gateway else None
         result['recent_history'] = [
             dict(event) for event in conn.execute('''SELECT event_type,message,created_at,severity
                 FROM fault_history WHERE device_id=?
