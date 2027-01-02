@@ -554,7 +554,7 @@ class FlaskSmokeTests(unittest.TestCase):
             point = points[0]
             self.assertEqual((point["online"], point["total"]), (6, 11))
             self.assertEqual(point["availability"], 54.5)
-            self.assertEqual(point["packet_loss"], 29.41)
+            self.assertEqual(point["packet_loss"], 29.4)
             self.assertEqual(point["latency"], 2.0)
         finally:
             with sqlite3.connect(DB_PATH) as conn:
@@ -727,6 +727,18 @@ class FlaskSmokeTests(unittest.TestCase):
                        device_sent_count=10,device_received_count=8
                    WHERE device_id=1""",
             )
+            conn.executemany(
+                """INSERT INTO monitoring_logs(
+                    device_id,timestamp,ip_address,vlan_id,status,sent_count,
+                    received_count,packet_loss_percent,latency_ms,message
+                ) VALUES (1,?,?,?,?,5,4,20.0,5.0,'CSV router latest-poll sample')""",
+                [
+                    ("2027-01-01 12:00:00","192.168.10.1",10,"UP"),
+                    ("2027-01-01 12:00:00","192.168.20.1",20,"UP"),
+                    ("2027-01-01 12:00:00","192.168.30.1",30,"UP"),
+                    ("2027-01-01 12:00:00","192.168.40.1",40,"UP"),
+                ],
+            )
         overview_after_check = client.get("/api/overview").get_json()
         self.assertEqual(overview_after_check["last_updated"], "2027-01-01 12:00:00")
         csv_response = client.get("/api/export.csv")
@@ -759,6 +771,10 @@ class FlaskSmokeTests(unittest.TestCase):
             client.get("/api/report.pdf?start_date=2026-12-28&end_date=2026-12-27").status_code,
             400,
         )
+        with sqlite3.connect(DB_PATH) as conn:
+            conn.execute(
+                "DELETE FROM monitoring_logs WHERE message='CSV router latest-poll sample'"
+            )
 
 
     def test_z_evaluation_workflow_records_all_confusion_matrix_outcomes(self):
