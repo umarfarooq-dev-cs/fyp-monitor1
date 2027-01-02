@@ -1275,7 +1275,13 @@ class FlaskSmokeTests(unittest.TestCase):
         }).status_code, 302)
         with sqlite3.connect(DB_PATH) as conn:
             conn.execute(
-                "UPDATE devices SET last_checked_at='2027-01-01 12:00:00' WHERE device_id=5"
+                "UPDATE devices SET last_checked_at='2027-01-01 12:02:00' WHERE device_id=5"
+            )
+            conn.execute(
+                """INSERT INTO monitoring_logs
+                   (device_id,timestamp,ip_address,vlan_id,status,sent_count,received_count,
+                    packet_loss_percent,latency_ms,message)
+                   VALUES (5,'2027-01-01 12:00:00','192.168.20.12',20,'UP',1,1,0,1.2,'last successful device check')"""
             )
             cursor = conn.execute(
                 "INSERT INTO faults(device_id,rule_id,status,evidence) VALUES (5,'R01','open','detail evidence')"
@@ -1297,6 +1303,7 @@ class FlaskSmokeTests(unittest.TestCase):
             detail = response.get_json()
             self.assertEqual(detail["vlan_id"], 20)
             self.assertEqual(detail["last_seen"], "2027-01-01 12:00:00")
+            self.assertNotEqual(detail["last_seen"], detail["last_checked_at"])
             self.assertEqual(detail["gateway_ip"], "192.168.20.1")
             self.assertEqual(detail["gateway_status"], "Online")
             self.assertEqual(detail["recent_history"][0]["event_type"], "Fault Detected")
@@ -1308,7 +1315,7 @@ class FlaskSmokeTests(unittest.TestCase):
             with sqlite3.connect(DB_PATH) as conn:
                 conn.execute("DELETE FROM faults WHERE evidence='detail evidence'")
                 conn.execute("DELETE FROM fault_history WHERE message='PC fault detected'")
-                conn.execute("DELETE FROM monitoring_logs WHERE message='gateway check'")
+                conn.execute("DELETE FROM monitoring_logs WHERE message IN ('gateway check','last successful device check')")
                 conn.execute("UPDATE devices SET last_checked_at=NULL WHERE device_id=5")
 
 
