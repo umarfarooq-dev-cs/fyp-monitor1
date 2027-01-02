@@ -265,6 +265,18 @@ class FlaskSmokeTests(unittest.TestCase):
         self.assertEqual(gateway_fault["rule_name"], "Gateway Unreachable")
         detail_data = client.get(f"/api/faults/{fault_id}").get_json()
         self.assertTrue(detail_data["duration"])
+        # A reachable endpoint does not prove that a previously diagnosed
+        # gateway outage has recovered. The R02 fault must remain open.
+        with patch.object(app_module, "ping_ip_details", side_effect=[
+            (1, 1.1, 0.0, 3, 3), (0, None, 100.0, 1, 0)
+        ]):
+            gateway_still_down = client.post(f"/api/fault/{fault_id}/resolve")
+        self.assertEqual(gateway_still_down.status_code, 409)
+        self.assertIn("gateway", gateway_still_down.get_json()["error"].lower())
+        with sqlite3.connect(DB_PATH) as conn:
+            self.assertEqual(conn.execute(
+                "SELECT status FROM faults WHERE fault_id=?", (fault_id,)
+            ).fetchone()[0], "open")
         with sqlite3.connect(DB_PATH) as conn:
             diagnosis_events = conn.execute(
                 "SELECT COUNT(*) FROM fault_history WHERE device_id=5 AND event_type='Diagnosis Updated'"
