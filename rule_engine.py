@@ -99,6 +99,10 @@ def _resolve(conn, rule_id, device_id, evidence='Condition returned to normal'):
             cur.execute("""INSERT INTO fault_history(device_id,severity,message,event_type)
                            VALUES (?, 'Info', ?, 'Device Recovered')""",
                         (history_device_id, f'Device recovered after R01: {evidence}'))
+        else:
+            cur.execute("""INSERT INTO fault_history(device_id,severity,message,event_type)
+                           VALUES (?, 'Info', ?, 'Condition Recovered')""",
+                        (history_device_id, f'Condition for {rule_id} returned to normal: {evidence}'))
 
 def _suppress(conn, rule_id, device_id, evidence):
     """Close a lower-priority diagnosis when a confirmed parent correlation supersedes it."""
