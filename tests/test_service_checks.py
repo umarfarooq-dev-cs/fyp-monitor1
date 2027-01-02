@@ -184,9 +184,6 @@ class ServiceCheckTests(unittest.TestCase):
         self.assertIn("SNMP_HOST=192.168.40.11", failure[0][4])
 
 
-if __name__ == "__main__":
-    unittest.main()
-
 
     def test_invalid_tcp_port_is_configuration_error_not_service_outage(self):
         with patch.dict(os.environ, {"TCP_CHECKS": "Bad-Port@192.0.2.10:70000"}, clear=True):
@@ -258,3 +255,6 @@ if __name__ == "__main__":
                 ):
                     results = service_checks.run_configured_checks()
         self.assertEqual(results[0][0:3], ("SNMP_INTERFACE", "Server-Interface", "ERROR"))
+
+if __name__ == "__main__":
+    unittest.main()
