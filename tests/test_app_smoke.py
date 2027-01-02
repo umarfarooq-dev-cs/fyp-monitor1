@@ -165,6 +165,7 @@ class FlaskSmokeTests(unittest.TestCase):
         saved = next(item for item in inventory if item["id"]==device_id)
         self.assertFalse(saved["is_active"])
         self.assertEqual(saved["device_name"],"Lab-PC5-Updated")
+        self.assertEqual(saved["gateway_ip"],"192.168.20.1")
         self.assertFalse(saved["can_delete"])
         self.assertEqual(saved["delete_block_reason"],"History retained")
         with sqlite3.connect(DB_PATH) as conn:
