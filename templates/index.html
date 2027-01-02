@@ -177,7 +177,7 @@ function saveSettings(){
   try{localStorage.setItem('fypDashboardRefreshSeconds',String(seconds));$('settingsSaveStatus').textContent='Saved in this browser: '+seconds+' seconds.';}
   catch(e){$('settingsSaveStatus').textContent='Applied until this page closes; browser storage is unavailable.';}
   startDashboardRefresh();
-  toast('Dashboard auto-refresh set to '+seconds+' seconds. No network scan was started.');
+  toast('Auto-refresh set to '+seconds+' seconds.');
 }
 function resetSettings(){
   dashboardRefreshSeconds=30;
@@ -185,7 +185,7 @@ function resetSettings(){
   try{localStorage.removeItem('fypDashboardRefreshSeconds');$('settingsSaveStatus').textContent='Reset to the default 30 seconds.';}
   catch(e){$('settingsSaveStatus').textContent='Reset for this page only; browser storage is unavailable.';}
   startDashboardRefresh();
-  toast('Dashboard auto-refresh reset to 30 seconds.');
+  toast('Auto-refresh set to 30 seconds.');
 }
 async function load(){
   try{
