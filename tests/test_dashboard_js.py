@@ -274,6 +274,12 @@ class DashboardTemplateTests(unittest.TestCase):
         source = SECTION_TEMPLATE.read_text(encoding="utf-8")
         self.assertIn("String(f.status||'').toLowerCase()!=='acknowledged'", source)
         self.assertIn("Acknowledge</button>", source)
+    def test_dashboard_device_cards_are_keyboard_and_pointer_activatable(self):
+        source = TEMPLATE.read_text(encoding="utf-8")
+        self.assertIn('class="device device-clickable" role="button" tabindex="0"', source)
+        self.assertIn("card.addEventListener('click',openDetails)", source)
+        self.assertIn("card.addEventListener('keydown'", source)
+        self.assertIn("showTopologyDevice(card.dataset.deviceName", source)
 
 
 if __name__ == "__main__":
