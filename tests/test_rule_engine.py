@@ -635,7 +635,7 @@ def test_optional_telemetry_with_invalid_values_does_not_crash_or_clear_faults()
 test_optional_telemetry_with_invalid_values_does_not_crash_or_clear_faults()
 
 
-def test_r01_severity_matches_device_and_vlan_impact():
+def test_r01_severity_matches_proposal_critical_tier():
     def setup():
         conn = sqlite3.connect(':memory:')
         conn.execute('PRAGMA foreign_keys=ON')
@@ -659,7 +659,7 @@ def test_r01_severity_matches_device_and_vlan_impact():
         "SELECT severity FROM faults WHERE rule_id='R01'"
     ).fetchone()[0]
     if severity != 'Critical':
-        raise AssertionError(f'One unreachable PC should be Minor, got {severity}')
+        raise AssertionError(f'One unreachable PC must follow proposal Critical severity, got {severity}')
     one_pc.close()
 
     two_pcs = setup()
@@ -674,7 +674,7 @@ def test_r01_severity_matches_device_and_vlan_impact():
         "SELECT severity FROM faults WHERE rule_id='R01' ORDER BY device_id"
     ).fetchall()]
     if severities != ['Critical', 'Critical']: 
-        raise AssertionError(f'Multiple unreachable PCs in one VLAN should be Major, got {severities}')
+        raise AssertionError(f'Multiple unreachable PCs must remain proposal Critical, got {severities}')
     two_pcs.close()
 
     infrastructure = setup()
@@ -689,10 +689,10 @@ def test_r01_severity_matches_device_and_vlan_impact():
     if severity != 'Critical':
         raise AssertionError(f'Server unreachability should be Critical, got {severity}')
     infrastructure.close()
-    print('R01 severity by device/VLAN impact: PASS')
+    print('R01 proposal Critical severity across endpoint types: PASS')
 
 
-test_r01_severity_matches_device_and_vlan_impact()
+test_r01_severity_matches_proposal_critical_tier()
 
 def test_fault_lifecycle_event_types_are_distinct_and_idempotent():
     conn = sqlite3.connect(':memory:')
