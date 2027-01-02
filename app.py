@@ -913,7 +913,32 @@ def api_service_checks():
         output = []
         for row in rows:
             item = dict(row)
-            item['service_label'] = labels.get(str(item.get('check_type') or '').upper(), 'Other Service')
+            check_type = str(item.get('check_type') or '').upper()
+            target = str(item.get('target') or '')
+            details = str(item.get('details') or '')
+            item['service_label'] = labels.get(check_type, 'Other Service')
+            item['host_label'] = '—'
+            item['port_label'] = '—'
+            if check_type == 'TCP':
+                host, separator, port = target.rpartition(':')
+                if separator and port.isdigit():
+                    item['host_label'], item['port_label'] = host, port
+                else:
+                    item['host_label'] = target or '—'
+            elif check_type == 'HTTP':
+                parsed = urlsplit(target)
+                item['host_label'] = parsed.hostname or '—'
+                item['port_label'] = str(parsed.port or (443 if parsed.scheme == 'https' else 80)) if parsed.hostname else '—'
+            elif check_type == 'DNS':
+                item['host_label'] = target.split(' -> ', 1)[0].strip() or '—'
+                item['port_label'] = '53/UDP'
+            elif check_type == 'DHCP':
+                item['host_label'] = target or '—'
+                item['port_label'] = '67/UDP'
+            elif check_type in ('SNMP', 'SNMP_CPU', 'SNMP_INTERFACE', 'SNMP_PORT_VLAN', 'SNMP_BROADCAST'):
+                match = re.search(r'SNMP_HOST=([^;\\s]+)', details)
+                item['host_label'] = match.group(1) if match else (target or '—')
+                item['port_label'] = '161/UDP'
             state = str(item.get('status') or '').upper()
             item['status_label'] = 'Online' if state == 'UP' else ('Unavailable' if state == 'DOWN' else 'Check error')
             item['response_label'] = f"{float(item['latency_ms']):.2f} ms" if item.get('latency_ms') is not None else '—'
