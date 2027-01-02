@@ -165,6 +165,16 @@ class DashboardTemplateTests(unittest.TestCase):
         self.assertIn("overview.confirming", source)
         self.assertIn("overview.degraded", source)
 
+    def test_reports_page_renders_interactive_performance_chart_and_metadata(self):
+        source = SECTION_TEMPLATE.read_text(encoding="utf-8")
+        self.assertIn('id="reportChart"', source)
+        self.assertIn("function drawReportChart(points)", source)
+        self.assertIn("drawReportChart(points)", source)
+        self.assertIn("Samples in selected period:", source)
+        self.assertIn("Last sample:", source)
+        self.assertIn("Updated:", source)
+        self.assertIn("data-range=\"7d\"", source)
+
     def test_device_management_explains_safe_delete_and_preserved_history(self):
         source = SECTION_TEMPLATE.read_text(encoding="utf-8")
         self.assertIn("deleteDevice(", source)
