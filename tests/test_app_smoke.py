@@ -855,6 +855,39 @@ class FlaskSmokeTests(unittest.TestCase):
             )
 
 
+    def test_evaluation_uses_core_switch_vlan_rule_as_expected_detection(self):
+        client = app.test_client()
+        with client.session_transaction() as session:
+            session["user_id"] = 999
+            session["username"] = "core-evaluation-rule-test"
+            session["role"] = "admin"
+        with sqlite3.connect(DB_PATH) as conn:
+            original = conn.execute(
+                "SELECT status,last_checked_at FROM devices WHERE device_id=2"
+            ).fetchone()
+            conn.execute(
+                "UPDATE devices SET status='UP',last_checked_at=CURRENT_TIMESTAMP WHERE device_id=2"
+            )
+        try:
+            response = client.post("/api/evaluation/start",json={
+                "device_id":2,"expected_status":"DOWN"
+            })
+            self.assertEqual(response.status_code,201,response.get_json())
+            scenario_id=response.get_json()["scenario_id"]
+            with sqlite3.connect(DB_PATH) as conn:
+                expected_rule=conn.execute(
+                    "SELECT expected_rule_id FROM test_scenarios WHERE scenario_id=?",
+                    (scenario_id,),
+                ).fetchone()[0]
+                conn.execute("DELETE FROM test_scenarios WHERE scenario_id=?",(scenario_id,))
+            self.assertEqual(expected_rule,"R07")
+        finally:
+            with sqlite3.connect(DB_PATH) as conn:
+                conn.execute(
+                    "UPDATE devices SET status=?,last_checked_at=? WHERE device_id=2",
+                    original,
+                )
+
     def test_z_evaluation_workflow_records_all_confusion_matrix_outcomes(self):
         client = app.test_client()
         logged_in = client.post("/login", data={
