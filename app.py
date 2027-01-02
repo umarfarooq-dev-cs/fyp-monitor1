@@ -1278,7 +1278,9 @@ def report_pdf():
     service_labels = {'TCP':'TCP Port','HTTP':'HTTP / HTTPS','DNS':'DNS','DHCP':'DHCP','SNMP':'SNMP','SNMP_CPU':'SNMP CPU'}
     fmt_metric = lambda value: f'{value:.1f}%' if value is not None else 'Not enough test data'
     lines = [
-        f'Generated: {datetime.now().strftime("%Y-%m-%d %H:%M:%S")}',
+        'COLLEGE NETWORK MONITORING AND FAULT DIAGNOSIS SYSTEM',
+        'NETWORK MONITORING REPORT',
+        f'Generated: {datetime.utcnow().strftime("%Y-%m-%d %H:%M:%S")} UTC',
         f'Report Period: {requested_period}',
         f'Metric History: {period_start} to {period_end}',
         '',
@@ -1373,6 +1375,8 @@ def report_pdf():
     ]
     page_ids = []
     section_headings = {
+        'COLLEGE NETWORK MONITORING AND FAULT DIAGNOSIS SYSTEM',
+        'NETWORK MONITORING REPORT',
         'EXECUTIVE SUMMARY', 'SYSTEM EVALUATION', 'DEVICE INVENTORY',
         'VLAN SUMMARY', 'CONFIGURED SERVICE CHECKS', 'FAULT HISTORY',
         'FAULT LIFECYCLE HISTORY'
