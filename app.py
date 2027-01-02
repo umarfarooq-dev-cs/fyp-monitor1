@@ -1010,6 +1010,9 @@ def api_resolve(fault_id):
         if fault['rule_id'] == 'R01':
             conn.execute("INSERT INTO fault_history(device_id,severity,message,event_type) VALUES (?,'Info',?,'Device Recovered')",
                          (fault['device_id'], f"{fault['device_name']} recovered after verified connectivity checks"))
+        else:
+            conn.execute("INSERT INTO fault_history(device_id,severity,message,event_type) VALUES (?,'Info',?,'Condition Recovered')",
+                         (fault['device_id'], f"{fault['device_name']} condition {fault['rule_id']} recovered after verified checks"))
     return jsonify({'status':'resolved','id':fault_id,'verification':verification})
 
 @app.route('/api/scan', methods=['POST'])
