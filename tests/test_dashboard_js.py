@@ -257,6 +257,14 @@ class DashboardTemplateTests(unittest.TestCase):
         self.assertIn("infrastructureFaultRules=new Set(['R02','R06','R07','R09','R10','R11','R12','R13'])", source)
         self.assertIn("confirming>0||degraded>0||offline>0||unknown>0||faults.length>0", source)
         self.assertNotIn("faults.some(f=>String(f.severity).toLowerCase()==='critical')", source)
+    def test_standalone_pages_show_last_successful_server_check(self):
+        source = SECTION_TEMPLATE.read_text(encoding="utf-8")
+        self.assertIn('id="sectionLastChecked"', source)
+        self.assertIn("api('/api/overview')", source)
+        self.assertIn("No monitoring data yet", source)
+        self.assertIn("min ago", source)
+
+
 
 if __name__ == "__main__":
     unittest.main()
