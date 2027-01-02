@@ -160,5 +160,22 @@ class ServiceCheckTests(unittest.TestCase):
                 importlib.reload(service_checks)
 
 
+    def test_snmp_target_preserves_host_for_success_and_network_failure(self):
+        config = {
+            "SNMP_COMMUNITY": "lab-read-only",
+            "SNMP_TARGETS": "Server-Agent@192.168.40.11",
+        }
+        with patch.dict(os.environ, config, clear=True):
+            with patch("service_checks.shutil.which", return_value="/usr/bin/snmpget"):
+                with patch("service_checks._run_external", return_value="SNMPv2-MIB::sysDescr.0 = STRING: lab"):
+                    success = service_checks.run_configured_checks()
+                with patch("service_checks._run_external", side_effect=RuntimeError("timeout")):
+                    failure = service_checks.run_configured_checks()
+        self.assertEqual(success[0][0:3], ("SNMP", "Server-Agent", "UP"))
+        self.assertIn("SNMP_HOST=192.168.40.11", success[0][4])
+        self.assertEqual(failure[0][0:3], ("SNMP", "Server-Agent", "DOWN"))
+        self.assertIn("SNMP_HOST=192.168.40.11", failure[0][4])
+
+
 if __name__ == "__main__":
     unittest.main()
