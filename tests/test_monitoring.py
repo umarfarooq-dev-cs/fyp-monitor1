@@ -422,3 +422,29 @@ class InsertDatabasePathTests(unittest.TestCase):
                 self.assertEqual(conn.execute(
                     "SELECT COUNT(*) FROM devices WHERE device_id BETWEEN 1 AND 11"
                 ).fetchone()[0], 11)
+
+    def test_rule_seed_rerun_preserves_fault_foreign_key_references(self):
+        import sqlite3
+        from pathlib import Path
+        root = Path(__file__).resolve().parents[1]
+        connection = sqlite3.connect(":memory:")
+        connection.execute("PRAGMA foreign_keys=ON")
+        connection.executescript((root / "schema-1.sql").read_text(encoding="utf-8"))
+        connection.execute(
+            """INSERT INTO devices
+               (device_id,device_name,ip_address,device_type,vlan_id,status)
+               VALUES (1,'Main-Router','192.168.10.1','router',10,'UNKNOWN')"""
+        )
+        seed = (root / "seed-rules.sql").read_text(encoding="utf-8")
+        connection.executescript(seed)
+        connection.execute(
+            "INSERT INTO faults(device_id,rule_id,status,evidence) VALUES (1,'R01','open','seed rerun regression')"
+        )
+        connection.executescript(seed)
+        self.assertEqual(
+            connection.execute(
+                "SELECT COUNT(*) FROM faults WHERE evidence='seed rerun regression'"
+            ).fetchone()[0],
+            1,
+        )
+        connection.close()
