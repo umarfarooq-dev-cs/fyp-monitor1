@@ -1698,10 +1698,6 @@ class FlaskSmokeTests(unittest.TestCase):
             self.assertNotIn(b"private process detail", response.data)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
     def test_infrastructure_fault_details_use_the_affected_vlan_gateway(self):
         client = app.test_client()
         with sqlite3.connect(DB_PATH) as conn:
@@ -1757,3 +1753,7 @@ if __name__ == "__main__":
                     "VLAN gateway(s) unreachable for 3 polls: 20",
                 ))
                 conn.execute("DELETE FROM monitoring_logs WHERE message='gateway detail regression'")
+
+
+if __name__ == "__main__":
+    unittest.main()
