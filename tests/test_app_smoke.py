@@ -186,6 +186,17 @@ class FlaskSmokeTests(unittest.TestCase):
             status,last_checked=conn.execute("SELECT status,last_checked_at FROM devices WHERE device_id=?",(device_id,)).fetchone()
         self.assertEqual(status,"UNKNOWN")
         self.assertIsNone(last_checked)
+        # Devices with history must be deactivated, never hard-deleted.
+        self.assertEqual(admin.delete(f"/api/devices/{device_id}").status_code,409)
+        self.assertEqual(admin.delete("/api/devices/1").status_code,409)
+        temporary = dict(payload,device_name="Temporary-PC",ip_address="192.168.20.27")
+        temporary_result = admin.post("/api/devices",json=temporary)
+        self.assertEqual(temporary_result.status_code,201)
+        temporary_id = temporary_result.get_json()["device_id"]
+        self.assertEqual(admin.delete(f"/api/devices/{temporary_id}").status_code,200)
+        remaining = admin.get("/api/devices").get_json()
+        self.assertNotIn(temporary_id,[item["id"] for item in remaining])
+
         viewer = app.test_client()
         self.assertEqual(viewer.post("/login",data={
             "username":"civiewer","password":"ViewerPass123!"
