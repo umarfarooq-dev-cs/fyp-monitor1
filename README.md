@@ -58,10 +58,10 @@ The monitoring process is installed on a separate server. The web dashboard read
 ## Proposal-aligned ICMP profile
 
 - Poll interval: 120 seconds.
-- ICMP requests: one per target per poll, as specified in the final proposal.
-- The baseline lab contains 17 ping targets across 12 logical devices.
+- ICMP requests: 10 per target per 120-second poll, providing 10% loss resolution for R05.
+- The baseline lab contains 17 ping targets across 11 monitored logical devices; the monitoring server is separate.
 - R01–R25 severity metadata follows Appendix C exactly; R26 onward is a separate extension set.
-- Because one ICMP request can report only 0% or 100% loss in an individual poll, the strict partial-loss range in R05 cannot be measured reliably with the proposal's one-request profile. Do not interpret a complete-loss poll followed by recovery as a confirmed R05 partial-loss fault. This needs an explicit proposal-approved measurement decision before enabling a reliable R05 test.
+- Ten ICMP requests per target provide 10% packet-loss resolution per poll. R05 fires when measured loss is >5% and <100% for two consecutive polls; 100% loss remains eligible for R01's three-poll outage rule, not R05. The final proposal should be updated to document this measurement profile.
 
 ## Ubuntu installation
 
