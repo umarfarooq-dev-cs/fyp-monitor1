@@ -1318,5 +1318,77 @@ class FlaskSmokeTests(unittest.TestCase):
 
 
 
+    def test_current_health_metrics_match_across_overview_graph_csv_and_pdf(self):
+        client = app.test_client()
+        with client.session_transaction() as session:
+            session["user_id"] = 999
+            session["username"] = "consistency-test"
+            session["role"] = "admin"
+        online_devices = {1, 2, 3, 4, 5, 11}
+        target_rows = [
+            (1,"192.168.10.1",10),(1,"192.168.20.1",20),(1,"192.168.30.1",30),(1,"192.168.40.1",40),
+            (2,"192.168.10.2",10),(2,"192.168.20.2",20),(2,"192.168.30.2",30),(2,"192.168.40.2",40),
+            (3,"192.168.10.11",10),(4,"192.168.10.12",10),
+            (5,"192.168.20.15",20),(6,"192.168.20.12",20),(7,"192.168.20.13",20),(8,"192.168.20.14",20),
+            (9,"192.168.30.11",30),(10,"192.168.30.12",30),(11,"192.168.40.11",40),
+        ]
+        timestamp = datetime.utcnow().replace(second=0, microsecond=0).strftime("%Y-%m-%d %H:%M:%S")
+        date_value = timestamp[:10]
+        marker_text = "cross-surface consistency test"
+        with sqlite3.connect(DB_PATH) as conn:
+            original_states = conn.execute(
+                "SELECT device_id,status,last_checked_at FROM devices"
+            ).fetchall()
+            for device_id, _, _ in original_states:
+                status = "UP" if device_id in online_devices else "DOWN"
+                conn.execute(
+                    "UPDATE devices SET status=?,last_checked_at=? WHERE device_id=?",
+                    (status,timestamp,device_id),
+                )
+            conn.executemany(
+                "INSERT INTO monitoring_logs(device_id,timestamp,ip_address,vlan_id,status,sent_count,received_count,packet_loss_percent,latency_ms,message) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                [
+                    (device_id,timestamp,ip,vlan,
+                     "UP" if device_id in online_devices else "DOWN",
+                     5,5 if device_id in online_devices else 0,
+                     0.0 if device_id in online_devices else 100.0,
+                     2.35 if device_id in online_devices else None,marker_text)
+                    for device_id,ip,vlan in target_rows
+                ],
+            )
+        try:
+            overview = client.get("/api/overview").get_json()
+            self.assertEqual((overview["online"],overview["offline"]), (6,5))
+            self.assertEqual(overview["health"],54.5)
+            self.assertEqual(overview["avg_latency"],2.35)
+
+            graph = client.get("/api/graph?range=7d").get_json()
+            point = next(item for item in graph["points"] if item["time"] == timestamp[:16] + ":00")
+            self.assertEqual(point["availability"],54.5)
+            self.assertEqual(point["latency"],2.35)
+            self.assertEqual(point["packet_loss"],29.4)
+
+            csv_response = client.get("/api/export.csv")
+            rows = list(csv.DictReader(io.StringIO(csv_response.get_data(as_text=True).lstrip("\ufeff"))))
+            statuses = [row["Status"] for row in rows]
+            self.assertEqual(statuses.count("Online"),6)
+            self.assertEqual(statuses.count("Offline"),5)
+
+            pdf = client.get(f"/api/report.pdf?start_date={date_value}&end_date={date_value}")
+            self.assertEqual(pdf.status_code,200)
+            self.assertIn(b"Network Health: 6/11 devices online (54.5%)",pdf.data)
+            self.assertIn(b"Availability: 54.5%",pdf.data)
+            self.assertIn(b"Average Latency: 2.35 ms",pdf.data)
+            self.assertIn(b"Packet Loss: 29.4%",pdf.data)
+        finally:
+            with sqlite3.connect(DB_PATH) as conn:
+                conn.execute("DELETE FROM monitoring_logs WHERE message=?",(marker_text,))
+                conn.executemany(
+                    "UPDATE devices SET status=?,last_checked_at=? WHERE device_id=?",
+                    [(status,last_checked,device_id) for device_id,status,last_checked in original_states],
+                )
+
+
+
 if __name__ == "__main__":
     unittest.main()
