@@ -129,13 +129,18 @@ class DashboardTemplateTests(unittest.TestCase):
         dashboard = TEMPLATE.read_text(encoding="utf-8")
         section = SECTION_TEMPLATE.read_text(encoding="utf-8")
         expected_routes = (
-            'href="/devices"', 'href="/faults"', 'href="/reports"',
-            'href="/logs"', 'href="/evaluation"', 'href="/services"',
-            'href="/settings"', 'href="/logout"',
+            ('href="/devices"', "url_for('devices_page')"),
+            ('href="/faults"', "url_for('faults_page')"),
+            ('href="/reports"', "url_for('reports_page')"),
+            ('href="/logs"', "url_for('logs_page')"),
+            ('href="/evaluation"', "url_for('evaluation_page')"),
+            ('href="/services"', "url_for('services_page')"),
+            ('href="/settings"', "url_for('settings_page')"),
+            ('href="/logout"', "url_for('logout')"),
         )
-        for route in expected_routes:
-            self.assertIn(route, dashboard, f"Dashboard navigation missing {route}")
-            self.assertIn(route, section, f"Standalone navigation missing {route}")
+        for dashboard_route, section_route in expected_routes:
+            self.assertIn(dashboard_route, dashboard, f"Dashboard navigation missing {dashboard_route}")
+            self.assertIn(section_route, section, f"Standalone navigation missing {section_route}")
         self.assertIn("Service Checks", dashboard)
         self.assertIn("Service Checks", section)
         self.assertIn("Network Map", dashboard)
