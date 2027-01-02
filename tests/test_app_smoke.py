@@ -1011,11 +1011,17 @@ class FlaskSmokeTests(unittest.TestCase):
                 "UPDATE devices SET status='DOWN',last_checked_at=? WHERE device_id=?",
                 [(marker, device_id) for device_id in down_ids],
             )
+            down_targets = [
+                (3,"192.168.10.11",10),(4,"192.168.10.12",10),
+                (7,"192.168.20.13",20),(9,"192.168.30.11",30),
+                (10,"192.168.30.12",30),
+            ]
             conn.executemany(
-                """INSERT INTO metrics_hourly
-                   (device_id,hour_start,avg_latency_ms,max_packet_loss,up_count,down_count)
-                   VALUES (?, ?, 2.345, 100, 0, 1)""",
-                [(device_id, marker) for device_id in down_ids],
+                """INSERT INTO monitoring_logs
+                   (device_id,timestamp,ip_address,vlan_id,status,sent_count,
+                    received_count,packet_loss_percent,latency_ms,message)
+                   VALUES (?, ?, ?, ?, 'DOWN', 5, 0, 100, NULL, 'CSV latest-poll test')""",
+                [(device_id,marker,ip,vlan) for device_id,ip,vlan in down_targets],
             )
         try:
             response = client.get("/api/export.csv")
@@ -1025,13 +1031,13 @@ class FlaskSmokeTests(unittest.TestCase):
             expected = ("Admin-PC1","Admin-PC2","Lab-PC3","Library-PC1","Library-PC2")
             for name in expected:
                 self.assertEqual(by_name[name]["Status"],"Offline")
-                self.assertEqual(by_name[name]["Latency (ms)"],"2.35")
+                self.assertEqual(by_name[name]["Latency (ms)"],"")
                 self.assertEqual(by_name[name]["Packet Loss (%)"],"100.0")
                 self.assertEqual(by_name[name]["Last Checked"],marker)
             self.assertEqual(sum(row["Status"]=="Offline" for row in rows),5)
         finally:
             with sqlite3.connect(DB_PATH) as conn:
-                conn.execute("DELETE FROM metrics_hourly WHERE hour_start=? AND device_id IN (3,4,7,9,10)",(marker,))
+                conn.execute("DELETE FROM monitoring_logs WHERE timestamp=? AND message='CSV latest-poll test'",(marker,))
                 for device_id,status,last_checked in original:
                     conn.execute(
                         "UPDATE devices SET status=?,last_checked_at=? WHERE device_id=?",
