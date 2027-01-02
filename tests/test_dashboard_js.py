@@ -198,6 +198,13 @@ class DashboardTemplateTests(unittest.TestCase):
         self.assertIn("legendWarning", source)
         self.assertIn("Status: waiting", source)
 
+    def test_dashboard_does_not_show_zero_health_before_first_poll(self):
+        source = TEMPLATE.read_text(encoding="utf-8")
+        self.assertIn("hasMonitoringData=Boolean(overview.last_updated)", source)
+        self.assertIn("Awaiting first server poll", source)
+        self.assertIn("Awaiting Monitoring Data", source)
+        self.assertIn("health===null?'—'", source)
+
     def test_health_banner_uses_clear_severity_labels_and_counts(self):
         source = TEMPLATE.read_text(encoding="utf-8")
         self.assertIn("Critical Network Fault Detected", source)
