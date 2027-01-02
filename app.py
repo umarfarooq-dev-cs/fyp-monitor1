@@ -1079,6 +1079,10 @@ def report_pdf():
         trend_where = ' WHERE COALESCE(d.is_active,1)=1'
         if log_where:
             trend_where += ' AND ' + log_where.split(' WHERE ', 1)[1]
+        detailed_log_count = conn.execute(
+            'SELECT COUNT(*) FROM monitoring_logs l JOIN devices d ON d.device_id=l.device_id' + trend_where,
+            detail_params
+        ).fetchone()[0]
         trend_rows = conn.execute('''WITH device_minute AS (
             SELECT strftime('%Y-%m-%d %H:%M:00',l.timestamp) AS time,
                 l.device_id,
@@ -1138,11 +1142,22 @@ def report_pdf():
     period_start = date_range[0] or (start_date or 'No metric history recorded')
     period_end = date_range[1] or (end_date or 'No metric history recorded')
     requested_period = f"{start_date or 'Beginning'} to {end_date or 'Present'}" if start_date or end_date else f"{period_start} to {period_end}"
-    avg_latency = metric_summary['avg_latency'] if metric_summary['avg_latency'] is not None else detailed_summary['avg_latency']
-    packet_loss = metric_summary['packet_loss'] if metric_summary['packet_loss'] is not None else detailed_summary['packet_loss']
-    availability = metric_summary['availability'] if metric_summary['availability'] is not None else detailed_summary['availability']
-    packets_sent = metric_summary['packets_sent'] or detailed_summary['packets_sent'] or 0
-    packets_received = metric_summary['packets_received'] or detailed_summary['packets_received'] or 0
+    # Prefer the complete per-poll monitoring stream whenever it exists in
+    # the selected period. This matches /api/graph and prevents stale hourly
+    # aggregates from contradicting current dashboard analytics. Hourly data is
+    # a compatibility fallback only when no detailed logs exist.
+    if detailed_log_count:
+        avg_latency = detailed_summary['avg_latency']
+        packet_loss = detailed_summary['packet_loss']
+        availability = detailed_summary['availability']
+        packets_sent = detailed_summary['packets_sent'] or 0
+        packets_received = detailed_summary['packets_received'] or 0
+    else:
+        avg_latency = metric_summary['avg_latency']
+        packet_loss = metric_summary['packet_loss']
+        availability = metric_summary['availability']
+        packets_sent = metric_summary['packets_sent'] or 0
+        packets_received = metric_summary['packets_received'] or 0
     health = online/total*100 if total else 0
     type_labels = {'pc':'Workstation','router':'Router','core_switch':'Core Switch','server':'Server'}
     status_labels = {'UP':'Online','ONLINE':'Online','ON':'Online','DOWN':'Offline','FAULT':'Offline','OFF':'Offline'}
