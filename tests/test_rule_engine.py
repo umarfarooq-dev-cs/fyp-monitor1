@@ -1583,3 +1583,35 @@ def test_r08_r22_mixed_down_and_error_do_not_count_as_network_failure():
 
 
 test_r08_r22_mixed_down_and_error_do_not_count_as_network_failure()
+
+
+def test_r07_core_switch_outage_does_not_duplicate_r01():
+    c=sqlite3.connect(':memory:'); c.execute('PRAGMA foreign_keys=ON')
+    c.executescript(schema); c.executescript(seed); _insert_rule_test_devices(c)
+    samples=[]
+    targets=[
+        ('192.168.10.2',10,False),
+        ('192.168.20.2',20,True),
+        ('192.168.30.2',30,True),
+        ('192.168.40.2',40,True),
+    ]
+    for ip,vlan,up in targets:
+        samples.append({
+            'device_id':2,'name':'Core-Switch-SW1','ip':ip,
+            'device_type':'core_switch','vlan':vlan,'up':up,
+            'status':'UP' if up else 'DOWN','latency':10 if up else None,
+            'loss':0 if up else 100,'sent':10,'received':10 if up else 0,
+            'gateway_up':True,'was_down':False,'assigned_ip':None,
+        })
+    gateways={'10':True,'20':True,'30':True,'40':True}
+    state={}
+    for _ in range(3):
+        evaluate_rules(c,samples,gateways,state)
+    r07=c.execute("SELECT COUNT(*) FROM faults WHERE rule_id='R07'").fetchone()[0]
+    r01=c.execute("SELECT COUNT(*) FROM faults WHERE rule_id='R01'").fetchone()[0]
+    if (r07,r01)!=(1,0):
+        raise AssertionError(f'Core-switch outage should create R07 only, got R07={r07}, R01={r01}')
+    print('R07 core-switch diagnosis does not duplicate generic R01: PASS')
+
+
+test_r07_core_switch_outage_does_not_duplicate_r01()
