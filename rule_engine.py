@@ -205,7 +205,7 @@ def evaluate_rules(conn, samples, gateways, state, service_results=(), arp_map=N
         prev['last']=s['status']
         if (not s['up'] and float(s.get('loss') or 0) >= 100
                 and s.get('gateway_up') and prev['down_streak']>=3
-                and s['device_type'] not in ('router',)
+                and s['device_type'] not in ('router', 'core_switch')
                 and not root_uplink_down and int(s['vlan']) not in vlan_wide_down):
             # Incident severity is based on the affected asset and concurrent
             # confirmed endpoint outages. Infrastructure/server faults remain
