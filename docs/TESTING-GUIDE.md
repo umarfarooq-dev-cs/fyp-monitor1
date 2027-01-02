@@ -10,6 +10,22 @@
 
 The current code contains 11 logical devices and 17 ICMP targets. Live network behavior must be validated in EVE-NG; automated synthetic tests alone are not proof of live behavior.
 
+## Verified lab addressing and monitoring-server routes
+
+The supplied router, core-switch and Ubuntu CLI outputs confirm the following addressing:
+
+| VLAN | Network | Router gateway | Core-switch SVI | Known monitored endpoints |
+|---|---|---|---|---|
+| 10 — Management | 192.168.10.0/24 | 192.168.10.1 | 192.168.10.2 | 192.168.10.11, 192.168.10.12 |
+| 20 — Lab | 192.168.20.0/24 | 192.168.20.1 | 192.168.20.2 | 192.168.20.12, .13, .14, .15 |
+| 30 — Library | 192.168.30.0/24 | 192.168.30.1 | 192.168.30.2 | 192.168.30.11, 192.168.30.12 |
+| 40 — Servers | 192.168.40.0/24 | 192.168.40.1 | 192.168.40.2 | Ubuntu monitoring server: 192.168.40.11 |
+
+The Ubuntu monitoring server uses `ens3` with source address `192.168.40.11/24`. Route lookups confirm that VLAN 10, 20 and 30 gateway traffic leaves via `ens3` through `192.168.40.1`; the VLAN 40 gateway is directly connected through `ens3`. The separate `ens4` interface is attached to the EVE-NG NAT network and is not the selected route for these four gateway lookups.
+
+For R03/R21, the topology provides candidate probe targets `192.168.10.11` (cross-VLAN) and `192.168.40.2` (same-VLAN core-switch SVI). These are candidate values only: configure them in the private `.env` only after confirming both targets remain reachable and suitable for the intended controlled test. Do not treat a successful route lookup as proof that the R03/R21 diagnosis has been live-tested.
+
+
 ## Monitoring Logs pagination and filters
 
 The Logs API uses 64 records per page. For an 8,726-record history, the expected page count is 137 (136 full pages plus 22 records on the final page).
