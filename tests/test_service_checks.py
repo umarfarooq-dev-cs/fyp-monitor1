@@ -243,3 +243,18 @@ if __name__ == "__main__":
                 results = service_checks.run_configured_checks()
         self.assertEqual(results[0][0:3], ("SNMP_INTERFACE", "Server-Interface", "DOWN"))
         self.assertIn("SNMP_HOST=192.0.2.11", results[0][4])
+
+
+    def test_unsupported_snmp_oid_is_configuration_error_not_agent_outage(self):
+        config = {
+            "SNMP_COMMUNITY": "lab-readonly",
+            "SNMP_INTERFACE_CHECKS": "Server-Interface@192.0.2.11@1.3.6.1.2.1.2.2.1.8.999",
+        }
+        with patch.dict(os.environ, config, clear=True):
+            with patch("service_checks.shutil.which", return_value="/usr/bin/snmpget"):
+                with patch(
+                    "service_checks._run_external",
+                    side_effect=RuntimeError("No Such Object available on this agent at this OID"),
+                ):
+                    results = service_checks.run_configured_checks()
+        self.assertEqual(results[0][0:3], ("SNMP_INTERFACE", "Server-Interface", "ERROR"))
