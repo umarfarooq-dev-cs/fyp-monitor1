@@ -336,20 +336,44 @@ def api_overview():
             active = conn.execute("SELECT COUNT(*) FROM faults WHERE status IN ('open','acknowledged')").fetchone()[0]
             resolved = conn.execute("SELECT COUNT(*) FROM faults WHERE status='resolved'").fetchone()[0]
             last_checked = conn.execute('SELECT MAX(last_checked_at) FROM devices WHERE COALESCE(is_active,1)=1').fetchone()[0]
-            device_hourly = conn.execute('''SELECT SUM(device_latency_total_ms),SUM(device_latency_samples)
-                FROM metrics_hourly WHERE COALESCE(device_sample_count,0)>0''').fetchone()
-            if device_hourly[1]:
-                # Use device-level hourly observations. The metrics table contains
-                # fault-related detail rows, not a complete monitoring sample stream.
-                avg = device_hourly[0] / device_hourly[1]
+            latest_poll_latency = conn.execute('''WITH latest_poll AS (
+                    SELECT l.device_id,
+                        MAX(strftime('%Y-%m-%d %H:%M:00',l.timestamp)) AS poll_minute
+                    FROM monitoring_logs l
+                    JOIN devices d ON d.device_id=l.device_id
+                    WHERE COALESCE(d.is_active,1)=1
+                    GROUP BY l.device_id
+                ), latest_samples AS (
+                    SELECT l.device_id,
+                        SUM(CASE WHEN l.latency_ms IS NOT NULL AND COALESCE(l.received_count,0)>0
+                                 THEN l.latency_ms*l.received_count ELSE 0 END) AS latency_total,
+                        SUM(CASE WHEN l.latency_ms IS NOT NULL AND COALESCE(l.received_count,0)>0
+                                 THEN l.received_count ELSE 0 END) AS latency_samples
+                    FROM monitoring_logs l
+                    JOIN latest_poll p ON p.device_id=l.device_id
+                        AND strftime('%Y-%m-%d %H:%M:00',l.timestamp)=p.poll_minute
+                    GROUP BY l.device_id
+                )
+                SELECT (SELECT COUNT(*) FROM latest_samples),
+                    SUM(latency_total)/NULLIF(SUM(latency_samples),0)
+                FROM latest_samples''').fetchone()
+            if latest_poll_latency[0]:
+                # Current dashboard latency follows the latest complete log stream;
+                # never replace a current no-reply result with stale hourly latency.
+                avg = latest_poll_latency[1]
             else:
-                legacy_hourly = conn.execute('''SELECT
-                    SUM(CASE WHEN COALESCE(latency_samples,0)>0 THEN COALESCE(latency_total_ms,0)
-                             ELSE COALESCE(avg_latency_ms,0)*COALESCE(up_count,0) END),
-                    SUM(CASE WHEN COALESCE(latency_samples,0)>0 THEN latency_samples
-                             WHEN avg_latency_ms IS NOT NULL THEN COALESCE(up_count,0) ELSE 0 END)
-                    FROM metrics_hourly''').fetchone()
-                avg = legacy_hourly[0] / legacy_hourly[1] if legacy_hourly[1] else None
+                device_hourly = conn.execute('''SELECT SUM(device_latency_total_ms),SUM(device_latency_samples)
+                    FROM metrics_hourly WHERE COALESCE(device_sample_count,0)>0''').fetchone()
+                if device_hourly[1]:
+                    avg = device_hourly[0] / device_hourly[1]
+                else:
+                    legacy_hourly = conn.execute('''SELECT
+                        SUM(CASE WHEN COALESCE(latency_samples,0)>0 THEN COALESCE(latency_total_ms,0)
+                                 ELSE COALESCE(avg_latency_ms,0)*COALESCE(up_count,0) END),
+                        SUM(CASE WHEN COALESCE(latency_samples,0)>0 THEN latency_samples
+                                 WHEN avg_latency_ms IS NOT NULL THEN COALESCE(up_count,0) ELSE 0 END)
+                        FROM metrics_hourly''').fetchone()
+                    avg = legacy_hourly[0] / legacy_hourly[1] if legacy_hourly[1] else None
             return jsonify({'total': total, 'online': online, 'offline': max(total-online, 0),
                             'ping_targets': int(active_targets), 'health': round(online / total * 100, 1) if total else 0,
                             'critical': critical, 'warning': warning, 'open_faults': active,
