@@ -473,7 +473,7 @@ def api_devices():
                     d['display_status_label'] = 'Degraded'
                     d['status_label'] = 'Degraded'
                 else:
-                    d['display_status'] = 'OFF'
+                    d['display_status'] = 'UNKNOWN'
                     d['display_status_label'] = 'Unknown'
                     d['status_label'] = 'Unknown'
                 output.append(d)
