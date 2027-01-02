@@ -423,6 +423,37 @@ class FlaskSmokeTests(unittest.TestCase):
             "—",
         )
 
+    def test_overview_and_device_api_expose_confirming_degraded_and_offline_counts(self):
+        client = app.test_client()
+        with client.session_transaction() as session:
+            session["user_id"] = 999
+            session["username"] = "device-state-test"
+            session["role"] = "admin"
+        ids = (3,4,5)
+        with sqlite3.connect(DB_PATH) as conn:
+            original = conn.execute(
+                "SELECT device_id,status FROM devices WHERE device_id IN (3,4,5)"
+            ).fetchall()
+            conn.execute("UPDATE devices SET status='CONFIRMING' WHERE device_id=3")
+            conn.execute("UPDATE devices SET status='DEGRADED' WHERE device_id=4")
+            conn.execute("UPDATE devices SET status='DOWN' WHERE device_id=5")
+        try:
+            overview = client.get("/api/overview").get_json()
+            self.assertEqual(overview["confirming"],1)
+            self.assertEqual(overview["degraded"],1)
+            self.assertEqual(overview["offline"],1)
+            devices = client.get("/api/devices").get_json()
+            states = {item["id"]:item for item in devices}
+            self.assertEqual(states[3]["status_label"],"Confirming")
+            self.assertEqual(states[4]["status_label"],"Degraded")
+            self.assertEqual(states[5]["status_label"],"Offline")
+        finally:
+            with sqlite3.connect(DB_PATH) as conn:
+                conn.executemany(
+                    "UPDATE devices SET status=? WHERE device_id=?",
+                    [(status,device_id) for device_id,status in original],
+                )
+
     def test_overview_prefers_latest_monitoring_logs_over_hourly_latency(self):
         client = app.test_client()
         with client.session_transaction() as session:
