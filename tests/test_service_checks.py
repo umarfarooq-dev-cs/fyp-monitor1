@@ -186,3 +186,26 @@ class ServiceCheckTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+    def test_invalid_tcp_port_is_configuration_error_not_service_outage(self):
+        with patch.dict(os.environ, {"TCP_CHECKS": "Bad-Port@192.0.2.10:70000"}, clear=True):
+            with patch("service_checks.socket.create_connection") as connect:
+                results = service_checks.run_configured_checks()
+        self.assertEqual(results[0][0:3], ("TCP", "Bad-Port@192.0.2.10:70000", "ERROR"))
+        connect.assert_not_called()
+
+    def test_invalid_http_port_is_configuration_error_not_service_outage(self):
+        with patch.dict(os.environ, {"HTTP_CHECKS": "http://192.0.2.20:99999/health"}, clear=True):
+            with patch("service_checks.urllib.request.urlopen") as open_url:
+                results = service_checks.run_configured_checks()
+        self.assertEqual(results[0][0:3], ("HTTP", "http://192.0.2.20:99999/health", "ERROR"))
+        open_url.assert_not_called()
+
+    def test_invalid_dns_server_is_configuration_error_not_service_outage(self):
+        with patch.dict(os.environ, {
+            "DNS_SERVER": "not-an-ip",
+            "DNS_QUERY_NAME": "lab.example.test",
+        }, clear=True):
+            results = service_checks.run_configured_checks()
+        self.assertEqual(results[0][0:3], ("DNS", "not-an-ip -> lab.example.test", "ERROR"))
