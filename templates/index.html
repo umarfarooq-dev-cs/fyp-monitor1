@@ -104,6 +104,22 @@
     </div>
     <div class="health-banner" id="healthBanner"><span class="health-check" id="healthIcon">✓</span><div><strong id="healthMessage">Network status loading</strong><small id="healthSub">Health is calculated from live device records.</small></div></div>
   </section>
+  <section class="panel module" id="dashboardEvaluation">
+    <div class="panel-head"><h2><span class="accent">◎</span>Diagnosis Quality</h2><a class="small-btn" href="/evaluation">Evaluation Details</a></div>
+    <div class="overview-stats">
+      <div><b id="dashboardPrecision">—</b><small>Precision</small></div>
+      <div><b id="dashboardRecall">—</b><small>Recall</small></div>
+      <div><b id="dashboardF1">—</b><small>F1 Score</small></div>
+      <div><b id="dashboardAccuracy">—</b><small>Accuracy</small></div>
+    </div>
+    <div class="overview-stats" style="margin-top:8px">
+      <div><b id="dashboardTP">0</b><small>TP</small></div>
+      <div><b id="dashboardFP">0</b><small>FP</small></div>
+      <div><b id="dashboardTN">0</b><small>TN</small></div>
+      <div><b id="dashboardFN">0</b><small>FN</small></div>
+    </div>
+    <p id="dashboardEvaluationMeta" class="time" role="status">Loading recorded ground-truth evaluation results…</p>
+  </section>
   <section class="panel module" id="serviceMonitoring">
     <div class="panel-head"><h2><span class="accent">◉</span>Service Monitoring</h2><button class="small-btn" onclick="loadServiceChecks()">Refresh Checks</button></div>
     <p style="font-size:11px;color:#a9c4e5;margin:0 0 10px">Configured TCP, HTTP(S), DNS, DHCP and optional SNMP results are shown here. ICMP reachability is available in Device Status.</p>
@@ -189,8 +205,18 @@ function resetSettings(){
 }
 async function load(){
   try{
-    const [overview,devices,faults,alerts]=await Promise.all([getJSON('/api/overview'),getJSON('/api/devices'),getJSON('/api/faults'),getJSON('/api/alerts?limit=10')]);
+    const [overview,devices,faults,alerts,evaluation]=await Promise.all([getJSON('/api/overview'),getJSON('/api/devices'),getJSON('/api/faults'),getJSON('/api/alerts?limit=10'),getJSON('/api/stats')]);
     currentDevices=devices;currentFaults=faults;updateTopologyNodes(devices);
+    const evaluationMetric=value=>value===null||value===undefined?'—':Number(value).toFixed(1)+'%';
+    $('dashboardPrecision').textContent=evaluationMetric(evaluation.precision);
+    $('dashboardRecall').textContent=evaluationMetric(evaluation.recall);
+    $('dashboardF1').textContent=evaluationMetric(evaluation.f1);
+    $('dashboardAccuracy').textContent=evaluationMetric(evaluation.accuracy);
+    $('dashboardTP').textContent=evaluation.TP??0;$('dashboardFP').textContent=evaluation.FP??0;
+    $('dashboardTN').textContent=evaluation.TN??0;$('dashboardFN').textContent=evaluation.FN??0;
+    $('dashboardEvaluationMeta').textContent=evaluation.metrics_status==='available'
+      ? evaluation.total_tests+' completed ground-truth tests · Values are calculated from recorded outcomes.'
+      : 'Not enough ground-truth test data. Metrics are not estimated or hardcoded.';
     const total=Number(overview.total||0),online=Number(overview.online||0),hasMonitoringData=Boolean(overview.last_updated),health=hasMonitoringData&&total?online/total*100:null;
     $('healthValue').textContent=health===null?'—':health.toFixed(1)+'%';$('healthFormula').textContent=health===null?'Awaiting first server poll':`Health = ${online} / ${total} × 100 = ${health.toFixed(1)}%`;
     $('deviceCount').textContent=total;$('targetCount').textContent=`${total} Devices · ${overview.ping_targets||17} Ping Targets`;$('overviewDevices').textContent=total;
