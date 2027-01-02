@@ -936,7 +936,7 @@ def api_service_checks():
                 item['host_label'] = target or '—'
                 item['port_label'] = '67/UDP'
             elif check_type in ('SNMP', 'SNMP_CPU', 'SNMP_INTERFACE', 'SNMP_PORT_VLAN', 'SNMP_BROADCAST'):
-                match = re.search(r'SNMP_HOST=([^;\\s]+)', details)
+                match = re.search(r'SNMP_HOST=([^;\s]+)', details)
                 item['host_label'] = match.group(1) if match else (target or '—')
                 item['port_label'] = '161/UDP'
             state = str(item.get('status') or '').upper()
