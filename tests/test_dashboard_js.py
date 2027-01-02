@@ -329,8 +329,8 @@ class DashboardTemplateTests(unittest.TestCase):
 
     def test_settings_save_and_reset_update_browser_preference(self):
         source = SECTION_TEMPLATE.read_text(encoding="utf-8")
-        save_match = re.search(r"function saveBrowserSettings\(\)\{.*?\n\}", source, flags=re.S)
-        reset_match = re.search(r"function resetBrowserSettings\(\)\{.*?\n\}", source, flags=re.S)
+        save_match = re.search(r"function saveBrowserSettings\(\)\{[^\n]*\}", source, flags=re.S)
+        reset_match = re.search(r"function resetBrowserSettings\(\)\{[^\n]*\}", source, flags=re.S)
         self.assertIsNotNone(save_match, "Settings save handler is missing")
         self.assertIsNotNone(reset_match, "Settings reset handler is missing")
         harness = r"""
