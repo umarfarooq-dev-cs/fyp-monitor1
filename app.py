@@ -1254,7 +1254,7 @@ def report_pdf():
     type_labels = {'pc':'PC','router':'Router','core_switch':'Core Switch','server':'Server'}
     status_labels = {'UP':'Online','ONLINE':'Online','ON':'Online','DOWN':'Offline','FAULT':'Offline','OFF':'Offline','CONFIRMING':'Confirming','DEGRADED':'Degraded'}
     service_labels = {'TCP':'TCP Port','HTTP':'HTTP / HTTPS','DNS':'DNS','DHCP':'DHCP','SNMP':'SNMP','SNMP_CPU':'SNMP CPU'}
-    fmt_metric = lambda value: f'{value:.2f}%' if value is not None else 'Not enough test data'
+    fmt_metric = lambda value: f'{value:.1f}%' if value is not None else 'Not enough test data'
     lines = [
         f'Generated: {datetime.now().strftime("%Y-%m-%d %H:%M:%S")}',
         f'Report Period: {requested_period}',
