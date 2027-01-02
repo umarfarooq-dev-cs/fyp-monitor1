@@ -11,7 +11,7 @@ The application is a server-installed monitoring and explainable fault-diagnosis
 | EVE-NG topology | Provides the approved router, core switch, server and workstation targets |
 | monitor_db.py | Runs scheduled ICMP and configured service checks |
 | service_checks.py | Implements optional TCP, HTTP/HTTPS, DNS, DHCP, SNMP CPU, interface-state, switch-port VLAN and broadcast telemetry probes |
-| rule_engine.py | Evaluates R01–R25 diagnosis predicates and records fault transitions |
+| rule_engine.py | Evaluates proposal-aligned R01–R25 and separate service extensions R26–R28; records fault transitions |
 | SQLite database | Current schema has 12 tables: devices, rules, metrics, monitoring_logs, metrics_hourly, faults, test_scenarios, test_results, users, rule_firings, fault_history and service_checks |
 | app.py | Provides authenticated pages, APIs, exports and report generation |
 | HTML templates | Present dashboard, inventory, faults, services, reports, evaluation and settings |
