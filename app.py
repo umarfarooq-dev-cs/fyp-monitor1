@@ -686,8 +686,11 @@ def api_fault_detail(fault_id):
                 ORDER BY created_at DESC,alert_id DESC LIMIT 5''',
                 (result['device_id'],)).fetchall()
         ]
+        last_successful_poll = conn.execute('''SELECT MAX(timestamp) FROM monitoring_logs
+            WHERE device_id=? AND UPPER(status)='UP' ''',
+            (result['device_id'],)).fetchone()
+        result['last_seen'] = last_successful_poll[0] if last_successful_poll else None
     result['duration'] = format_fault_duration(result.get('detected_at'), result.get('resolved_at'))
-    result['last_seen'] = result.get('last_checked_at')
     result['status_label'] = {'open':'Open','acknowledged':'Acknowledged','resolved':'Resolved'}.get(str(result.get('status') or '').lower(), 'Unknown')
     result['device_type_label'] = {'pc':'PC','router':'Router','core_switch':'Core Switch','server':'Server'}.get(str(result.get('device_type') or '').lower(), 'Network Device')
     return jsonify(result)
