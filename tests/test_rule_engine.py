@@ -1359,3 +1359,91 @@ def test_r28_matches_snmp_label_to_host_and_resets_nonconsecutive_failures():
 
 test_r26_r27_missing_check_poll_breaks_failure_streak()
 test_r28_matches_snmp_label_to_host_and_resets_nonconsecutive_failures()
+
+
+def test_r16_missing_arp_poll_breaks_duplicate_ip_history():
+    c=sqlite3.connect(':memory:'); c.execute('PRAGMA foreign_keys=ON')
+    c.executescript(schema); c.executescript(seed); _insert_rule_test_devices(c)
+    samples=_canonical_endpoint_samples()
+    gateways={'10':True,'20':True,'30':True,'40':True}; state={}
+    first={'192.168.10.11':['aa:aa:aa:aa:aa:aa']}
+    second={'192.168.10.11':['bb:bb:bb:bb:bb:bb']}
+    evaluate_rules(c,samples,gateways,state,arp_map=first)
+    evaluate_rules(c,samples,gateways,state,arp_map={})
+    evaluate_rules(c,samples,gateways,state,arp_map=second)
+    active=c.execute("SELECT COUNT(*) FROM faults WHERE rule_id='R16' AND status IN ('open','acknowledged')").fetchone()[0]
+    if active:
+        raise AssertionError('Missing ARP telemetry must break R16 consecutive-poll history')
+    evaluate_rules(c,samples,gateways,state,arp_map=first)
+    active=c.execute("SELECT COUNT(*) FROM faults WHERE rule_id='R16' AND status IN ('open','acknowledged')").fetchone()[0]
+    if active!=1:
+        raise AssertionError('R16 should fire after two consecutive conflicting MAC observations')
+    print('R16 missing ARP poll reset: PASS')
+
+
+def test_r17_missing_dns_poll_breaks_failure_streak():
+    c=sqlite3.connect(':memory:'); c.execute('PRAGMA foreign_keys=ON')
+    c.executescript(schema); c.executescript(seed); _insert_rule_test_devices(c)
+    samples=_canonical_endpoint_samples()
+    gateways={'10':True,'20':True,'30':True,'40':True}; state={}
+    failed=[('DNS','192.168.40.11 -> college.local','DOWN',1,'lookup failed')]
+    evaluate_rules(c,samples,gateways,state,failed)
+    evaluate_rules(c,samples,gateways,state,[])
+    evaluate_rules(c,samples,gateways,state,failed)
+    active=c.execute("SELECT COUNT(*) FROM faults WHERE rule_id='R17' AND status IN ('open','acknowledged')").fetchone()[0]
+    if active:
+        raise AssertionError('Missing DNS telemetry must break R17 consecutive-failure history')
+    evaluate_rules(c,samples,gateways,state,failed)
+    active=c.execute("SELECT COUNT(*) FROM faults WHERE rule_id='R17' AND status IN ('open','acknowledged')").fetchone()[0]
+    if active!=1:
+        raise AssertionError('R17 should fire after two consecutive failed DNS checks')
+    print('R17 missing DNS poll reset: PASS')
+
+
+def test_r19_missing_cpu_poll_breaks_high_cpu_streak():
+    c=sqlite3.connect(':memory:'); c.execute('PRAGMA foreign_keys=ON')
+    c.executescript(schema); c.executescript(seed); _insert_rule_test_devices(c)
+    sample={'device_id':1,'name':'Main-Router','ip':'192.168.10.1','device_type':'router',
+            'vlan':10,'up':True,'status':'UP','latency':10,'loss':0,
+            'gateway_up':True,'snmp_cpu':90}
+    gateways={'10':True,'20':True,'30':True,'40':True}; state={}
+    evaluate_rules(c,[sample],gateways,state)
+    evaluate_rules(c,[sample],gateways,state)
+    evaluate_rules(c,[dict(sample,snmp_cpu=None)],gateways,state)
+    evaluate_rules(c,[sample],gateways,state)
+    evaluate_rules(c,[sample],gateways,state)
+    active=c.execute("SELECT COUNT(*) FROM faults WHERE rule_id='R19' AND status IN ('open','acknowledged')").fetchone()[0]
+    if active:
+        raise AssertionError('Missing CPU telemetry must break R19 consecutive-high history')
+    evaluate_rules(c,[sample],gateways,state)
+    active=c.execute("SELECT COUNT(*) FROM faults WHERE rule_id='R19' AND status IN ('open','acknowledged')").fetchone()[0]
+    if active!=1:
+        raise AssertionError('R19 should fire after three consecutive high CPU readings')
+    print('R19 missing CPU poll reset: PASS')
+
+
+def test_r20_missing_interface_poll_breaks_flapping_history():
+    c=sqlite3.connect(':memory:'); c.execute('PRAGMA foreign_keys=ON')
+    c.executescript(schema); c.executescript(seed); _insert_rule_test_devices(c)
+    samples=_canonical_endpoint_samples()
+    gateways={'10':True,'20':True,'30':True,'40':True}; state={}
+    for status in ('UP','DOWN'):
+        evaluate_rules(c,samples,gateways,state,interface_states={'GigabitEthernet0/1':status})
+    evaluate_rules(c,samples,gateways,state,interface_states={})
+    for status in ('UP','DOWN','UP'):
+        evaluate_rules(c,samples,gateways,state,interface_states={'GigabitEthernet0/1':status})
+    active=c.execute("SELECT COUNT(*) FROM faults WHERE rule_id='R20' AND status IN ('open','acknowledged')").fetchone()[0]
+    if active:
+        raise AssertionError('Missing interface telemetry must break R20 flapping history')
+    for status in ('DOWN','UP'):
+        evaluate_rules(c,samples,gateways,state,interface_states={'GigabitEthernet0/1':status})
+    active=c.execute("SELECT COUNT(*) FROM faults WHERE rule_id='R20' AND status IN ('open','acknowledged')").fetchone()[0]
+    if active!=1:
+        raise AssertionError('R20 should fire after five consecutive measured state samples with over three changes')
+    print('R20 missing interface poll reset: PASS')
+
+
+test_r16_missing_arp_poll_breaks_duplicate_ip_history()
+test_r17_missing_dns_poll_breaks_failure_streak()
+test_r19_missing_cpu_poll_breaks_high_cpu_streak()
+test_r20_missing_interface_poll_breaks_flapping_history()
