@@ -63,4 +63,4 @@ After editing `.env`, restart the monitor. Results are stored in `service_checks
 - DHCP check is unavailable unless `dhcping` is installed, the server supports DHCPINFORM, and the monitoring host IP/MAC are configured.
 - SNMP check requires Net-SNMP and correctly configured read-only SNMP access.
 - The dashboard should be tested in a browser after the database is initialized.
-- The app is a lab prototype, not a hardened production deployment. Use HTTPS, secure cookies, a strong secret, SNMPv3, and restricted network access before any real deployment.
+- The app is a lab prototype, not a hardened production deployment. Use HTTPS, secure cookies, a strong secret and restricted network access before any real deployment. SNMPv3 is not implemented; do not use the current SNMPv2c feature outside an isolated lab.
