@@ -650,14 +650,18 @@ def evaluate_rules(conn, samples, gateways, state, service_results=(), arp_map=N
         checks=snmp_status_by_device.get(device_id,[])
         key='R28:'+str(sample['ip'])
         p=state.setdefault(key,{'count':0})
-        if checks and any(status=='DOWN' for _,_,status in checks):
+        if checks and any(status not in ('UP','DOWN') for _,_,status in checks):
+            # A local/configuration/tool error makes this poll inconclusive.
+            # Do not count a simultaneous DOWN result from another SNMP check.
+            p['count']=0
+        elif checks and any(status=='DOWN' for _,_,status in checks):
             p['count']=p.get('count',0)+1
             if p['count']>=2:
                 failed=', '.join(f'{kind} {target}' for kind,target,status in checks if status=='DOWN')
                 _record(conn,'R28',device_id,
                         f'Configured SNMP agent query failed for 2 consecutive polls: {failed}',state)
         else:
-            # ERROR, missing configuration, or an UP response breaks the streak.
+            # Missing configuration or an UP response breaks the streak.
             p['count']=0
             if checks and all(status=='UP' for _,_,status in checks):
                 _resolve(conn,'R28',device_id)
