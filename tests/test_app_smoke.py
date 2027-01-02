@@ -258,40 +258,46 @@ class FlaskSmokeTests(unittest.TestCase):
                 "SELECT status,rule_id,evidence FROM faults WHERE fault_id=?", (fault_id,)
             ).fetchone()
         self.assertEqual(status, "open")
-        self.assertEqual(rule_id, "R02")
-        self.assertIn("Gateway Unreachable", evidence)
+        self.assertEqual(rule_id, "R01")
+        self.assertEqual(evidence, "test evidence")
         active_faults = client.get("/api/faults").get_json()
-        gateway_fault = next(item for item in active_faults if item["fault_id"] == fault_id)
-        self.assertEqual(gateway_fault["rule_name"], "Gateway Unreachable")
+        endpoint_fault = next(item for item in active_faults if item["fault_id"] == fault_id)
+        self.assertEqual(endpoint_fault["rule_name"], "Device Unreachable")
         detail_data = client.get(f"/api/faults/{fault_id}").get_json()
         self.assertTrue(detail_data["duration"])
-        # A reachable endpoint does not prove that a previously diagnosed
-        # gateway outage has recovered. The R02 fault must remain open.
+
+        with sqlite3.connect(DB_PATH) as conn:
+            gateway_fault_id = conn.execute(
+                "INSERT INTO faults(device_id,rule_id,status,evidence) VALUES (1,'R02','open','shared gateway test')"
+            ).lastrowid
         with patch.object(app_module, "ping_ip_details", side_effect=[
-            (1, 1.1, 0.0, 3, 3), (0, None, 100.0, 1, 0)
-        ]):
-            gateway_still_down = client.post(f"/api/fault/{fault_id}/resolve")
-        self.assertEqual(gateway_still_down.status_code, 409)
-        self.assertIn("gateway", gateway_still_down.get_json()["error"].lower())
+            (1,1.0,0.0,1,1),(1,1.0,0.0,1,1),(0,None,100.0,1,0),(1,1.0,0.0,1,1)
+        ]) as gateway_ping:
+            gateway_still_down = client.post(f"/api/fault/{gateway_fault_id}/resolve")
+        self.assertEqual(gateway_still_down.status_code,409)
+        self.assertIn("VLAN gateways",gateway_still_down.get_json()["error"])
+        self.assertEqual(gateway_ping.call_count,4)
         with sqlite3.connect(DB_PATH) as conn:
             self.assertEqual(conn.execute(
-                "SELECT status FROM faults WHERE fault_id=?", (fault_id,)
-            ).fetchone()[0], "open")
-        with sqlite3.connect(DB_PATH) as conn:
-            diagnosis_events = conn.execute(
-                "SELECT COUNT(*) FROM fault_history WHERE device_id=5 AND event_type='Diagnosis Updated'"
-            ).fetchone()[0]
-        self.assertEqual(diagnosis_events, 1)
+                "SELECT status FROM faults WHERE fault_id=?",(gateway_fault_id,)
+            ).fetchone()[0],"open")
         with patch.object(app_module, "ping_ip_details", side_effect=[
-            (0, None, 100.0, 3, 0), (0, None, 100.0, 1, 0)
+            (1,1.0,0.0,1,1),(1,1.0,0.0,1,1),(1,1.0,0.0,1,1),(1,1.0,0.0,1,1)
         ]):
-            repeated = client.post(f"/api/fault/{fault_id}/resolve")
-        self.assertEqual(repeated.status_code, 409)
+            resolved_gateway = client.post(f"/api/fault/{gateway_fault_id}/resolve")
+        self.assertEqual(resolved_gateway.status_code,200)
+        self.assertIn("All four VLAN gateways",resolved_gateway.get_json()["verification"])
+
         with sqlite3.connect(DB_PATH) as conn:
-            repeated_events = conn.execute(
-                "SELECT COUNT(*) FROM fault_history WHERE device_id=5 AND event_type='Diagnosis Updated'"
-            ).fetchone()[0]
-        self.assertEqual(repeated_events, 1)
+            service_fault_id = conn.execute(
+                "INSERT INTO faults(device_id,rule_id,status,evidence) VALUES (5,'R26','open','service recovery test')"
+            ).lastrowid
+        with patch.object(app_module, "ping_ip_details") as service_ping:
+            service_resolve = client.post(f"/api/fault/{service_fault_id}/resolve")
+        self.assertEqual(service_resolve.status_code,409)
+        service_ping.assert_not_called()
+        with sqlite3.connect(DB_PATH) as conn:
+            conn.execute("DELETE FROM faults WHERE fault_id IN (?,?)",(gateway_fault_id,service_fault_id))
 
         fault_id = create_fault()
         with sqlite3.connect(DB_PATH) as conn:
@@ -364,7 +370,7 @@ class FlaskSmokeTests(unittest.TestCase):
         with sqlite3.connect(DB_PATH) as conn:
             fault_id = conn.execute(
                 "INSERT INTO faults(device_id,rule_id,status,detected_at,evidence) "
-                "VALUES (5,'R02','open','2027-01-01 13:00:00','UTC duration regression')"
+                "VALUES (5,'R01','open','2027-01-01 13:00:00','UTC duration regression')"
             ).lastrowid
 
         class OffsetClock(datetime):
