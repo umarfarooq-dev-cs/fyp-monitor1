@@ -265,6 +265,15 @@ class DashboardTemplateTests(unittest.TestCase):
         self.assertIn("min ago", source)
         self.assertIn("setInterval(loadSectionLastChecked,30000)", source)
 
+    def test_acknowledged_fault_hides_acknowledge_action_on_dashboard(self):
+        source = TEMPLATE.read_text(encoding="utf-8")
+        self.assertIn("String(f.status||\"\").toLowerCase()==='acknowledged'", source)
+        self.assertIn("Acknowledge</button>", source)
+
+    def test_acknowledged_fault_hides_acknowledge_action_on_faults_page(self):
+        source = SECTION_TEMPLATE.read_text(encoding="utf-8")
+        self.assertIn("String(f.status||'').toLowerCase()!=='acknowledged'", source)
+        self.assertIn("Acknowledge</button>", source)
 
 
 if __name__ == "__main__":
