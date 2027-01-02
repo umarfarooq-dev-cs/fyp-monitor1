@@ -23,7 +23,7 @@ The supplied router, core-switch and Ubuntu CLI outputs confirm the following ad
 
 The Ubuntu monitoring server uses `ens3` with source address `192.168.40.11/24`. Route lookups confirm that VLAN 10, 20 and 30 gateway traffic leaves via `ens3` through `192.168.40.1`; the VLAN 40 gateway is directly connected through `ens3`. The separate `ens4` interface is attached to the EVE-NG NAT network and is not the selected route for these four gateway lookups.
 
-For R03/R21, the topology provides candidate probe targets `192.168.10.11` (cross-VLAN) and `192.168.40.2` (same-VLAN core-switch SVI). These are candidate values only: configure them in the private `.env` only after confirming both targets remain reachable and suitable for the intended controlled test. Do not treat a successful route lookup as proof that the R03/R21 diagnosis has been live-tested.
+For R03/R21, use the core-switch SVIs as infrastructure probe targets: `192.168.10.2` (cross-VLAN from the monitoring server) and `192.168.40.2` (same-VLAN reference). The supplied lab evidence confirms these SVI addresses and VLAN assignments, while live ICMP reachability still needs a controlled test. The `.env.example` shows these topology-based values; copy them into the private `.env` only after confirming both SVIs respond to ICMP. Do not treat a successful route lookup as proof that the R03/R21 diagnosis has been live-tested.
 
 
 ## Monitoring Logs pagination and filters
