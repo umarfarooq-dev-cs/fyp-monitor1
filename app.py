@@ -752,6 +752,10 @@ def api_logs():
         where.append('d.device_name LIKE ?')
         params.append(f'%{search}%')
     if date_filter:
+        try:
+            datetime.strptime(date_filter, '%Y-%m-%d')
+        except ValueError:
+            return jsonify({'error':'Date filter must use YYYY-MM-DD format'}), 400
         where.append('date(l.timestamp)=?')
         params.append(date_filter)
     if vlan_filter:
