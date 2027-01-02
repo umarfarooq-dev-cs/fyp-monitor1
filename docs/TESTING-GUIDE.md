@@ -307,6 +307,8 @@ Expected:
 - [ ] Existing login, dashboard, faults, logs, scan and export features continue to work.
 
 
+With one request per poll, individual ICMP loss observations are 0% or 100%. R05 therefore evaluates the aggregate loss across its two-poll (four-minute) window; one lost and one successful request produces 50% aggregate loss. This preserves partial-loss detection without changing the proposal's one-request polling profile.
+
 ## Automated fault severity and duration regression
 
 The offline rule-engine suite verifies that R01 remains Critical for unreachable endpoints. Rule severities are checked against proposal Appendix C. These are synthetic rule-engine tests; they do not prove the same conditions on the live EVE-NG topology.
