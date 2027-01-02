@@ -9,6 +9,13 @@ import service_checks
 
 
 class ServiceCheckTests(unittest.TestCase):
+    def test_unconfigured_dns_and_dhcp_are_skipped_without_false_failures(self):
+        with patch.dict(os.environ, {}, clear=True):
+            results = service_checks.run_configured_checks()
+
+        self.assertEqual(results, [])
+        self.assertFalse(any(item[0] in ("DNS", "DHCP") for item in results))
+
     def test_tcp_check_records_success(self):
         with patch.dict(os.environ, {"TCP_CHECKS": "Web@192.0.2.10:8080"}, clear=True):
             with patch("service_checks.socket.create_connection") as connect:
