@@ -396,7 +396,7 @@ if (elements.settingsBrowserRefresh.value !== '30' ||
                 text = re.sub(r'\s+', ' ', text).strip()
                 result.append(text)
             return result
-        expected = ["Dashboard", "Network Map", "Devices", "Faults", "Reports", "Evaluation", "Analytics", "Service Checks", "Logs", "Settings", "Logout"]
+        expected = ["Dashboard", "Network Map", "Devices", "Faults", "Reports", "Logs", "Evaluation", "Analytics", "Service Checks", "Settings", "Logout"]
         self.assertEqual(labels(dashboard), expected)
         self.assertEqual(labels(section), expected)
         self.assertIn("@media(max-width:850px)", dashboard)
