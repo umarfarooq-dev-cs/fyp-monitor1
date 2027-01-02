@@ -131,7 +131,7 @@
 </section>
 <section class="panel">
  <div class="panel-head"><h2>Controlled EVE-NG Evaluation Test</h2><span class="pill">Ground-truth based</span></div>
- <p class="muted">Select a device and the state you will deliberately configure in EVE-NG. Start the test, apply that state, allow the monitoring poll to run, then complete the test. Results are calculated from recorded fault detections—not invented metrics.</p>
+ <p class="muted">Start only when the selected device is Online and has no active fault. Apply the expected state in EVE-NG and wait for a complete post-start monitoring poll. For an Offline test, also allow the rule's persistence window to elapse and wait for its fault to appear before completing. Results use recorded fault detections—not invented metrics.</p>
  {% if user.role == 'admin' %}
  <div class="toolbar">
   <label for="evalDevice">Test device</label><select id="evalDevice"><option value="">Loading devices…</option></select>
