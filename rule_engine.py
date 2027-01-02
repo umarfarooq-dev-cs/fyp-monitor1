@@ -46,7 +46,13 @@ RULES = {
 
 def _record(conn, rule_id, device_id, evidence, state, severity=None):
     cur=conn.cursor()
-    cur.execute("SELECT fault_id FROM faults WHERE device_id=? AND rule_id=? AND status IN ('open','acknowledged')",(device_id,rule_id))
+    # R02 is a shared gateway diagnosis. A verified Resolve may relabel an
+    # endpoint fault as R02 while retaining its original device association.
+    # Search by rule identity so the next monitor poll cannot create a duplicate.
+    if rule_id == 'R02':
+        cur.execute("SELECT fault_id FROM faults WHERE rule_id=? AND status IN ('open','acknowledged')",(rule_id,))
+    else:
+        cur.execute("SELECT fault_id FROM faults WHERE device_id=? AND rule_id=? AND status IN ('open','acknowledged')",(device_id,rule_id))
     if cur.fetchone():
         return False
     name, default_sev, category, cause, action, verify=RULES[rule_id]
@@ -73,15 +79,26 @@ def _record(conn, rule_id, device_id, evidence, state, severity=None):
 
 def _resolve(conn, rule_id, device_id, evidence='Condition returned to normal'):
     cur=conn.cursor()
-    cur.execute("UPDATE faults SET status='resolved',resolved_at=CURRENT_TIMESTAMP WHERE device_id=? AND rule_id=? AND status IN ('open','acknowledged')",(device_id,rule_id))
+    # R02 is a shared gateway diagnosis and may retain an affected endpoint's
+    # device_id after verified Resolve. Resolve it by rule identity.
+    if rule_id == 'R02':
+        existing = cur.execute(
+            "SELECT device_id FROM faults WHERE rule_id=? AND status IN ('open','acknowledged') ORDER BY detected_at LIMIT 1",
+            (rule_id,)
+        ).fetchone()
+        history_device_id = int(existing[0]) if existing else device_id
+        cur.execute("UPDATE faults SET status='resolved',resolved_at=CURRENT_TIMESTAMP WHERE rule_id=? AND status IN ('open','acknowledged')",(rule_id,))
+    else:
+        history_device_id = device_id
+        cur.execute("UPDATE faults SET status='resolved',resolved_at=CURRENT_TIMESTAMP WHERE device_id=? AND rule_id=? AND status IN ('open','acknowledged')",(device_id,rule_id))
     if cur.rowcount:
-        cur.execute('INSERT INTO rule_firings(rule_id,device_id,result,details) VALUES (?,?,?,?)',(rule_id,device_id,'not_fired',evidence))
-        cur.execute('INSERT INTO fault_history(device_id,severity,message,event_type) VALUES (?,\'Info\',?,\'Fault Resolved\')',
-                    (device_id, f'Fault {rule_id} resolved - {evidence}'))
+        cur.execute('INSERT INTO rule_firings(rule_id,device_id,result,details) VALUES (?,?,?,?)',(rule_id,history_device_id,'not_fired',evidence))
+        cur.execute('INSERT INTO fault_history(device_id,severity,message,event_type) VALUES (?,\\'Info\\',?,\\'Fault Resolved\\')',
+                    (history_device_id, f'Fault {rule_id} resolved - {evidence}'))
         if rule_id == 'R01':
             cur.execute("""INSERT INTO fault_history(device_id,severity,message,event_type)
                            VALUES (?, 'Info', ?, 'Device Recovered')""",
-                        (device_id, f'Device recovered after R01: {evidence}'))
+                        (history_device_id, f'Device recovered after R01: {evidence}'))
 
 def _suppress(conn, rule_id, device_id, evidence):
     """Close a lower-priority diagnosis when a confirmed parent correlation supersedes it."""
