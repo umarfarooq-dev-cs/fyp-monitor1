@@ -1376,7 +1376,7 @@ class FlaskSmokeTests(unittest.TestCase):
 
             pdf = client.get(f"/api/report.pdf?start_date={date_value}&end_date={date_value}")
             self.assertEqual(pdf.status_code,200)
-            self.assertIn(b"Network Health: 6/11 devices online (54.5%)",pdf.data)
+            self.assertIn(b"Network Health: 6/11 devices online \\(54.5%\\)",pdf.data)
             self.assertIn(b"Availability: 54.5%",pdf.data)
             self.assertIn(b"Average Latency: 2.35 ms",pdf.data)
             self.assertIn(b"Packet Loss: 29.4%",pdf.data)
