@@ -356,3 +356,11 @@ class DeviceConfirmationStateTests(unittest.TestCase):
         samples = [{'device_id':2,'ip':ip,'up':False} for ip in ips]
         state = {'2:'+ip:{'down_count':3} for ip in ips}
         self.assertEqual(monitor_db.derive_device_status(samples,state),'DOWN')
+
+
+class ExampleConfigurationTests(unittest.TestCase):
+    def test_unverified_cross_vlan_probes_are_disabled_by_default(self):
+        from pathlib import Path
+        example = (Path(__file__).resolve().parents[1] / ".env.example").read_text(encoding="utf-8")
+        self.assertRegex(example, r"(?m)^INTER_VLAN_PROBE=\\s*$")
+        self.assertRegex(example, r"(?m)^INTRA_VLAN_PROBE=\\s*$")
