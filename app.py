@@ -770,7 +770,7 @@ def api_graph():
                      THEN ROUND(SUM(latency_total)/SUM(latency_samples),2)
                      ELSE NULL END AS latency,
                 CASE WHEN SUM(sent)>0
-                     THEN ROUND((SUM(sent)-SUM(received))*100.0/SUM(sent),2)
+                     THEN ROUND((SUM(sent)-SUM(received))*100.0/SUM(sent),1)
                      ELSE NULL END AS packet_loss,
                 SUM(is_up) AS online,COUNT(*) AS total
             FROM device_minute GROUP BY time ORDER BY time''',(cutoff,)).fetchall()
@@ -787,15 +787,15 @@ def api_graph():
                      ELSE AVG(avg_latency_ms) END,2) AS latency,
                 CASE WHEN SUM(COALESCE(device_sent_count,0))>0
                      THEN ROUND((SUM(COALESCE(device_sent_count,0))-SUM(COALESCE(device_received_count,0)))*100.0/
-                          SUM(COALESCE(device_sent_count,0)),2)
+                          SUM(COALESCE(device_sent_count,0)),1)
                      WHEN SUM(COALESCE(sent_count,0))>0
                      THEN ROUND((SUM(COALESCE(sent_count,0))-SUM(COALESCE(received_count,0)))*100.0/
-                          SUM(COALESCE(sent_count,0)),2)
+                          SUM(COALESCE(sent_count,0)),1)
                      WHEN SUM(COALESCE(device_packet_loss_samples,0))>0
-                     THEN ROUND(SUM(COALESCE(device_packet_loss_total,0))/SUM(device_packet_loss_samples),2)
+                     THEN ROUND(SUM(COALESCE(device_packet_loss_total,0))/SUM(device_packet_loss_samples),1)
                      WHEN SUM(COALESCE(packet_loss_samples,0))>0
-                     THEN ROUND(SUM(COALESCE(packet_loss_total,0))/SUM(packet_loss_samples),2)
-                     ELSE ROUND(MAX(max_packet_loss),2) END AS packet_loss,
+                     THEN ROUND(SUM(COALESCE(packet_loss_total,0))/SUM(packet_loss_samples),1)
+                     ELSE ROUND(MAX(max_packet_loss),1) END AS packet_loss,
                 CASE WHEN SUM(COALESCE(device_sample_count,0))>0
                      THEN ROUND(SUM(COALESCE(device_up_count,0))*100.0/SUM(device_sample_count),1)
                      WHEN SUM(COALESCE(up_count,0)+COALESCE(down_count,0))>0
