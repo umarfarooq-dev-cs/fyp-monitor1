@@ -1388,6 +1388,33 @@ class FlaskSmokeTests(unittest.TestCase):
                     [(status,last_checked,device_id) for device_id,status,last_checked in original_states],
                 )
 
+    def test_unknown_device_status_is_not_mapped_to_offline(self):
+        client = app.test_client()
+        with client.session_transaction() as session:
+            session["user_id"] = 999
+            session["username"] = "unknown-status-test"
+            session["role"] = "admin"
+        with sqlite3.connect(DB_PATH) as conn:
+            original = conn.execute(
+                "SELECT status,last_checked_at FROM devices WHERE device_id=1"
+            ).fetchone()
+            conn.execute(
+                "UPDATE devices SET status='UNKNOWN',last_checked_at=NULL WHERE device_id=1"
+            )
+        try:
+            response = client.get("/api/devices")
+            self.assertEqual(response.status_code, 200)
+            device = next(item for item in response.get_json() if item["id"] == 1)
+            self.assertEqual(device["status"], "UNKNOWN")
+            self.assertEqual(device["display_status"], "UNKNOWN")
+            self.assertEqual(device["display_status_label"], "Unknown")
+            self.assertEqual(device["status_label"], "Unknown")
+        finally:
+            with sqlite3.connect(DB_PATH) as conn:
+                conn.execute(
+                    "UPDATE devices SET status=?,last_checked_at=? WHERE device_id=1",
+                    original,
+                )
 
 
 if __name__ == "__main__":
