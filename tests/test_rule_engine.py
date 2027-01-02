@@ -1589,6 +1589,7 @@ def test_r08_r22_mixed_down_and_error_do_not_count_as_network_failure():
         ('HTTP','http://192.168.40.11/health','DOWN',10,'HTTP connection failed'),
         ('HTTP','http://Server-PC/status','ERROR',0,'local configuration/tool error'),
         ('TCP','192.168.40.11:80','DOWN',10,'connection refused'),
+        ('TCP','192.168.40.11:80','ERROR',0,'local configuration/tool error'),
         ('TCP','192.168.40.11:8080','ERROR',0,'local configuration/tool error'),
     ]
     for _ in range(3):
