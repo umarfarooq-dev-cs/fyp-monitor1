@@ -156,6 +156,13 @@ class DashboardTemplateTests(unittest.TestCase):
         self.assertNotIn("JSON.stringify(currentFaults", source)
         self.assertNotIn("JSON.stringify(d,null,2)", source)
 
+    def test_device_management_explains_safe_delete_and_preserved_history(self):
+        source = SECTION_TEMPLATE.read_text(encoding="utf-8")
+        self.assertIn("deleteDevice(", source)
+        self.assertIn("Permanently delete this custom device?", source)
+        self.assertIn("Devices with history must be deactivated.", source)
+        self.assertIn("d.can_delete", source)
+
     def test_vlan_cards_label_endpoint_counts_separately_from_infrastructure(self):
         source = TEMPLATE.read_text(encoding="utf-8")
         self.assertIn("const endpointLabel=v===40?'Server endpoints':'PCs'", source)
