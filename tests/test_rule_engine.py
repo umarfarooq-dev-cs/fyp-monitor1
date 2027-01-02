@@ -1473,3 +1473,52 @@ test_r16_missing_arp_poll_breaks_duplicate_ip_history()
 test_r17_missing_dns_poll_breaks_failure_streak()
 test_r19_missing_cpu_poll_breaks_high_cpu_streak()
 test_r20_missing_interface_poll_breaks_flapping_history()
+
+
+def test_r21_requires_three_consecutive_slow_cross_vlan_measurements_and_recovers():
+    c=sqlite3.connect(':memory:'); c.execute('PRAGMA foreign_keys=ON')
+    c.executescript(schema); c.executescript(seed); _insert_rule_test_devices(c)
+    samples=_canonical_endpoint_samples()
+    gateways={'10':True,'20':True,'30':True,'40':True}; state={}
+    slow={'reachable':True,'inter_latency':250,'intra_latency':10}
+    evaluate_rules(c,samples,gateways,state,cross_vlan=slow)
+    evaluate_rules(c,samples,gateways,state,cross_vlan=slow)
+    active=c.execute("SELECT COUNT(*) FROM faults WHERE rule_id='R21' AND status IN ('open','acknowledged')").fetchone()[0]
+    if active:
+        raise AssertionError('R21 must wait for three consecutive slow measurements')
+    evaluate_rules(c,samples,gateways,state,cross_vlan=slow)
+    active=c.execute("SELECT COUNT(*) FROM faults WHERE rule_id='R21' AND status IN ('open','acknowledged')").fetchone()[0]
+    if active!=1:
+        raise AssertionError('R21 should fire on the third consecutive slow measurement')
+    healthy={'reachable':True,'inter_latency':80,'intra_latency':10}
+    evaluate_rules(c,samples,gateways,state,cross_vlan=healthy)
+    resolved=c.execute("SELECT COUNT(*) FROM faults WHERE rule_id='R21' AND status='resolved'").fetchone()[0]
+    if resolved!=1:
+        raise AssertionError('R21 should resolve when inter-VLAN latency returns below threshold')
+    print('R21 three-poll threshold and recovery: PASS')
+
+
+def test_r21_missing_measurement_or_unhealthy_gateways_breaks_streak():
+    c=sqlite3.connect(':memory:'); c.execute('PRAGMA foreign_keys=ON')
+    c.executescript(schema); c.executescript(seed); _insert_rule_test_devices(c)
+    samples=_canonical_endpoint_samples()
+    gateways={'10':True,'20':True,'30':True,'40':True}; state={}
+    slow={'reachable':True,'inter_latency':250,'intra_latency':10}
+    evaluate_rules(c,samples,gateways,state,cross_vlan=slow)
+    evaluate_rules(c,samples,gateways,state,cross_vlan={'reachable':True,'inter_latency':None,'intra_latency':10})
+    evaluate_rules(c,samples,gateways,state,cross_vlan=slow)
+    evaluate_rules(c,samples,gateways,state,cross_vlan=slow)
+    active=c.execute("SELECT COUNT(*) FROM faults WHERE rule_id='R21' AND status IN ('open','acknowledged')").fetchone()[0]
+    if active:
+        raise AssertionError('Missing latency data must break the R21 consecutive-poll streak')
+    unhealthy=dict(gateways); unhealthy['20']=False
+    evaluate_rules(c,samples,unhealthy,state,cross_vlan=slow)
+    evaluate_rules(c,samples,gateways,state,cross_vlan=slow)
+    active=c.execute("SELECT COUNT(*) FROM faults WHERE rule_id='R21' AND status IN ('open','acknowledged')").fetchone()[0]
+    if active:
+        raise AssertionError('An unhealthy gateway poll must break the R21 streak')
+    print('R21 missing-data and gateway-prerequisite resets: PASS')
+
+
+test_r21_requires_three_consecutive_slow_cross_vlan_measurements_and_recovers()
+test_r21_missing_measurement_or_unhealthy_gateways_breaks_streak()
