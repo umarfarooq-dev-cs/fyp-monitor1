@@ -1310,7 +1310,8 @@ class FlaskSmokeTests(unittest.TestCase):
             page = client.get(f"/fault/{fault_id}")
             self.assertEqual(page.status_code, 200)
             self.assertIn(b"Recent Device History", page.data)
-            self.assertIn(b"Gateway Status:</b> Online", page.data)
+            self.assertIn(b"Gateway checks:", page.data)
+            self.assertIn(b"192.168.20.1", page.data)
         finally:
             with sqlite3.connect(DB_PATH) as conn:
                 conn.execute("DELETE FROM faults WHERE evidence='detail evidence'")
