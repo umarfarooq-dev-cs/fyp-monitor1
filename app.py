@@ -927,14 +927,19 @@ def api_service_checks():
                 else:
                     item['host_label'] = target or '—'
             elif check_type == 'HTTP':
-                parsed = urlsplit(target)
-                item['host_label'] = parsed.hostname or '—'
                 try:
+                    parsed = urlsplit(target)
+                    host = parsed.hostname
                     configured_port = parsed.port
                 except ValueError:
+                    host = None
                     configured_port = None
-                default_port = 443 if parsed.scheme.lower() == 'https' else 80
-                item['port_label'] = str(configured_port or default_port) if parsed.hostname else '—'
+                    item['host_label'] = 'Invalid target'
+                    item['port_label'] = 'Invalid'
+                else:
+                    item['host_label'] = host or '—'
+                    default_port = 443 if parsed.scheme.lower() == 'https' else 80
+                    item['port_label'] = str(configured_port or default_port) if host else '—'
             elif check_type == 'DNS':
                 item['host_label'] = target.split(' -> ', 1)[0].strip() or '—'
                 item['port_label'] = '53/UDP'
