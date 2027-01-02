@@ -375,10 +375,13 @@ def evaluate_rules(conn, samples, gateways, state, service_results=(), arp_map=N
         matching_web_checks=[(typ,t,st) for typ,t,st,*_ in service_results
                              if typ in ('HTTP','TCP') and matches_web_target(typ,t)]
         http_down=any(st == 'DOWN' for _,_,st in matching_web_checks)
+        web_check_inconclusive=any(st not in ('UP','DOWN') for _,_,st in matching_web_checks)
         tcp80_checks=[(typ,target,status) for typ,target,status in matching_web_checks
                       if typ=='TCP' and target.rsplit(':',1)[-1].strip()== '80']
         tcp80_down=any(status=='DOWN' for _,_,status in tcp80_checks)
-        if http_down:
+        if web_check_inconclusive:
+            state.setdefault(key,{'count':0})['count']=0
+        elif http_down:
             p=state.setdefault(key,{'count':0}); p['count']+=1
             if p['count']>=2:
                 _record(conn,'R08',s['device_id'],f"Configured HTTP/TCP port 80 check failed for reachable host {s['ip']}",state)
@@ -390,7 +393,9 @@ def evaluate_rules(conn, samples, gateways, state, service_results=(), arp_map=N
             state.setdefault(key,{'count':0})['count']=0
         # R22 is the specific TCP/80 case: ICMP must be fully healthy (0% loss).
         r22_key='R22:'+str(s['ip'])
-        if tcp80_down and float(s.get('loss') or 0)==0:
+        if any(status not in ('UP','DOWN') for _,_,status in tcp80_checks):
+            state.setdefault(r22_key,{'count':0})['count']=0
+        elif tcp80_down and float(s.get('loss') or 0)==0:
             p=state.setdefault(r22_key,{'count':0}); p['count']+=1
             if p['count']>=2:
                 _record(conn,'R22',s['device_id'],f"ICMP succeeds with 0% loss for {s['ip']} but TCP port 80 connection fails",state)
