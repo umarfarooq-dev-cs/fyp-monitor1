@@ -59,7 +59,7 @@ The monitoring process is installed on a separate server. The web dashboard read
 
 - Poll interval: 120 seconds.
 - ICMP requests: 10 per target per 120-second poll, providing 10% loss resolution for R05.
-- The baseline lab contains 17 ping targets across 11 monitored logical devices; the monitoring server is separate.
+- The baseline inventory contains 17 ping targets across 11 logical devices. In the current lab, the Linux monitoring host also represents Server-PC (192.168.40.11), so that target is self-ping and its very low latency is not representative of a remote server. Server-PC is planned to move to a separate small machine later; update the target only during that planned topology change. Mobile/bridged connectivity is outside the current code scope.
 - Seeded R01–R25 severity metadata follows Appendix C; confirmed R01 endpoint incidents use impact tiers (one PC Minor, multiple PCs Major, server Critical), and R07 core-switch incidents are Critical at runtime. R26 onward is a separate extension set. R06 additionally requires explicit DOWN telemetry for a router e0/0.x subinterface, not gateway reachability alone.
 - Ten ICMP requests per target provide 10% packet-loss resolution per poll. R05 fires when measured loss is >5% and <100% for two consecutive polls; 100% loss remains eligible for R01's three-poll outage rule, not R05. The final proposal should be updated to document this measurement profile.
 
