@@ -330,6 +330,10 @@ def api_overview():
         with get_db() as conn:
             total = conn.execute('SELECT COUNT(*) FROM devices WHERE COALESCE(is_active,1)=1').fetchone()[0]
             online = conn.execute("SELECT COUNT(*) FROM devices WHERE COALESCE(is_active,1)=1 AND UPPER(status) IN ('UP','ONLINE','ON')").fetchone()[0]
+            confirming = conn.execute("SELECT COUNT(*) FROM devices WHERE COALESCE(is_active,1)=1 AND UPPER(status)='CONFIRMING'").fetchone()[0]
+            degraded = conn.execute("SELECT COUNT(*) FROM devices WHERE COALESCE(is_active,1)=1 AND UPPER(status)='DEGRADED'").fetchone()[0]
+            offline = conn.execute("SELECT COUNT(*) FROM devices WHERE COALESCE(is_active,1)=1 AND UPPER(status) IN ('DOWN','OFFLINE','FAULT','OFF')").fetchone()[0]
+            unknown = max(total-online-confirming-degraded-offline,0)
             active_targets = conn.execute("SELECT COALESCE(SUM(CASE WHEN device_type IN ('router','core_switch') THEN 4 ELSE 1 END),0) FROM devices WHERE COALESCE(is_active,1)=1").fetchone()[0]
             critical = conn.execute("SELECT COUNT(*) FROM faults f LEFT JOIN rules r ON f.rule_id=r.rule_id WHERE f.status IN ('open','acknowledged') AND COALESCE(f.severity,r.severity)='Critical'").fetchone()[0]
             warning = conn.execute("SELECT COUNT(*) FROM faults f LEFT JOIN rules r ON f.rule_id=r.rule_id WHERE f.status IN ('open','acknowledged') AND COALESCE(f.severity,r.severity) IN ('Major','Minor','Warning')").fetchone()[0]
@@ -374,7 +378,7 @@ def api_overview():
                                  WHEN avg_latency_ms IS NOT NULL THEN COALESCE(up_count,0) ELSE 0 END)
                         FROM metrics_hourly''').fetchone()
                     avg = legacy_hourly[0] / legacy_hourly[1] if legacy_hourly[1] else None
-            return jsonify({'total': total, 'online': online, 'offline': max(total-online, 0),
+            return jsonify({'total': total, 'online': online, 'offline': offline, 'confirming': confirming, 'degraded': degraded, 'unknown': unknown,
                             'ping_targets': int(active_targets), 'health': round(online / total * 100, 1) if total else 0,
                             'critical': critical, 'warning': warning, 'open_faults': active,
                             'active_faults': active, 'resolved_faults': resolved,
@@ -440,7 +444,12 @@ def api_devices():
                     else ('History retained' if has_history else '')
                 )
                 status = str(d.get('status') or 'UNKNOWN').upper()
-                d['status'] = 'UP' if status in ('UP','ONLINE','ON') else ('DOWN' if status in ('DOWN','FAULT','OFF') else 'UNKNOWN')
+                d['status'] = (
+                    'UP' if status in ('UP','ONLINE','ON') else
+                    ('DOWN' if status in ('DOWN','FAULT','OFF') else
+                     ('CONFIRMING' if status in ('CONFIRMING','PENDING') else
+                      ('DEGRADED' if status in ('DEGRADED','PARTIAL') else 'UNKNOWN')))
+                )
                 d['device_type_label'] = {'pc':'Workstation','router':'Router','core_switch':'Core Switch','server':'Server'}.get(str(d.get('device_type') or '').lower(), 'Network Device')
                 if not d['is_active']:
                     d['display_status'] = 'PAUSED'
@@ -455,6 +464,14 @@ def api_devices():
                     d['display_status'] = 'FAULT' if active else 'OFF'
                     d['display_status_label'] = 'Fault' if active else 'Offline'
                     d['status_label'] = 'Offline'
+                elif d['status'] == 'CONFIRMING':
+                    d['display_status'] = 'CONFIRMING'
+                    d['display_status_label'] = 'Confirming · retrying'
+                    d['status_label'] = 'Confirming'
+                elif d['status'] == 'DEGRADED':
+                    d['display_status'] = 'DEGRADED'
+                    d['display_status_label'] = 'Degraded'
+                    d['status_label'] = 'Degraded'
                 else:
                     d['display_status'] = 'OFF'
                     d['display_status_label'] = 'Unknown'
