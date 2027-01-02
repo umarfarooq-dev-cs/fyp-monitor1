@@ -145,13 +145,16 @@ Expected:
 Only perform this test when a service check has been deliberately configured for an authorized lab service. For DHCP, configure the server plus the monitoring host's own IPv4 address and MAC address (DHCP_SERVER, DHCP_CLIENT_IP, DHCP_CLIENT_MAC). The monitor sends DHCPINFORM rather than DHCPREQUEST.
 
 1. Open Service Checks.
-2. Review the configured target, status, response time and last checked time.
+2. Review service type, configured target, parsed IP/host, port, status, response time, last checked time and diagnostic details.
 3. Use Refresh Checks as an administrator when an immediate scan is required.
 
 Expected:
+- TCP rows expose the configured host and port; HTTP/HTTPS rows expose the URL host and explicit/default port.
+- DNS, DHCP and SNMP rows show their configured host and conventional service port label (53/UDP, 67/UDP and 161/UDP respectively). These labels describe the service port; they do not prove that the service is enabled.
 - Configured checks produce readable Online, Unavailable or Check error results.
-- Unconfigured checks do not create fabricated results.
-- The interface shows a clear empty state when there are no configured results.
+- Unconfigured checks do not create fabricated results; the empty state explicitly explains that ICMP monitoring continues independently.
+- Response times use two decimal places, and missing measurements display a dash.
+- Synthetic API tests verify host/port extraction and formatting. Actual service availability still requires a live lab test.
 
 ## Test 9 — Evaluation mode
 
