@@ -153,11 +153,12 @@ Expected:
 ## Test 9 — Evaluation mode
 
 1. Open Evaluation as an administrator.
-2. Select a device and expected state.
-3. Start the controlled test.
-4. Apply the matching state in EVE-NG.
-5. Wait for the server poll and fault-confirmation cycle.
+2. Select a device that is currently Online and has no open or acknowledged fault.
+3. Start the controlled test, then apply the selected state in EVE-NG.
+4. Wait for a complete monitoring sample recorded after the test started.
+5. For an Offline test, allow the applicable rule's persistence window to elapse and wait for the matching expected-rule fault to appear.
 6. Complete the test and review the outcome.
+7. A pre-existing fault, unrelated rule firing, or missing post-start monitoring sample must not be counted as a valid detection.
 
 Expected outcomes:
 - TP: fault expected and detected.
