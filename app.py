@@ -156,6 +156,14 @@ def user_count():
     except sqlite3.Error:
         return 0
 
+def valid_iso_date(value):
+    """Accept only canonical YYYY-MM-DD dates, not permissive strptime variants."""
+    try:
+        return datetime.strptime(value, '%Y-%m-%d').strftime('%Y-%m-%d') == value
+    except (TypeError, ValueError):
+        return False
+
+
 def safe_next_url(target):
     """Allow only local relative redirects after login."""
     if not target:
@@ -752,9 +760,7 @@ def api_logs():
         where.append('d.device_name LIKE ?')
         params.append(f'%{search}%')
     if date_filter:
-        try:
-            datetime.strptime(date_filter, '%Y-%m-%d')
-        except ValueError:
+        if not valid_iso_date(date_filter):
             return jsonify({'error':'Date filter must use YYYY-MM-DD format'}), 400
         where.append('date(l.timestamp)=?')
         params.append(date_filter)
@@ -1043,12 +1049,8 @@ def api_scan():
 def report_pdf():
     start_date = request.args.get('start_date', '').strip()
     end_date = request.args.get('end_date', '').strip()
-    try:
-        if start_date:
-            datetime.strptime(start_date, '%Y-%m-%d')
-        if end_date:
-            datetime.strptime(end_date, '%Y-%m-%d')
-    except ValueError:
+    if ((start_date and not valid_iso_date(start_date)) or
+            (end_date and not valid_iso_date(end_date))):
         return jsonify({'error': 'Dates must use YYYY-MM-DD format'}), 400
     if start_date and end_date and start_date > end_date:
         return jsonify({'error': 'Start date must be on or before end date'}), 400
