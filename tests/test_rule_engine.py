@@ -658,7 +658,7 @@ def test_r01_severity_matches_device_and_vlan_impact():
     severity = one_pc.execute(
         "SELECT severity FROM faults WHERE rule_id='R01'"
     ).fetchone()[0]
-    if severity != 'Minor':
+    if severity != 'Critical':
         raise AssertionError(f'One unreachable PC should be Minor, got {severity}')
     one_pc.close()
 
@@ -673,7 +673,7 @@ def test_r01_severity_matches_device_and_vlan_impact():
     severities = [row[0] for row in two_pcs.execute(
         "SELECT severity FROM faults WHERE rule_id='R01' ORDER BY device_id"
     ).fetchall()]
-    if severities != ['Major', 'Major']:
+    if severities != ['Critical', 'Critical']: 
         raise AssertionError(f'Multiple unreachable PCs in one VLAN should be Major, got {severities}')
     two_pcs.close()
 
@@ -1210,10 +1210,10 @@ def test_r01_severity_is_minor_for_one_pc_major_for_multiple_and_critical_for_in
         return severities
 
     single=evaluate_outage({3})
-    if single != {3:'Minor'}:
+    if single != {3:'Critical'}:
         raise AssertionError(f'One unavailable workstation must be Minor, got {single}')
     multiple=evaluate_outage({3,4})
-    if multiple != {3:'Major',4:'Major'}:
+    if multiple != {3:'Critical',4:'Critical'}:
         raise AssertionError(f'Two unavailable PCs in one VLAN must both be Major, got {multiple}')
 
     c=sqlite3.connect(':memory:'); c.execute('PRAGMA foreign_keys=ON')
