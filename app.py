@@ -1345,33 +1345,43 @@ def export_csv():
     ])
     with get_db() as conn:
         rows = conn.execute('''
-            SELECT d.device_name, d.ip_address, d.device_type, d.vlan_id, d.status, d.is_active,
-                CASE WHEN d.last_checked_at IS NOT NULL THEN
-                    (SELECT CASE
-                        WHEN COALESCE(mh.device_latency_samples,0)>0
-                        THEN mh.device_latency_total_ms/mh.device_latency_samples
-                        WHEN COALESCE(mh.latency_samples,0)>0
-                        THEN mh.latency_total_ms/mh.latency_samples
-                        ELSE mh.avg_latency_ms END
-                     FROM metrics_hourly mh WHERE mh.device_id=d.device_id
-                     ORDER BY mh.hour_start DESC LIMIT 1)
-                    ELSE NULL END AS latency_ms,
-                CASE WHEN d.last_checked_at IS NOT NULL THEN
-                    (SELECT CASE
-                        WHEN COALESCE(mh.device_sent_count,0)>0
-                        THEN (mh.device_sent_count-mh.device_received_count)*100.0/mh.device_sent_count
-                        WHEN COALESCE(mh.sent_count,0)>0
-                        THEN (mh.sent_count-mh.received_count)*100.0/mh.sent_count
-                        WHEN COALESCE(mh.device_packet_loss_samples,0)>0
-                        THEN mh.device_packet_loss_total/mh.device_packet_loss_samples
-                        WHEN COALESCE(mh.packet_loss_samples,0)>0
-                        THEN mh.packet_loss_total/mh.packet_loss_samples
-                        ELSE mh.max_packet_loss END
-                     FROM metrics_hourly mh WHERE mh.device_id=d.device_id
-                     ORDER BY mh.hour_start DESC LIMIT 1)
-                    ELSE NULL END AS packet_loss,
-                d.last_checked_at AS last_checked
-            FROM devices d ORDER BY d.device_id
+            WITH latest_poll AS (
+                SELECT l.device_id,
+                    MAX(strftime('%Y-%m-%d %H:%M:00',l.timestamp)) AS poll_minute
+                FROM monitoring_logs l
+                JOIN devices d ON d.device_id=l.device_id
+                WHERE COALESCE(d.is_active,1)=1
+                GROUP BY l.device_id
+            ),
+            poll_metrics AS (
+                SELECT l.device_id,
+                    COUNT(DISTINCT l.ip_address) AS target_count,
+                    SUM(COALESCE(l.sent_count,0)) AS sent_count,
+                    SUM(COALESCE(l.received_count,0)) AS received_count,
+                    SUM(CASE WHEN l.latency_ms IS NOT NULL AND COALESCE(l.received_count,0)>0
+                             THEN l.latency_ms*l.received_count ELSE 0 END) AS latency_total,
+                    SUM(CASE WHEN l.latency_ms IS NOT NULL AND COALESCE(l.received_count,0)>0
+                             THEN l.received_count ELSE 0 END) AS latency_samples,
+                    MAX(l.timestamp) AS last_checked
+                FROM monitoring_logs l
+                JOIN latest_poll p ON p.device_id=l.device_id
+                    AND strftime('%Y-%m-%d %H:%M:00',l.timestamp)=p.poll_minute
+                GROUP BY l.device_id
+            )
+            SELECT d.device_name,d.ip_address,d.device_type,d.vlan_id,d.status,d.is_active,
+                CASE WHEN p.target_count >= CASE
+                          WHEN d.device_type IN ('router','core_switch') THEN 4 ELSE 1 END
+                          AND p.latency_samples>0
+                     THEN p.latency_total/p.latency_samples ELSE NULL END AS latency_ms,
+                CASE WHEN p.target_count >= CASE
+                          WHEN d.device_type IN ('router','core_switch') THEN 4 ELSE 1 END
+                          AND p.sent_count>0
+                     THEN (p.sent_count-p.received_count)*100.0/p.sent_count
+                     ELSE NULL END AS packet_loss,
+                COALESCE(p.last_checked,d.last_checked_at) AS last_checked
+            FROM devices d
+            LEFT JOIN poll_metrics p ON p.device_id=d.device_id
+            ORDER BY d.device_id
         ''').fetchall()
         for row in rows:
             raw_status = str(row['status'] or '').upper()
