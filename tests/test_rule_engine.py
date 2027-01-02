@@ -658,7 +658,7 @@ def test_optional_telemetry_with_invalid_values_does_not_crash_or_clear_faults()
 test_optional_telemetry_with_invalid_values_does_not_crash_or_clear_faults()
 
 
-def test_r01_severity_matches_proposal_critical_tier():
+def test_r01_severity_uses_incident_impact_tiers():
     def setup():
         conn = sqlite3.connect(':memory:')
         conn.execute('PRAGMA foreign_keys=ON')
@@ -668,21 +668,24 @@ def test_r01_severity_matches_proposal_critical_tier():
         return conn
 
     gateways = {'10': True, '20': True, '30': True, '40': True}
-
-    one_pc = setup()
     sample = {
         'device_id': 3, 'name': 'Admin-PC1', 'ip': '192.168.10.11',
         'device_type': 'pc', 'vlan': 10, 'up': False, 'status': 'DOWN',
         'latency': None, 'loss': 100, 'gateway_up': True,
     }
+
+    one_pc = setup()
     state = {}
     for _ in range(3):
         evaluate_rules(one_pc, [sample], gateways, state)
-    severity = one_pc.execute(
-        "SELECT severity FROM faults WHERE rule_id='R01'"
-    ).fetchone()[0]
-    if severity != 'Critical':
-        raise AssertionError(f'One unreachable PC must follow proposal Critical severity, got {severity}')
+    row = one_pc.execute(
+        "SELECT severity FROM faults WHERE rule_id='R01' AND device_id=3"
+    ).fetchone()
+    history = one_pc.execute(
+        "SELECT severity FROM fault_history WHERE event_type='Fault Detected'"
+    ).fetchone()
+    if not row or row[0] != 'Minor' or not history or history[0] != 'Minor':
+        raise AssertionError(f'One unreachable PC must be Minor in fault and history, got {row}, {history}')
     one_pc.close()
 
     two_pcs = setup()
@@ -696,26 +699,42 @@ def test_r01_severity_matches_proposal_critical_tier():
     severities = [row[0] for row in two_pcs.execute(
         "SELECT severity FROM faults WHERE rule_id='R01' ORDER BY device_id"
     ).fetchall()]
-    if severities != ['Critical', 'Critical']: 
-        raise AssertionError(f'Multiple unreachable PCs must remain proposal Critical, got {severities}')
+    if severities != ['Major', 'Major']:
+        raise AssertionError(f'Multiple unreachable PCs must be Major, got {severities}')
     two_pcs.close()
 
-    infrastructure = setup()
-    server = dict(sample, device_id=11, name='Server-PC', ip='192.168.40.11',
-                  device_type='server', vlan=40)
+    server = setup()
+    server_sample = dict(sample, device_id=11, name='Server-PC',
+                         ip='192.168.40.11', device_type='server', vlan=40)
     state = {}
     for _ in range(3):
-        evaluate_rules(infrastructure, [server], gateways, state)
-    severity = infrastructure.execute(
-        "SELECT severity FROM faults WHERE rule_id='R01'"
-    ).fetchone()[0]
-    if severity != 'Critical':
-        raise AssertionError(f'Server unreachability should be Critical, got {severity}')
-    infrastructure.close()
-    print('R01 proposal Critical severity across endpoint types: PASS')
+        evaluate_rules(server, [server_sample], gateways, state)
+    severity = server.execute(
+        "SELECT severity FROM faults WHERE rule_id='R01' AND device_id=11"
+    ).fetchone()
+    if not severity or severity[0] != 'Critical':
+        raise AssertionError(f'Server outage must be Critical, got {severity}')
+    server.close()
+
+    core = setup()
+    core_samples = [{
+        'device_id': 2, 'name': 'Core-Switch-SW1', 'ip': '192.168.10.2',
+        'device_type': 'core_switch', 'vlan': 10, 'up': False, 'status': 'DOWN',
+        'latency': None, 'loss': 100, 'gateway_up': True,
+    }]
+    state = {}
+    for _ in range(3):
+        evaluate_rules(core, core_samples, gateways, state)
+    severity = core.execute(
+        "SELECT severity FROM faults WHERE rule_id='R07'"
+    ).fetchone()
+    if not severity or severity[0] != 'Critical':
+        raise AssertionError(f'Core-switch outage must be Critical, got {severity}')
+    core.close()
+    print('R01 impact-based severity and Critical core-switch severity: PASS')
 
 
-test_r01_severity_matches_proposal_critical_tier()
+test_r01_severity_uses_incident_impact_tiers()
 
 def test_fault_lifecycle_event_types_are_distinct_and_idempotent():
     conn = sqlite3.connect(':memory:')
@@ -1252,51 +1271,6 @@ def test_r22_requires_zero_loss_ping_and_failed_tcp_port_80():
 test_r22_requires_zero_loss_ping_and_failed_tcp_port_80()
 
 
-def test_r01_severity_is_critical_for_all_endpoints_as_proposed():
-    def evaluate_outage(down_ids):
-        c=sqlite3.connect(':memory:'); c.execute('PRAGMA foreign_keys=ON')
-        c.executescript(schema); c.executescript(seed); _insert_rule_test_devices(c)
-        samples=_canonical_endpoint_samples()
-        for sample in samples:
-            if sample['device_id'] in down_ids:
-                sample.update(up=False,status='DOWN',latency=None,loss=100)
-        gateways={'10':True,'20':True,'30':True,'40':True}
-        state={}
-        for _ in range(3):
-            evaluate_rules(c,samples,gateways,state)
-        severities=dict(c.execute(
-            "SELECT device_id,severity FROM faults WHERE rule_id='R01' AND status='open'"
-        ).fetchall())
-        c.close()
-        return severities
-
-    single=evaluate_outage({3})
-    if single != {3:'Critical'}:
-        raise AssertionError(f'R01 must remain Critical for one unavailable workstation, got {single}')
-    multiple=evaluate_outage({3,4})
-    if multiple != {3:'Critical',4:'Critical'}:
-        raise AssertionError(f'R01 must remain Critical for multiple unavailable PCs, got {multiple}')
-
-    c=sqlite3.connect(':memory:'); c.execute('PRAGMA foreign_keys=ON')
-    c.executescript(schema); c.executescript(seed); _insert_rule_test_devices(c)
-    server_sample={
-        'device_id':11,'name':'Server-PC','ip':'192.168.40.11','device_type':'server',
-        'vlan':40,'up':False,'status':'DOWN','latency':None,'loss':100,
-        'gateway_up':True,'was_down':False,'assigned_ip':None,
-    }
-    state={}
-    for _ in range(3):
-        evaluate_rules(c,[server_sample],{'10':True,'20':True,'30':True,'40':True},state)
-    infrastructure=c.execute(
-        "SELECT severity FROM faults WHERE rule_id='R01' AND device_id=11"
-    ).fetchone()
-    if not infrastructure or infrastructure[0] != 'Critical':
-        raise AssertionError(f'Server outage must be Critical, got {infrastructure}')
-    c.close()
-    print('R01 proposal-locked Critical severity: PASS')
-
-
-test_r01_severity_is_critical_for_all_endpoints_as_proposed()
 
 
 def test_severity_policy_and_fault_history_keep_exact_tiers():
