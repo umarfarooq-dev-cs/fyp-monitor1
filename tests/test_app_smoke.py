@@ -865,7 +865,7 @@ class FlaskSmokeTests(unittest.TestCase):
         with sqlite3.connect(DB_PATH) as conn:
             saved_device_states = {
                 row[0]: row[1:] for row in conn.execute(
-                    "SELECT device_id,status,last_checked_at,is_active FROM devices WHERE device_id IN (8,9)"
+                    "SELECT device_id,status,last_checked_at,is_active FROM devices WHERE device_id IN (3,4,6,7,8,9,10)"
                 ).fetchall()
             }
         scenario_ids = []
