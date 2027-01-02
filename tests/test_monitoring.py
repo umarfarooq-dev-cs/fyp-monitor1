@@ -27,7 +27,7 @@ class PingProbeTests(unittest.TestCase):
 
     def test_ping_details_uses_ten_packet_profile_for_r05_measurement(self):
         output = (
-            "1 packets transmitted, 1 received, 0% packet loss\n"
+            "10 packets transmitted, 10 received, 0% packet loss\\n"
             "rtt min/avg/max/mdev = 9.0/11.0/13.0/1.0 ms"
         )
         with patch("monitor_db.platform.system", return_value="Linux"), patch(
@@ -41,7 +41,7 @@ class PingProbeTests(unittest.TestCase):
         self.assertEqual(result, (1, 11.0, 0.0, 10, 10))
 
     def test_ping_details_measures_ten_percent_partial_loss(self):
-        output = "10 packets transmitted, 9 received, 10% packet loss\\n"
+        output = "10 packets transmitted, 9 received, 10% packet loss"
         with patch("monitor_db.platform.system", return_value="Linux"), patch(
             "monitor_db.subprocess.run",
             return_value=CompletedProcess(args=["ping"], returncode=0, stdout=output, stderr=""),
