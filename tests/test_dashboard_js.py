@@ -276,7 +276,9 @@ class DashboardTemplateTests(unittest.TestCase):
         source = (ROOT / "templates" / "section.html").read_text(encoding="utf-8")
         self.assertIn("function browserRefreshSeconds()",source)
         self.assertIn("activeReportRange=range",source)
-        self.assertIn("setInterval(()=>{loadReport();loadGraph(activeReportRange);},browserRefreshSeconds()*1000)",source)
+        self.assertIn("api('/api/graph?range='+encodeURIComponent(range))",source)
+        self.assertIn("loadReport(b.dataset.range);loadGraph(b.dataset.range);",source)
+        self.assertIn("setInterval(()=>{loadReport(activeReportRange);loadGraph(activeReportRange);},browserRefreshSeconds()*1000)",source)
 
     def test_only_rule_specific_icmp_faults_offer_manual_resolution(self):
         dashboard = (ROOT / "templates" / "index.html").read_text(encoding="utf-8")
