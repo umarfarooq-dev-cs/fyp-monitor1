@@ -192,11 +192,7 @@ def evaluate_rules(conn, samples, gateways, state, service_results=(), arp_map=N
         full_loss = not s['up'] and float(s.get('loss') or 0) >= 100
         prev['down_streak']=prev.get('down_streak',0)+1 if full_loss and s.get('gateway_up') else 0
         prev['latency_streak']=prev.get('latency_streak',0)+1 if s.get('latency') is not None and s['latency']>200 else 0
-        prev['loss_history']=(prev.get('loss_history',[])+[float(s.get('loss') or 0)])[-2:]
-        # With the proposal's one-packet probe, a single poll is binary (0/100%).
-        # Evaluate R05 over the two-poll window so intermittent loss remains detectable.
-        two_poll_loss=(sum(prev['loss_history'])/len(prev['loss_history'])) if len(prev['loss_history'])==2 else 0
-        prev['loss_streak']=1 if len(prev['loss_history'])==2 and 5 < two_poll_loss < 100 else 0
+        prev['loss_streak']=prev.get('loss_streak',0)+1 if 5 < (s.get('loss') or 0) < 100 else 0
         prev['last']=s['status']
         if (not s['up'] and float(s.get('loss') or 0) >= 100
                 and s.get('gateway_up') and prev['down_streak']>=3
@@ -207,7 +203,7 @@ def evaluate_rules(conn, samples, gateways, state, service_results=(), arp_map=N
                     f"{s['ip']} down for {prev['down_streak']} polls while gateway is UP",
                     state)
         if prev['latency_streak']>=3: _record(conn,'R04',s['device_id'],f"Latency {s['latency']} ms > 200 ms for 3 polls",state)
-        if prev['loss_streak']>=1: _record(conn,'R05',s['device_id'],f"Two-poll packet loss average {two_poll_loss:.1f}% is > 5% and < 100%",state)
+        if prev['loss_streak']>=2: _record(conn,'R05',s['device_id'],f"Packet loss {s['loss']}% for 2 polls",state)
         if (s['device_type'] not in ('router','core_switch')
                 and len(prev['history'])==5 and prev['flaps']>3):
             _record(conn,'R14',s['device_id'],f"{s['ip']} changed UP/DOWN more than 3 times in 5 polls",state)
