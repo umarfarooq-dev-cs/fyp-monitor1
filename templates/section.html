@@ -58,10 +58,14 @@
 {% if fault %}
 <section class="panel">
  <div class="panel-head"><h2>{{ fault.device_name }} — {{ fault.rule_name }}</h2><a class="btn" href="{{ url_for('faults_page') }}">Back to Faults</a></div>
- <div class="kpis"><div class="kpi"><small>Current status</small><strong>{{ fault.status_label }}</strong><small>{{ fault.severity }} severity</small></div><div class="kpi"><small>Device</small><strong>{{ fault.device_type_label }}</strong><small>VLAN {{ fault.vlan_id }}</small></div><div class="kpi"><small>Incident duration</small><strong>{{ fault.duration }}</strong><small>{{ fault.detected_at }}</small></div><div class="kpi"><small>Resolution</small><strong>{{ 'Verified' if fault.resolved_at else 'Pending' }}</strong><small>{{ fault.resolved_at or 'Not resolved' }}</small></div></div>
+ <div class="kpis"><div class="kpi"><small>Current status</small><strong>{{ fault.status_label }}</strong><small>{{ fault.severity }} severity</small></div><div class="kpi"><small>Device</small><strong>{{ fault.device_type_label }}</strong><small>{{ fault.vlan_label or ('VLAN ' ~ fault.vlan_id) }}</small></div><div class="kpi"><small>Incident duration</small><strong>{{ fault.duration }}</strong><small>{{ fault.detected_at }}</small></div><div class="kpi"><small>Resolution</small><strong>{{ 'Verified' if fault.resolved_at else 'Pending' }}</strong><small>{{ fault.resolved_at or 'Not resolved' }}</small></div></div>
  <p><b>IP Address:</b> {{ fault.ip_address }}</p>
  <p><b>Last Seen:</b> {{ fault.last_seen or 'No successful poll timestamp recorded.' }}</p>
- <p><b>Gateway:</b> {{ fault.gateway_ip or '—' }} · <b>Gateway Status:</b> {{ fault.gateway_status or 'Unknown' }}{% if fault.gateway_last_checked_at %} · Last checked {{ fault.gateway_last_checked_at }}{% endif %}</p>
+ <p><b>Gateway checks:</b>
+ {% if fault.gateway_details %}
+ {% for gateway in fault.gateway_details %}VLAN {{ gateway.vlan_id }} · {{ gateway.ip }} — {{ gateway.status }}{% if gateway.last_checked_at %} ({{ gateway.last_checked_at }}){% endif %}{% if not loop.last %}; {% endif %}{% endfor %}
+ {% else %}No gateway observation available.{% endif %}
+ </p>
  <p><b>Evidence:</b> {{ fault.evidence or 'No additional evidence recorded.' }}</p>
  <p><b>Probable Cause:</b> {{ fault.probable_cause or 'Insufficient evidence; inspect the device and network path.' }}</p>
  <p><b>Recommended Action:</b> {{ fault.recommended_action or 'Inspect the device, link and related network configuration.' }}</p>
