@@ -1321,6 +1321,47 @@ class FlaskSmokeTests(unittest.TestCase):
 
 
 
+    def test_pdf_period_metrics_exclude_inactive_device_logs(self):
+        client = app.test_client()
+        with client.session_transaction() as session:
+            session["user_id"] = 999
+            session["username"] = "pdf-inactive-metrics-test"
+            session["role"] = "admin"
+        timestamp = "2098-03-10 12:00:00"
+        marker = "PDF inactive-device metric regression"
+        with sqlite3.connect(DB_PATH) as conn:
+            previous_active = conn.execute(
+                "SELECT is_active FROM devices WHERE device_id=4"
+            ).fetchone()[0]
+            conn.execute("UPDATE devices SET is_active=0 WHERE device_id=4")
+            conn.executemany(
+                """INSERT INTO monitoring_logs(
+                    device_id,timestamp,ip_address,vlan_id,status,sent_count,
+                    received_count,packet_loss_percent,latency_ms,message
+                ) VALUES (?,?,?,?,?,?,?,?,?,?)""",
+                [
+                    (3,timestamp,"192.168.10.11",10,"UP",5,5,0.0,4.0,marker),
+                    (4,timestamp,"192.168.10.12",10,"DOWN",5,0,100.0,None,marker),
+                ],
+            )
+        try:
+            response = client.get(
+                "/api/report.pdf?start_date=2098-03-10&end_date=2098-03-10"
+            )
+            self.assertEqual(response.status_code,200)
+            self.assertIn(b"Availability: 100.0%",response.data)
+            self.assertIn(b"Packet Loss: 0.0%",response.data)
+            self.assertIn(b"Average Latency: 4.00 ms",response.data)
+        finally:
+            with sqlite3.connect(DB_PATH) as conn:
+                conn.execute(
+                    "DELETE FROM monitoring_logs WHERE message=?",(marker,)
+                )
+                conn.execute(
+                    "UPDATE devices SET is_active=? WHERE device_id=4",
+                    (previous_active,),
+                )
+
     def test_current_health_metrics_match_across_overview_graph_csv_and_pdf(self):
         client = app.test_client()
         with client.session_transaction() as session:
