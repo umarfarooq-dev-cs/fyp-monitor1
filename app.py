@@ -987,6 +987,10 @@ def api_resolve(fault_id):
                              (fault['device_id'],diagnosis))
             return jsonify({'error':diagnosis,'verification':'Device and VLAN gateway unreachable.'}), 409
 
+        if fault['rule_id'] == 'R02' and gateway_reachable is False:
+            message = f"VLAN {fault['vlan_id']} gateway {gateway_ip} is still unreachable. Fault cannot be resolved yet."
+            return jsonify({'error':message,'verification':'Device reachable; VLAN gateway remains unreachable.'}), 409
+
         duration = format_fault_duration(fault['detected_at'])
         gateway_text = (
             f"VLAN gateway {gateway_ip} replied to 1 verification ping."
