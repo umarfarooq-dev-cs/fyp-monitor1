@@ -12,18 +12,18 @@ from devices import DEVICES
 EXPECTED_VLAN_TARGETS = {10: 4, 20: 6, 30: 4, 40: 3}
 
 RULES = {
-'R01':('Device Unreachable','Critical','Connectivity','Power or uplink failure','Check device power and cabling.','Ping the target again.'),
+'R01':('Device Unreachable','Minor','Connectivity','Power or uplink failure','Check device power and cabling.','Ping the target again.'),
 'R02':('VLAN Gateway Down','Critical','Connectivity','Router sub-interface down','Check the router sub-interface status.','Run show ip interface brief.'),
 'R03':('Inter-VLAN Routing Fail','Major','Routing','Inter-VLAN routing disabled','Verify inter-VLAN routing configuration.','Ping across VLANs from the router.'),
 'R04':('High Latency Detected','Warning','Performance','Network congestion','Inspect link utilisation and traffic.','Run continuous ping.'),
 'R05':('Packet Loss Alert','Warning','Performance','Link errors or poor link quality','Check interface errors and duplex.','Run a multi-packet ping.'),
 'R06':('Uplink Correlation','Critical','Correlation','Root uplink failure','Investigate the router uplink; suppress child alerts.','Check primary interface status.'),
-'R07':('Core Switch VLAN Down','Major','Switching','Switch VLAN interface down','Check the affected core-switch VLAN interface.','Ping the local switch interface.'),
+'R07':('Core Switch VLAN Down','Critical','Switching','Switch VLAN interface down','Check the affected core-switch VLAN interface.','Ping the local switch interface.'),
 'R08':('HTTP Service Down','Major','Service','Web service stopped','Check the web service and port 80.','Run curl against the service.'),
 'R09':('VLAN-Wide Failure','Critical','Correlation','VLAN broadcast-domain issue','Investigate VLAN configuration and gateway.','Check all hosts in the VLAN.'),
-'R10':('Admin VLAN Isolation','Minor','Isolation','VLAN 10 trunk or allowed-VLAN misconfiguration','Inspect the trunk and allowed VLAN list for VLAN 10.','Confirm VLAN 10 targets recover while other VLANs remain reachable.'),
-'R11':('Lab VLAN Failure','Major','VLAN status','Lab network segment cut','Check Lab switch and VLAN 20 segment.','Ping the Lab gateway.'),
-'R12':('Library VLAN Failure','Major','VLAN status','Library network segment cut','Check Library switch and VLAN 30 segment.','Ping the Library gateway.'),
+'R10':('Admin VLAN Isolation','Critical','Isolation','VLAN 10 trunk or allowed-VLAN misconfiguration','Inspect the trunk and allowed VLAN list for VLAN 10.','Confirm VLAN 10 targets recover while other VLANs remain reachable.'),
+'R11':('Lab VLAN Failure','Critical','VLAN status','Lab network segment cut','Check Lab switch and VLAN 20 segment.','Ping the Lab gateway.'),
+'R12':('Library VLAN Failure','Critical','VLAN status','Library network segment cut','Check Library switch and VLAN 30 segment.','Ping the Library gateway.'),
 'R13':('Server Room Failure','Critical','VLAN status','Critical server-room infrastructure down','Inspect server-room power and network.','Check the core routing table.'),
 'R14':('Link Flapping','Warning','Stability','Unstable physical link or bad cable','Inspect and replace suspect cabling.','Observe interface state over five polls.'),
 'R15':('Partial Reachability','Major','Routing','Asymmetric or incomplete routing','Analyse routing paths between VLANs.','Run traceroute from endpoints.'),
@@ -51,8 +51,18 @@ def _record(conn, rule_id, device_id, evidence, state, severity=None):
         return False
     name, default_sev, category, cause, action, verify=RULES[rule_id]
     sev=severity or default_sev
-    # Older databases may have a narrower severity CHECK constraint.
-    db_sev = sev if sev in ('Critical','Warning','Info') else ('Critical' if sev=='Major' else 'Warning')
+    # Preserve exact severity in current schemas. Older deployed databases may
+    # have a narrower CHECK constraint, so retain a compatibility fallback only
+    # when their actual table definition does not support Major/Minor.
+    history_schema = cur.execute(
+        "SELECT sql FROM sqlite_master WHERE type='table' AND name='fault_history'"
+    ).fetchone()
+    history_sql = (history_schema[0] or '') if history_schema else ''
+    supports_tiered_severity = "'Major'" in history_sql and "'Minor'" in history_sql
+    db_sev = sev if supports_tiered_severity else (
+        sev if sev in ('Critical','Warning','Info') else
+        ('Critical' if sev == 'Major' else 'Warning')
+    )
     cur.execute("INSERT INTO faults(device_id,rule_id,severity,status,evidence) VALUES (?,?,?,'open',?)",
                 (device_id,rule_id,sev,evidence))
     cur.execute('INSERT INTO fault_history(device_id,severity,message,event_type) VALUES (?,?,?,?)',
