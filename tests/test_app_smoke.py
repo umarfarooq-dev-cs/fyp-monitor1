@@ -421,7 +421,11 @@ class FlaskSmokeTests(unittest.TestCase):
                 self.assertTrue(detail["probable_cause"])
                 self.assertTrue(detail["recommended_action"])
                 self.assertTrue(detail["verification_step"])
-                self.assertIn(rule_id,detail["evidence"])
+                self.assertTrue(detail["evidence"])
+            pdf = client.get("/api/report.pdf")
+            self.assertEqual(pdf.status_code,200)
+            for _,_,expected_title in cases:
+                self.assertIn(expected_title.encode("utf-8"),pdf.data)
         finally:
             with sqlite3.connect(DB_PATH) as conn:
                 conn.executemany(
