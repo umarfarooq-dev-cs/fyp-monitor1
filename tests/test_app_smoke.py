@@ -906,8 +906,8 @@ class FlaskSmokeTests(unittest.TestCase):
 
         self.assertEqual(run_case(3, "DOWN", True), "TP")
         self.assertEqual(run_case(4, "UP", True), "FP")
-        self.assertEqual(run_case(5, "DOWN", False), "FN")
-        self.assertEqual(run_case(6, "UP", False), "TN")
+        self.assertEqual(run_case(6, "DOWN", False), "FN")
+        self.assertEqual(run_case(10, "UP", False), "TN")
         # A fault that existed before the test starts must not count as a new detection.
         with sqlite3.connect(DB_PATH) as conn:
             conn.execute("UPDATE devices SET status='UP' WHERE device_id=7")
