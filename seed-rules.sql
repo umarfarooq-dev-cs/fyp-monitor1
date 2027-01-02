@@ -1,5 +1,5 @@
 -- Proposal-aligned R01-R25 rules (Appendix C), followed by separate R26-R28 service extensions.
-INSERT OR REPLACE INTO rules (rule_id,rule_name,predicate,time_window_seconds,persistence_count,severity,category,probable_cause,recommended_action,verification_step,enabled) VALUES
+INSERT INTO rules (rule_id,rule_name,predicate,time_window_seconds,persistence_count,severity,category,probable_cause,recommended_action,verification_step,enabled) VALUES
 ('R01', 'Device Unreachable', '100% loss for 3 consecutive polls AND same-VLAN gateway UP', 120, 3, 'Critical', 'Connectivity', 'Power or uplink failure', 'Check device power and cabling.', 'Ping the target again.', 1),
 ('R02', 'VLAN Gateway Down', 'VLAN gateway unreachable for 3 consecutive polls', 120, 3, 'Critical', 'Connectivity', 'Router sub-interface down', 'Check the router e0/0.x sub-interface.', 'Run show ip interface brief.', 1),
 ('R03', 'Inter-VLAN Routing Fail', 'Gateways UP but cross-VLAN probe fails for 3 polls', 120, 3, 'Major', 'Routing', 'Inter-VLAN routing disabled', 'Verify inter-VLAN routing configuration.', 'Ping across VLANs from router console.', 1),
@@ -27,4 +27,15 @@ INSERT OR REPLACE INTO rules (rule_id,rule_name,predicate,time_window_seconds,pe
 ('R25', 'Repeated Login Failure', 'More than 5 failed dashboard/device logins in 10 minutes', 600, 1, 'Warning', 'Security', 'Wrong password or brute-force attempt', 'Review authentication logs and temporarily lock account.', 'Confirm only valid logins succeed.', 1),
 ('R26', 'HTTPS Service Down', 'Configured HTTPS endpoint fails for 2 consecutive polls; local configuration errors are not faults', 240, 2, 'Major', 'Service', 'Secure web service stopped or unavailable', 'Check the HTTPS service and TLS listener on port 443.', 'Verify the configured HTTPS URL responds successfully.', 1),
 ('R27', 'TCP Application Service Down', 'Configured non-HTTP/non-HTTPS TCP application port fails for 2 consecutive polls', 240, 2, 'Major', 'Service', 'A configured TCP application service is unavailable', 'Check the configured application service and listening port.', 'Verify the configured TCP port accepts a connection.', 1),
-('R28', 'SNMP Agent Unavailable', 'Configured SNMP agent/query returns a network failure for 2 consecutive polls; configuration/tool errors are excluded', 240, 2, 'Warning', 'Service', 'Configured device SNMP agent or read-only query is unavailable', 'Check SNMP agent state, access controls and read-only credentials.', 'Verify the configured SNMP query returns a valid response.', 1);
+('R28', 'SNMP Agent Unavailable', 'Configured SNMP agent/query returns a network failure for 2 consecutive polls; configuration/tool errors are excluded', 240, 2, 'Warning', 'Service', 'Configured device SNMP agent or read-only query is unavailable', 'Check SNMP agent state, access controls and read-only credentials.', 'Verify the configured SNMP query returns a valid response.', 1)
+ON CONFLICT(rule_id) DO UPDATE SET
+    rule_name=excluded.rule_name,
+    predicate=excluded.predicate,
+    time_window_seconds=excluded.time_window_seconds,
+    persistence_count=excluded.persistence_count,
+    severity=excluded.severity,
+    category=excluded.category,
+    probable_cause=excluded.probable_cause,
+    recommended_action=excluded.recommended_action,
+    verification_step=excluded.verification_step,
+    enabled=excluded.enabled;
