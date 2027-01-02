@@ -569,6 +569,31 @@ def merge_snmp_telemetry(service_results, samples, interface_states=None,
     return interface_states, switch_port_vlans, broadcast
 
 
+def derive_device_status(device_samples, state):
+    """Return a logical-device state that matches three-poll outage confirmation.
+
+    A single failed endpoint is Confirming until the same target has failed for
+    three consecutive polls. For multi-interface infrastructure, a confirmed
+    failure on only part of the target set is Degraded; all targets failing for
+    three consecutive polls is Offline.
+    """
+    if not device_samples:
+        return 'UNKNOWN'
+    if all(sample.get('up') for sample in device_samples):
+        return 'UP'
+    down_samples = [sample for sample in device_samples if not sample.get('up')]
+    streaks = [
+        int(state.get(f"{sample['device_id']}:{sample['ip']}", {}).get('down_count', 0))
+        for sample in down_samples
+    ]
+    all_targets_down = len(down_samples) == len(device_samples)
+    if all_targets_down and streaks and all(streak >= 3 for streak in streaks):
+        return 'DOWN'
+    if any(streak >= 3 for streak in streaks) and len(device_samples) > 1:
+        return 'DEGRADED'
+    return 'CONFIRMING'
+
+
 def main():
     connection = sqlite3.connect(DB, timeout=20)
     connection.execute('PRAGMA foreign_keys=ON')
@@ -668,9 +693,10 @@ def main():
             received_for_latency
         ) if received_for_latency else None
         device_up = all(results)
+        device_status = derive_device_status(device_samples, state)
         hourly(cursor,device_id,device_up,device_latency,device_loss,sent_total,received_total)
         cursor.execute('UPDATE devices SET status=?,last_checked_at=CURRENT_TIMESTAMP WHERE device_id=?',
-                       ('UP' if device_up else 'DOWN',device_id))
+                       (device_status,device_id))
         if device_up:
             resolve_all(cursor,device_id)
     # Optional TCP/HTTP/DNS/DHCP/SNMP checks run only for targets explicitly configured in .env.
