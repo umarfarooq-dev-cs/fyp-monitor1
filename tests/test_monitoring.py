@@ -40,6 +40,16 @@ class PingProbeTests(unittest.TestCase):
 
         self.assertEqual(result, (1, 11.0, 20.0, 5, 4))
 
+    def test_ping_details_reports_requested_count_when_probe_command_fails(self):
+        from subprocess import TimeoutExpired
+
+        with patch("monitor_db.platform.system", return_value="Linux"), patch(
+            "monitor_db.subprocess.run", side_effect=TimeoutExpired("ping", 5)
+        ):
+            result = monitor_db.ping_ip_details("192.0.2.10", count=2)
+
+        self.assertEqual(result, (0, None, 100.0, 2, 0))
+
     def test_hourly_average_uses_successful_latency_samples_only(self):
         import sqlite3
         from pathlib import Path
