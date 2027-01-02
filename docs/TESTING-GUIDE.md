@@ -352,16 +352,14 @@ The offline PDF chart test inserts two minutes of synthetic per-device monitorin
 
 ## Fault severity acceptance
 
-The original rule severity policy is locked to proposal Appendix C:
+Seeded R01–R25 rule metadata remains proposal-aligned. Runtime incident severity applies an impact overlay to confirmed R01 endpoint outages: one unreachable PC is Minor, multiple concurrently unreachable PCs are Major, and a server or core-switch outage is Critical. R02 gateway, R06 root-uplink, R09 whole-VLAN and R13 server-room correlations remain Critical. R07 core-switch VLAN outage is raised as Critical at runtime.
 
-- R01 Critical; R02 Critical; R03 Major; R04/R05 Warning; R06 Critical; R07 Major; R08 Major; R09 Critical; R10 Minor; R11/R12 Major; R13 Critical; R14 Warning; R15 Major; R16 Critical; R17/R18 Major; R19/R20 Warning; R21 Warning; R22 Major; R23 Critical; R24 Major; R25 Warning.
-
-Run `python tests/test_rule_engine.py` to verify the proposal-locked severity values and the seeded rule severity metadata. The test also checks that the fault record and its Fault Detected history event retain the same severity in schemas supporting Major/Minor. Legacy databases with an older, narrower fault-history severity constraint retain the compatibility mapping until their schema is safely migrated.
+Run `python tests/test_rule_engine.py` to verify seeded rule metadata and runtime incident severity. The test checks that the fault record and its Fault Detected history event retain the same effective severity. Legacy databases with an older, narrower fault-history severity constraint retain the compatibility mapping until their schema is safely migrated.
 
 
 ## Recent automated regression coverage
 
-- `python tests/test_rule_engine.py`: R01 severity tiers, exact fault-history severity, shared R02 gateway duplicate prevention/recovery, and separate recovery lifecycle events.
+- `python tests/test_rule_engine.py`: R01 incident-impact severity tiers, Critical core-switch runtime severity, exact fault-history severity, shared R02 gateway duplicate prevention/recovery, and separate recovery lifecycle events.
 - `python tests/test_dashboard_js.py`: dashboard/standalone JavaScript syntax, health-banner severity policy, and last-checked display.
 - `python tests/test_app_smoke.py`: resolve verification (including gateway-still-down refusal), real PDF availability trend, and cross-surface consistency for 6/11 online synthetic devices. The consistency test expects 54.5% current health/availability, 2.35 ms successful-reply latency and 29.4% aggregate packet loss across the same 17-target poll sample in overview, graph, CSV and PDF.
 
