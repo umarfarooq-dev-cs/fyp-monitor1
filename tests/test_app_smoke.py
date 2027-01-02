@@ -407,6 +407,45 @@ class FlaskSmokeTests(unittest.TestCase):
             "—",
         )
 
+    def test_overview_prefers_latest_monitoring_logs_over_hourly_latency(self):
+        client = app.test_client()
+        with client.session_transaction() as session:
+            session["user_id"] = 999
+            session["username"] = "latest-poll-test"
+            session["role"] = "admin"
+        marker = "2098-01-02 10:00:00"
+        with sqlite3.connect(DB_PATH) as conn:
+            conn.executemany(
+                """INSERT INTO monitoring_logs
+                   (device_id,timestamp,ip_address,vlan_id,status,sent_count,
+                    received_count,packet_loss_percent,latency_ms,message)
+                   VALUES (?,?,?,?, 'UP',5,5,0,?,'overview latest-poll test')""",
+                [
+                    (3,marker,"192.168.10.11",10,2.0),
+                    (4,marker,"192.168.10.12",10,2.4),
+                ],
+            )
+            conn.execute(
+                """INSERT INTO metrics_hourly
+                   (device_id,hour_start,device_sample_count,device_up_count,
+                    device_latency_samples,device_latency_total_ms)
+                   VALUES (3,?,1,0,1,999)""",
+                (marker,),
+            )
+        try:
+            response = client.get("/api/overview")
+            self.assertEqual(response.status_code,200)
+            self.assertEqual(response.get_json()["avg_latency"],2.2)
+        finally:
+            with sqlite3.connect(DB_PATH) as conn:
+                conn.execute(
+                    "DELETE FROM monitoring_logs WHERE message='overview latest-poll test'"
+                )
+                conn.execute(
+                    "DELETE FROM metrics_hourly WHERE device_id=3 AND hour_start=?",
+                    (marker,),
+                )
+
     def test_overview_never_uses_fault_only_metrics_as_network_latency(self):
         with sqlite3.connect(DB_PATH) as conn:
             cursor = conn.execute(
