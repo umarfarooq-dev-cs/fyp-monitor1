@@ -869,13 +869,33 @@ class FlaskSmokeTests(unittest.TestCase):
         self.assertIsNone(initial["f1"])
 
         def run_case(device_id, expected, inject_fault):
+            with sqlite3.connect(DB_PATH) as conn:
+                conn.execute(
+                    "UPDATE devices SET status='UP',last_checked_at=CURRENT_TIMESTAMP WHERE device_id=?",
+                    (device_id,),
+                )
             started = client.post("/api/evaluation/start", json={
                 "device_id": device_id, "expected_status": expected
             })
             self.assertEqual(started.status_code, 201, started.get_json())
             scenario_id = started.get_json()["scenario_id"]
-            if inject_fault:
-                with sqlite3.connect(DB_PATH) as conn:
+            premature = client.post(f"/api/evaluation/{scenario_id}/complete")
+            self.assertEqual(premature.status_code, 409, premature.get_json())
+            with sqlite3.connect(DB_PATH) as conn:
+                device = conn.execute(
+                    "SELECT ip_address,vlan_id FROM devices WHERE device_id=?",(device_id,)
+                ).fetchone()
+                conn.execute(
+                    """INSERT INTO monitoring_logs(
+                        device_id,timestamp,ip_address,vlan_id,status,sent_count,
+                        received_count,packet_loss_percent,latency_ms,message
+                    ) VALUES (?,CURRENT_TIMESTAMP,?,?,?,?,?,?,?,?)""",
+                    (device_id,device[0],device[1],
+                     "DOWN" if expected=="DOWN" else "UP",5,0 if expected=="DOWN" else 5,
+                     100.0 if expected=="DOWN" else 0.0,
+                     None if expected=="DOWN" else 2.0,"controlled evaluation sample"),
+                )
+                if inject_fault:
                     conn.execute(
                         "INSERT INTO faults(device_id,rule_id,status,evidence) VALUES (?,'R01','open','controlled evaluation fault')",
                         (device_id,),
@@ -890,20 +910,27 @@ class FlaskSmokeTests(unittest.TestCase):
         self.assertEqual(run_case(6, "UP", False), "TN")
         # A fault that existed before the test starts must not count as a new detection.
         with sqlite3.connect(DB_PATH) as conn:
+            conn.execute("UPDATE devices SET status='UP' WHERE device_id=7")
             conn.execute(
                 "INSERT INTO faults(device_id,rule_id,status,evidence) VALUES (7,'R01','open','pre-existing fault')"
             )
-        self.assertEqual(run_case(7, "UP", False), "TN")
+        rejected = client.post("/api/evaluation/start", json={
+            "device_id": 7, "expected_status": "UP"
+        })
+        self.assertEqual(rejected.status_code, 409)
+        self.assertIn("existing active fault",rejected.get_json()["error"])
+        with sqlite3.connect(DB_PATH) as conn:
+            conn.execute("DELETE FROM faults WHERE device_id=7 AND evidence='pre-existing fault'")
 
         stats = client.get("/api/stats").get_json()
-        self.assertEqual((stats["TP"], stats["FP"], stats["TN"], stats["FN"]), (1, 1, 2, 1))
-        self.assertEqual(stats["total_tests"], 5)
+        self.assertEqual((stats["TP"], stats["FP"], stats["TN"], stats["FN"]), (1, 1, 1, 1))
+        self.assertEqual(stats["total_tests"], 4)
         self.assertEqual(stats["precision"], 50.0)
         self.assertEqual(stats["recall"], 50.0)
         self.assertEqual(stats["f1"], 50.0)
-        self.assertEqual(stats["accuracy"], 60.0)
+        self.assertEqual(stats["accuracy"], 50.0)
         self.assertEqual(stats["metrics_status"], "available")
-        self.assertEqual(len(client.get("/api/evaluation/scenarios").get_json()), 5)
+        self.assertEqual(len(client.get("/api/evaluation/scenarios").get_json()), 4)
         cancelled_start = client.post("/api/evaluation/start", json={
             "device_id": 8, "expected_status": "DOWN"
         })
@@ -917,7 +944,7 @@ class FlaskSmokeTests(unittest.TestCase):
                 "SELECT COUNT(*) FROM test_results WHERE scenario_id=?", (cancelled_id,)
             ).fetchone()[0], 0)
         scenario_rows = client.get("/api/evaluation/scenarios").get_json()
-        self.assertEqual(len(scenario_rows), 6)
+        self.assertEqual(len(scenario_rows), 5)
         self.assertEqual(scenario_rows[0]["scenario_status"], "Cancelled")
         with sqlite3.connect(DB_PATH) as conn:
             conn.execute("UPDATE devices SET is_active=0 WHERE device_id=9")
@@ -931,7 +958,7 @@ class FlaskSmokeTests(unittest.TestCase):
         self.assertIn(b"Precision: 50.0%", pdf.data)
         self.assertIn(b"Recall: 50.0%", pdf.data)
         self.assertIn(b"F1 Score: 50.0%", pdf.data)
-        self.assertIn(b"Confusion Matrix: TP 1 | FP 1 | TN 2 | FN 1", pdf.data)
+        self.assertIn(b"Confusion Matrix: TP 1 | FP 1 | TN 1 | FN 1", pdf.data)
         self.assertIn(b"VLAN SUMMARY", pdf.data)
         self.assertIn(b"CONFIGURED SERVICE CHECKS", pdf.data)
 
