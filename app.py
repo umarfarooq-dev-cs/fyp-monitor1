@@ -443,7 +443,10 @@ def api_devices():
                 d.update({
                     'id': d['device_id'], 'name': d['device_name'],
                     'hostname': d['device_name'], 'ip': d['ip_address'],
-                    'is_active': bool(d.get('is_active', 1))
+                    'is_active': bool(d.get('is_active', 1)),
+                    # VLAN gateway is derived from the approved /24 topology;
+                    # it is not a separately editable per-device setting.
+                    'gateway_ip': f"192.168.{int(d['vlan_id'])}.1" if d.get('vlan_id') is not None else None
                 })
                 protected = d['device_name'] in CANONICAL_DEVICE_NAMES
                 has_history = device_has_history(conn, d['id'])
