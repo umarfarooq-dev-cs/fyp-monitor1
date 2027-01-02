@@ -928,7 +928,12 @@ def api_service_checks():
             elif check_type == 'HTTP':
                 parsed = urlsplit(target)
                 item['host_label'] = parsed.hostname or '—'
-                item['port_label'] = str(parsed.port or (443 if parsed.scheme == 'https' else 80)) if parsed.hostname else '—'
+                try:
+                    configured_port = parsed.port
+                except ValueError:
+                    configured_port = None
+                default_port = 443 if parsed.scheme.lower() == 'https' else 80
+                item['port_label'] = str(configured_port or default_port) if parsed.hostname else '—'
             elif check_type == 'DNS':
                 item['host_label'] = target.split(' -> ', 1)[0].strip() or '—'
                 item['port_label'] = '53/UDP'
