@@ -26,7 +26,7 @@ _db_path = os.path.expanduser(os.getenv('DB_PATH', 'network_monitor.db'))
 if not os.path.isabs(_db_path):
     _db_path = os.path.join(BASE_DIR, _db_path)
 DB = os.path.abspath(_db_path)
-PING_COUNT = 5
+PING_COUNT = 1
 PING_TIMEOUT = 1
 try:
     POLLING_INTERVAL = max(30, int(os.getenv('MONITOR_POLL_INTERVAL', '120')))
