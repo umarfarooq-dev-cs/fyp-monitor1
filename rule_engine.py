@@ -13,18 +13,18 @@ from devices import DEVICES
 EXPECTED_VLAN_TARGETS = {10: 4, 20: 6, 30: 4, 40: 3}
 
 RULES = {
-'R01':('Device Unreachable','Minor','Connectivity','Power or uplink failure','Check device power and cabling.','Ping the target again.'),
+'R01':('Device Unreachable','Critical','Connectivity','Power or uplink failure','Check device power and cabling.','Ping the target again.'),
 'R02':('VLAN Gateway Down','Critical','Connectivity','Router sub-interface down','Check the router sub-interface status.','Run show ip interface brief.'),
 'R03':('Inter-VLAN Routing Fail','Major','Routing','Inter-VLAN routing disabled','Verify inter-VLAN routing configuration.','Ping across VLANs from the router.'),
 'R04':('High Latency Detected','Warning','Performance','Network congestion','Inspect link utilisation and traffic.','Run continuous ping.'),
 'R05':('Packet Loss Alert','Warning','Performance','Link errors or poor link quality','Check interface errors and duplex.','Run a multi-packet ping.'),
 'R06':('Uplink Correlation','Critical','Correlation','Root uplink failure','Investigate the router uplink; suppress child alerts.','Check primary interface status.'),
-'R07':('Core Switch VLAN Down','Critical','Switching','Switch VLAN interface down','Check the affected core-switch VLAN interface.','Ping the local switch interface.'),
+'R07':('Core Switch VLAN Down','Major','Switching','Switch VLAN interface down','Check the affected core-switch VLAN interface.','Ping the local switch interface.'),
 'R08':('HTTP Service Down','Major','Service','Web service stopped','Check the web service and port 80.','Run curl against the service.'),
 'R09':('VLAN-Wide Failure','Critical','Correlation','VLAN broadcast-domain issue','Investigate VLAN configuration and gateway.','Check all hosts in the VLAN.'),
-'R10':('Admin VLAN Isolation','Critical','Isolation','VLAN 10 trunk or allowed-VLAN misconfiguration','Inspect the trunk and allowed VLAN list for VLAN 10.','Confirm VLAN 10 targets recover while other VLANs remain reachable.'),
-'R11':('Lab VLAN Failure','Critical','VLAN status','Lab network segment cut','Check Lab switch and VLAN 20 segment.','Ping the Lab gateway.'),
-'R12':('Library VLAN Failure','Critical','VLAN status','Library network segment cut','Check Library switch and VLAN 30 segment.','Ping the Library gateway.'),
+'R10':('Admin VLAN Isolation','Minor','Isolation','VLAN 10 trunk or allowed-VLAN misconfiguration','Inspect the trunk and allowed VLAN list for VLAN 10.','Confirm VLAN 10 targets recover while other VLANs remain reachable.'),
+'R11':('Lab VLAN Failure','Major','VLAN status','Lab network segment cut','Check Lab switch and VLAN 20 segment.','Ping the Lab gateway.'),
+'R12':('Library VLAN Failure','Major','VLAN status','Library network segment cut','Check Library switch and VLAN 30 segment.','Ping the Library gateway.'),
 'R13':('Server Room Failure','Critical','VLAN status','Critical server-room infrastructure down','Inspect server-room power and network.','Check the core routing table.'),
 'R14':('Link Flapping','Warning','Stability','Unstable physical link or bad cable','Inspect and replace suspect cabling.','Observe interface state over five polls.'),
 'R15':('Partial Reachability','Major','Routing','Asymmetric or incomplete routing','Analyse routing paths between VLANs.','Run traceroute from endpoints.'),
@@ -198,21 +198,10 @@ def evaluate_rules(conn, samples, gateways, state, service_results=(), arp_map=N
                 and s.get('gateway_up') and prev['down_streak']>=3
                 and s['device_type'] not in ('router',)
                 and not root_uplink_down and int(s['vlan']) not in vlan_wide_down):
-            if s['device_type'] in ('router','core_switch','server'):
-                fault_severity = 'Critical'
-            else:
-                # Count the complete poll's VLAN observations, not only
-                # samples visited so far in the loop. Otherwise the first PC
-                # gets Minor while the second gets Major in the same incident.
-                down_pcs = sum(
-                    1 for target in samples
-                    if int(target['vlan']) == int(s['vlan'])
-                    and target['device_type'] == 'pc' and not target['up']
-                )
-                fault_severity = 'Major' if down_pcs >= 2 else 'Minor'
+            # Appendix C locks R01 severity as Critical for every endpoint.
             _record(conn,'R01',s['device_id'],
                     f"{s['ip']} down for {prev['down_streak']} polls while gateway is UP",
-                    state,severity=fault_severity)
+                    state)
         if prev['latency_streak']>=3: _record(conn,'R04',s['device_id'],f"Latency {s['latency']} ms > 200 ms for 3 polls",state)
         if prev['loss_streak']>=2: _record(conn,'R05',s['device_id'],f"Packet loss {s['loss']}% for 2 polls",state)
         if (s['device_type'] not in ('router','core_switch')
