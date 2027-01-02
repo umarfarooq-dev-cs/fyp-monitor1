@@ -166,8 +166,9 @@ class DashboardTemplateTests(unittest.TestCase):
         source = TEMPLATE.read_text(encoding="utf-8")
         self.assertIn("confirming=d.display_status==='CONFIRMING'", source)
         self.assertIn("degraded=d.display_status==='DEGRADED'", source)
-        self.assertIn("confirming?'CONFIRMING'", source)
-        self.assertIn("degraded?'DEGRADED'", source)
+        self.assertIn("const state=friendlyStatus(d.display_status);", source)
+        self.assertNotIn("confirming?'CONFIRMING'", source)
+        self.assertNotIn("degraded?'DEGRADED'", source)
         self.assertIn("overview.confirming", source)
         self.assertIn("overview.degraded", source)
 
