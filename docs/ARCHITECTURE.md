@@ -32,7 +32,7 @@ The application is a server-installed monitoring and explainable fault-diagnosis
 - Server monitoring poll: 120 seconds by default.
 - Browser refresh: 30 seconds by default.
 - These are separate schedules. Browser refresh does not trigger a ping scan.
-- Fault confirmation uses multiple poll observations to reduce false alarms.
+- A workstation/server moves to Confirming after an initial failed poll and remains Confirming after the second consecutive failure; it becomes Offline only after the third consecutive failed poll. A successful poll immediately restores Online. Multi-interface router/core-switch devices show Degraded when only part of their target set is persistently unavailable and Offline only when all configured targets fail the three-poll confirmation.
 - Manual diagnostic scan is a separate administrator action.
 
 ## 5. Key calculations
