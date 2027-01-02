@@ -698,6 +698,8 @@ def api_fault_detail(fault_id):
         if not affected_vlans and vlan_id is not None:
             affected_vlans = [int(vlan_id)]
         result['affected_vlans'] = affected_vlans
+        if len(affected_vlans) == 1:
+            result['vlan_id'] = affected_vlans[0]
         result['vlan_label'] = (
             'All VLANs' if rule_id == 'R06' or set(affected_vlans) == {10, 20, 30, 40}
             else ('VLAN ' + ', '.join(str(value) for value in affected_vlans)
