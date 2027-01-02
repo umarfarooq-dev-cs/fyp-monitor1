@@ -353,7 +353,7 @@ class FlaskSmokeTests(unittest.TestCase):
             with patch.object(app_module, "datetime", OffsetClock):
                 self.assertEqual(
                     app_module.format_fault_duration("2027-01-01 13:00:00"),
-                    "0 min 0 sec",
+                    "0m",
                 )
                 with patch.object(app_module, "ping_ip_details", side_effect=[
                     (1, 2.1, 0.0, 3, 3), (1, 1.0, 0.0, 1, 1)
@@ -365,17 +365,47 @@ class FlaskSmokeTests(unittest.TestCase):
                     "SELECT message FROM fault_history WHERE device_id=5 "
                     "AND event_type='Fault Resolved' ORDER BY alert_id DESC LIMIT 1"
                 ).fetchone()[0]
-            self.assertIn("0 min 0 sec", message)
+            self.assertIn("0m", message)
         finally:
             with sqlite3.connect(DB_PATH) as conn:
                 conn.execute(
                     "DELETE FROM fault_history WHERE device_id=5 AND event_type='Fault Resolved' "
-                    "AND message LIKE 'Manually resolved in 0 min 0 sec - Device 192.168.20.15%'"
+                    "AND message LIKE 'Manually resolved in 0m - Device 192.168.20.15%'"
                 )
                 conn.execute("DELETE FROM faults WHERE evidence='UTC duration regression'")
                 conn.execute(
                     "UPDATE devices SET status='UNKNOWN',last_checked_at=NULL WHERE device_id=5"
                 )
+
+    def test_fault_duration_uses_compact_readable_units(self):
+        self.assertEqual(
+            app_module.format_fault_duration(
+                "2027-01-01 00:00:00", "2027-01-03 03:09:59"
+            ),
+            "2d 3h 9m",
+        )
+        self.assertEqual(
+            app_module.format_fault_duration(
+                "2027-01-01 00:00:00", "2027-01-01 16:09:59"
+            ),
+            "16h 9m",
+        )
+        self.assertEqual(
+            app_module.format_fault_duration(
+                "2027-01-01 00:00:00", "2027-01-01 00:45:59"
+            ),
+            "45m",
+        )
+        self.assertEqual(
+            app_module.format_fault_duration(
+                "2027-01-01 00:00:00", "2027-01-01 00:00:35"
+            ),
+            "35s",
+        )
+        self.assertEqual(
+            app_module.format_fault_duration("not-a-timestamp", "also-invalid"),
+            "—",
+        )
 
     def test_overview_never_uses_fault_only_metrics_as_network_latency(self):
         with sqlite3.connect(DB_PATH) as conn:
