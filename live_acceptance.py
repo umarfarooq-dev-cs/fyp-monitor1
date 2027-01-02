@@ -11,11 +11,8 @@ import argparse
 import os
 import sqlite3
 import subprocess
-import sys
-import time
 import urllib.error
 import urllib.request
-from datetime import datetime
 from pathlib import Path
 from urllib.parse import quote
 
@@ -56,7 +53,12 @@ def _check_service_manager():
 
 
 def _check_dashboard():
-    port = int(os.getenv("PORT", "5002"))
+    try:
+        port = int(os.getenv("PORT", "5002"))
+        if not 1 <= port <= 65535:
+            raise ValueError("PORT must be between 1 and 65535")
+    except (TypeError, ValueError) as exc:
+        return _check("Dashboard HTTP", False, f"Invalid dashboard port configuration: {exc}")
     url = f"http://127.0.0.1:{port}/login"
     try:
         with urllib.request.urlopen(url, timeout=5) as response:
