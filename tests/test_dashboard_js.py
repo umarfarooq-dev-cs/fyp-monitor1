@@ -399,7 +399,7 @@ if (elements.settingsBrowserRefresh.value !== '30' ||
         expected = ["Dashboard", "Network Map", "Devices", "Faults", "Reports", "Logs", "Evaluation", "Analytics", "Service Checks", "Settings", "Logout"]
         self.assertEqual(labels(dashboard), expected)
         self.assertEqual(labels(section), expected)
-        self.assertIn("@media(max-width:850px)", dashboard)
+        self.assertIn("@media(max-width:1100px)", dashboard)
         self.assertIn("@media(max-width:850px)", section)
 
 
