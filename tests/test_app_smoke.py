@@ -1700,3 +1700,60 @@ class FlaskSmokeTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+    def test_infrastructure_fault_details_use_the_affected_vlan_gateway(self):
+        client = app.test_client()
+        with sqlite3.connect(DB_PATH) as conn:
+            admin_exists = conn.execute(
+                "SELECT 1 FROM users WHERE username='ciadmin'"
+            ).fetchone()
+        if not admin_exists:
+            self.assertEqual(client.post("/register", data={
+                "username":"ciadmin","password":"StrongPass123!","role":"admin"
+            }).status_code,302)
+        self.assertEqual(client.post("/login", data={
+            "username":"ciadmin","password":"StrongPass123!"
+        }).status_code,302)
+        with sqlite3.connect(DB_PATH) as conn:
+            for vlan, status in ((10,"UP"),(20,"DOWN"),(30,"UP"),(40,"UP")):
+                conn.execute(
+                    """INSERT INTO monitoring_logs
+                       (device_id,timestamp,ip_address,vlan_id,status,sent_count,received_count,
+                        packet_loss_percent,latency_ms,message)
+                       VALUES (1,?,?,?,?,?,?,?, ?,?)""",
+                    (f"2027-01-02 01:0{vlan//10}:00",f"192.168.{vlan}.1",vlan,
+                     status,1,1 if status=="UP" else 0,0 if status=="UP" else 100,
+                     1.0 if status=="UP" else None,"gateway detail regression"),
+                )
+            r07_id = conn.execute(
+                "INSERT INTO faults(device_id,rule_id,status,evidence) VALUES (2,'R07','open',?)",
+                ("Core-switch 192.168.30.2 down while VLAN gateway is UP",),
+            ).lastrowid
+            r02_id = conn.execute(
+                "INSERT INTO faults(device_id,rule_id,status,evidence) VALUES (1,'R02','open',?)",
+                ("VLAN gateway(s) unreachable for 3 polls: 20",),
+            ).lastrowid
+        try:
+            r07 = client.get(f"/api/faults/{r07_id}").get_json()
+            self.assertEqual(r07["vlan_id"], 30)
+            self.assertEqual(r07["vlan_label"], "VLAN 30")
+            self.assertEqual(r07["gateway_ip"], "192.168.30.1")
+            self.assertEqual(r07["gateway_status"], "Online")
+
+            r02 = client.get(f"/api/faults/{r02_id}").get_json()
+            self.assertEqual(r02["vlan_label"], "VLAN 20")
+            self.assertEqual(r02["gateway_ip"], "192.168.20.1")
+            self.assertEqual(r02["gateway_status"], "Offline")
+            self.assertEqual(len(r02["gateway_details"]), 4)
+            page = client.get(f"/fault/{r07_id}")
+            self.assertEqual(page.status_code, 200)
+            self.assertIn(b"VLAN 30", page.data)
+            self.assertIn(b"192.168.30.1", page.data)
+        finally:
+            with sqlite3.connect(DB_PATH) as conn:
+                conn.execute("DELETE FROM faults WHERE evidence IN (?,?)", (
+                    "Core-switch 192.168.30.2 down while VLAN gateway is UP",
+                    "VLAN gateway(s) unreachable for 3 polls: 20",
+                ))
+                conn.execute("DELETE FROM monitoring_logs WHERE message='gateway detail regression'")
