@@ -7,10 +7,10 @@ import monitor_db
 
 
 class PingProbeTests(unittest.TestCase):
-    def test_ping_uses_proposal_single_packet_default(self):
+    def test_ping_uses_ten_packet_profile_for_r05_measurement(self):
         output = (
             "64 bytes from 192.0.2.10: icmp_seq=1 ttl=64 time=10.0 ms\n"
-            "1 packets transmitted, 1 received, 0% packet loss"
+            "10 packets transmitted, 10 received, 0% packet loss"
         )
         with patch("monitor_db.platform.system", return_value="Linux"), patch(
             "monitor_db.subprocess.run",
@@ -22,10 +22,10 @@ class PingProbeTests(unittest.TestCase):
 
         self.assertEqual((up, latency, loss), (1, 10.0, 0.0))
         command = run.call_args.args[0]
-        self.assertEqual(command[command.index("-c") + 1], "1")
-        self.assertEqual(run.call_args.kwargs["timeout"], 5)
+        self.assertEqual(command[command.index("-c") + 1], "10")
+        self.assertEqual(run.call_args.kwargs["timeout"], 13)
 
-    def test_ping_details_uses_proposal_single_packet_default(self):
+    def test_ping_details_uses_ten_packet_profile_for_r05_measurement(self):
         output = (
             "1 packets transmitted, 1 received, 0% packet loss\n"
             "rtt min/avg/max/mdev = 9.0/11.0/13.0/1.0 ms"
@@ -38,7 +38,19 @@ class PingProbeTests(unittest.TestCase):
         ):
             result = monitor_db.ping_ip_details("192.0.2.10")
 
-        self.assertEqual(result, (1, 11.0, 0.0, 1, 1))
+        self.assertEqual(result, (1, 11.0, 0.0, 10, 10))
+
+    def test_ping_details_measures_ten_percent_partial_loss(self):
+        output = "10 packets transmitted, 9 received, 10% packet loss\\n"
+        with patch("monitor_db.platform.system", return_value="Linux"), patch(
+            "monitor_db.subprocess.run",
+            return_value=CompletedProcess(args=["ping"], returncode=0, stdout=output, stderr=""),
+        ) as run:
+            result = monitor_db.ping_ip_details("192.0.2.10")
+
+        self.assertEqual(result, (1, None, 10.0, 10, 9))
+        command = run.call_args.args[0]
+        self.assertEqual(command[command.index("-c") + 1], "10")
 
     def test_ping_details_reports_requested_count_when_probe_command_fails(self):
         from subprocess import TimeoutExpired
@@ -74,7 +86,7 @@ class PingProbeTests(unittest.TestCase):
             "FROM metrics_hourly WHERE device_id=1"
         ).fetchone()
         self.assertAlmostEqual((sent - received) * 100.0 / sent, 100.0 / 3.0, places=2)
-        self.assertEqual((loss_samples, sent, received), (3, 3, 2))
+        self.assertEqual((loss_samples, sent, received), (3, 30, 20))
         self.assertEqual(loss_total, 100.0)
         device_samples, device_up, device_down, device_latency_total, device_latency_samples, device_sent, device_received = connection.execute(
             "SELECT device_sample_count,device_up_count,device_down_count,"
@@ -83,7 +95,7 @@ class PingProbeTests(unittest.TestCase):
         ).fetchone()
         self.assertEqual((device_samples, device_up, device_down), (3, 2, 1))
         self.assertEqual((device_latency_total, device_latency_samples), (30.0, 2))
-        self.assertEqual((device_sent, device_received), (3, 2))
+        self.assertEqual((device_sent, device_received), (30, 20))
         connection.close()
 
     def test_snmp_telemetry_is_merged_with_current_successful_vlan_latency(self):
