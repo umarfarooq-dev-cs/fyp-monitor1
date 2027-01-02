@@ -191,8 +191,8 @@ async function load(){
   try{
     const [overview,devices,faults,alerts]=await Promise.all([getJSON('/api/overview'),getJSON('/api/devices'),getJSON('/api/faults'),getJSON('/api/alerts?limit=10')]);
     currentDevices=devices;currentFaults=faults;updateTopologyNodes(devices);
-    const total=Number(overview.total||0),online=Number(overview.online||0),health=total?online/total*100:0;
-    $('healthValue').textContent=health.toFixed(1)+'%';$('healthFormula').textContent=`Health = ${online} / ${total} × 100 = ${health.toFixed(1)}%`;
+    const total=Number(overview.total||0),online=Number(overview.online||0),hasMonitoringData=Boolean(overview.last_updated),health=hasMonitoringData&&total?online/total*100:null;
+    $('healthValue').textContent=health===null?'—':health.toFixed(1)+'%';$('healthFormula').textContent=health===null?'Awaiting first server poll':`Health = ${online} / ${total} × 100 = ${health.toFixed(1)}%`;
     $('deviceCount').textContent=total;$('targetCount').textContent=`${total} Devices · ${overview.ping_targets||17} Ping Targets`;$('overviewDevices').textContent=total;
     $('activeFaultCount').textContent=overview.active_faults??faults.length;$('faultSub').textContent=`${overview.critical||0} Critical · ${overview.warning||0} Warning`;
     $('avgLatency').textContent=overview.avg_latency==null?'—':`${Number(overview.avg_latency).toFixed(2)} ms`;
@@ -204,8 +204,9 @@ async function load(){
     const banner=$('healthBanner'),infraDown=devices.some(d=>['router','core_switch','server'].includes(d.device_type)&&d.status==='DOWN')||faults.some(f=>String(f.severity).toLowerCase()==='critical'),pcDown=devices.some(d=>d.device_type==='pc'&&d.status==='DOWN');
     banner.classList.remove('warning','critical');
     if(infraDown){banner.classList.add('critical');$('healthIcon').textContent='!';$('healthMessage').textContent='Critical Network Fault Detected';$('healthSub').textContent='A gateway or infrastructure device needs attention.';}
+    else if(!hasMonitoringData){banner.classList.add('warning');$('healthIcon').textContent='…';$('healthMessage').textContent='Awaiting Monitoring Data';$('healthSub').textContent='Network health will be calculated after the first server poll.';}
     else if(pcDown||faults.length||health<99){banner.classList.add('warning');$('healthIcon').textContent='!';$('healthMessage').textContent='Network Needs Attention';$('healthSub').textContent='One or more workstation or service issues are active.';}
-    else{$('healthIcon').textContent='✓';$('healthMessage').textContent=health>=99?'Network is Healthy':'Network Needs Attention';$('healthSub').textContent=health>=99?'All monitored devices are online.':'Some device states are unavailable; review the inventory.';}
+    else{$('healthIcon').textContent='✓';$('healthMessage').textContent='Network is Healthy';$('healthSub').textContent='All monitored devices are online.';}
     const confirming=Number(overview.confirming||0),degraded=Number(overview.degraded||0),offline=Number(overview.offline||0),unknown=Number(overview.unknown||0);
     const stateCounts=[online+' online',confirming+' confirming',degraded+' degraded',offline+' offline'];
     if(unknown)stateCounts.push(unknown+' unknown');
