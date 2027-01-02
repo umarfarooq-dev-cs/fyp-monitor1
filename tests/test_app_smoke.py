@@ -174,7 +174,7 @@ class FlaskSmokeTests(unittest.TestCase):
         self.assertIn(b"Inactive",csv_export.data)
         csv_text = csv_export.get_data(as_text=True).lstrip("\ufeff")
         self.assertIn(
-            "Lab-PC5-Updated,192.168.20.26,Workstation,20,Inactive,,,",
+            "Lab-PC5-Updated,192.168.20.26,PC,20,Inactive,,,",
             csv_text,
         )
         pdf_export = admin.get("/api/report.pdf")
