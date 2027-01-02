@@ -23,7 +23,7 @@ def run(rule):
                 ('Server-PC','192.168.40.11',40,11)]
   samples=[dict(good,name=n,ip=ip,vlan=v,device_id=d,device_type='server' if v==40 else 'pc',up=False,status='DOWN',gateway_up=False) for n,ip,v,d in endpoint_ips]
   gw={str(v):False for v in (10,20,30,40)}
-  kw['interface_states']={f'e0/0.{v}':'DOWN' for v in (10,20,30,40)}
+  kw['interface_states']={f'Ethernet0/0.{v}':'DOWN' for v in (10,20,30,40)}
   [evaluate_rules(c,samples,gw,st,**kw) for _ in range(3)]
  elif rule=='R07': samples=[dict(good,device_id=2,name='Core-Switch',ip='192.168.10.2',device_type='core_switch',up=False,status='DOWN')]; [evaluate_rules(c,samples,gw,st) for _ in range(3)]
  elif rule=='R08': sv=[('HTTP','http://192.168.10.11/health','DOWN',1,'down')]; [evaluate_rules(c,samples,gw,st,sv) for _ in range(2)]
