@@ -1581,3 +1581,30 @@ def test_r28_mixed_down_and_error_does_not_count_as_network_failure():
 
 
 test_r28_mixed_down_and_error_does_not_count_as_network_failure()
+
+
+def test_r08_r22_mixed_down_and_error_do_not_count_as_network_failure():
+    c,samples,gateways,state=_additional_service_rule_fixture()
+    mixed=[
+        ('HTTP','http://192.168.40.11/health','DOWN',10,'HTTP connection failed'),
+        ('HTTP','http://Server-PC/status','ERROR',0,'local configuration/tool error'),
+        ('TCP','192.168.40.11:80','DOWN',10,'connection refused'),
+        ('TCP','192.168.40.11:8080','ERROR',0,'local configuration/tool error'),
+    ]
+    for _ in range(3):
+        evaluate_rules(c,samples,gateways,state,mixed)
+    if c.execute("SELECT COUNT(*) FROM faults WHERE rule_id IN ('R08','R22')").fetchone()[0]:
+        raise AssertionError('R08/R22 must reset their streaks when matching service checks include a local ERROR')
+    clean_down=[
+        ('HTTP','http://192.168.40.11/health','DOWN',10,'HTTP connection failed'),
+        ('TCP','192.168.40.11:80','DOWN',10,'connection refused'),
+    ]
+    evaluate_rules(c,samples,gateways,state,clean_down)
+    evaluate_rules(c,samples,gateways,state,clean_down)
+    active=c.execute("SELECT COUNT(*) FROM faults WHERE rule_id IN ('R08','R22') AND status='open'").fetchone()[0]
+    if active != 2:
+        raise AssertionError(f'R08/R22 should fire after two clean consecutive failures, got {active}')
+    print('R08/R22 mixed local ERROR exclusion: PASS')
+
+
+test_r08_r22_mixed_down_and_error_do_not_count_as_network_failure()
