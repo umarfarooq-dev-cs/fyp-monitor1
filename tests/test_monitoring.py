@@ -388,3 +388,29 @@ class InsertDatabasePathTests(unittest.TestCase):
             with tempfile.TemporaryDirectory() as database_dir:
                 expected = os.path.join(database_dir, "network_monitor.db")
                 self.assertEqual(resolve_db_path(base_dir, expected), expected)
+
+    def test_topology_seeder_preserves_custom_inventory_devices(self):
+        import sqlite3
+        import tempfile
+        from pathlib import Path
+        import insert
+        with tempfile.TemporaryDirectory() as temp_dir:
+            db_path = str(Path(temp_dir) / "test.db")
+            schema = (Path(__file__).resolve().parents[1] / "schema-1.sql").read_text(encoding="utf-8")
+            with sqlite3.connect(db_path) as conn:
+                conn.executescript(schema)
+                conn.execute(
+                    """INSERT INTO devices
+                       (device_id,device_name,ip_address,device_type,vlan_id,location,status)
+                       VALUES (12,'Custom-Lab-PC','192.168.50.10','pc',50,'Custom Lab','UNKNOWN')"""
+                )
+            with patch.object(insert, "DB_PATH", db_path):
+                insert.main()
+            with sqlite3.connect(db_path) as conn:
+                self.assertEqual(conn.execute("SELECT COUNT(*) FROM devices").fetchone()[0], 12)
+                self.assertEqual(conn.execute(
+                    "SELECT device_name FROM devices WHERE device_id=12"
+                ).fetchone()[0], "Custom-Lab-PC")
+                self.assertEqual(conn.execute(
+                    "SELECT COUNT(*) FROM devices WHERE device_id BETWEEN 1 AND 11"
+                ).fetchone()[0], 11)
