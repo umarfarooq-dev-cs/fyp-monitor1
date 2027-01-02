@@ -93,7 +93,7 @@ def _resolve(conn, rule_id, device_id, evidence='Condition returned to normal'):
         cur.execute("UPDATE faults SET status='resolved',resolved_at=CURRENT_TIMESTAMP WHERE device_id=? AND rule_id=? AND status IN ('open','acknowledged')",(device_id,rule_id))
     if cur.rowcount:
         cur.execute('INSERT INTO rule_firings(rule_id,device_id,result,details) VALUES (?,?,?,?)',(rule_id,history_device_id,'not_fired',evidence))
-        cur.execute('INSERT INTO fault_history(device_id,severity,message,event_type) VALUES (?,\\'Info\\',?,\\'Fault Resolved\\')',
+        cur.execute("INSERT INTO fault_history(device_id,severity,message,event_type) VALUES (?, 'Info', ?, 'Fault Resolved')",
                     (history_device_id, f'Fault {rule_id} resolved - {evidence}'))
         if rule_id == 'R01':
             cur.execute("""INSERT INTO fault_history(device_id,severity,message,event_type)
