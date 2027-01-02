@@ -118,7 +118,7 @@ class ServiceCheckTests(unittest.TestCase):
             with patch("service_checks._snmp_numeric_value", return_value=2):
                 results = service_checks.run_configured_checks()
         self.assertEqual(results[0][0:3], ("SNMP_INTERFACE", "GigabitEthernet0/1", "UP"))
-        self.assertEqual(results[0][4], "INTERFACE_STATE=DOWN")
+        self.assertEqual(results[0][4], "SNMP_HOST=192.0.2.1; INTERFACE_STATE=DOWN")
 
     def test_snmp_port_vlan_check_returns_validated_vlan(self):
         config = {
@@ -129,7 +129,7 @@ class ServiceCheckTests(unittest.TestCase):
             with patch("service_checks._snmp_numeric_value", return_value=20):
                 results = service_checks.run_configured_checks()
         self.assertEqual(results[0][0:3], ("SNMP_PORT_VLAN", "192.0.2.20", "UP"))
-        self.assertEqual(results[0][4], "PORT_VLAN=20")
+        self.assertEqual(results[0][4], "SNMP_HOST=192.0.2.2; PORT_VLAN=20")
 
     def test_snmp_broadcast_check_returns_percentage(self):
         config = {
@@ -140,7 +140,7 @@ class ServiceCheckTests(unittest.TestCase):
             with patch("service_checks._snmp_numeric_value", return_value=62.5):
                 results = service_checks.run_configured_checks()
         self.assertEqual(results[0][0:3], ("SNMP_BROADCAST", "20", "UP"))
-        self.assertEqual(results[0][4], "BROADCAST_PERCENT=62.5")
+        self.assertEqual(results[0][4], "SNMP_HOST=192.0.2.2; BROADCAST_PERCENT=62.5")
 
     def test_snmp_telemetry_rejects_out_of_range_vlan_and_broadcast_values(self):
         config = {
@@ -231,3 +231,15 @@ if __name__ == "__main__":
                     results = service_checks.run_configured_checks()
         self.assertEqual(results[0][0:3], ("SNMP_CPU", "192.0.2.1", "ERROR"))
         run.assert_not_called()
+
+
+    def test_snmp_interface_network_failure_keeps_agent_host_context(self):
+        config = {
+            "SNMP_COMMUNITY": "lab-readonly",
+            "SNMP_INTERFACE_CHECKS": "Server-Interface@192.0.2.11@1.3.6.1.2.1.2.2.1.8.1",
+        }
+        with patch.dict(os.environ, config, clear=True):
+            with patch("service_checks._snmp_numeric_value", side_effect=RuntimeError("timeout")):
+                results = service_checks.run_configured_checks()
+        self.assertEqual(results[0][0:3], ("SNMP_INTERFACE", "Server-Interface", "DOWN"))
+        self.assertIn("SNMP_HOST=192.0.2.11", results[0][4])
