@@ -773,6 +773,42 @@ class FlaskSmokeTests(unittest.TestCase):
         self.assertEqual(client.get("/api/faults").status_code, 200)
         self.assertEqual(client.get("/api/alerts?limit=10").status_code, 200)
         self.assertEqual(client.get("/api/service-checks").get_json(), [])
+        service_targets = (
+            "CI-TCP-192.0.2.10:22",
+            "http://service-fixture.test/health",
+            "192.0.2.53 -> example.test",
+            "192.0.2.67",
+            "switch-fixture",
+        )
+        try:
+            with sqlite3.connect(DB_PATH) as conn:
+                conn.executemany(
+                    """INSERT INTO service_checks(
+                        check_type,target,status,latency_ms,details,checked_at
+                    ) VALUES (?,?,?,?,?,?)""",
+                    [
+                        ("TCP","192.0.2.10:22","UP",1.25,"TCP connection accepted","2099-01-01 00:00:05"),
+                        ("HTTP","http://service-fixture.test/health","UP",2.50,"HTTP response 200","2099-01-01 00:00:04"),
+                        ("DNS","192.0.2.53 -> example.test","UP",3.75,"DNS response received","2099-01-01 00:00:03"),
+                        ("DHCP","192.0.2.67","UP",4.00,"DHCPINFORM response","2099-01-01 00:00:02"),
+                        ("SNMP","switch-fixture","UP",5.00,"SNMP_HOST=192.0.2.2; system description","2099-01-01 00:00:01"),
+                    ],
+                )
+            service_rows = client.get("/api/service-checks").get_json()
+            tcp_row = next(row for row in service_rows if row["check_type"] == "TCP")
+            http_row = next(row for row in service_rows if row["check_type"] == "HTTP")
+            dns_row = next(row for row in service_rows if row["check_type"] == "DNS")
+            dhcp_row = next(row for row in service_rows if row["check_type"] == "DHCP")
+            snmp_row = next(row for row in service_rows if row["check_type"] == "SNMP")
+            self.assertEqual((tcp_row["host_label"],tcp_row["port_label"]),("192.0.2.10","22"))
+            self.assertEqual((http_row["host_label"],http_row["port_label"]),("service-fixture.test","80"))
+            self.assertEqual((dns_row["host_label"],dns_row["port_label"]),("192.0.2.53","53/UDP"))
+            self.assertEqual((dhcp_row["host_label"],dhcp_row["port_label"]),("192.0.2.67","67/UDP"))
+            self.assertEqual((snmp_row["host_label"],snmp_row["port_label"]),("192.0.2.2","161/UDP"))
+            self.assertEqual(tcp_row["response_label"],"1.25 ms")
+        finally:
+            with sqlite3.connect(DB_PATH) as conn:
+                conn.executemany("DELETE FROM service_checks WHERE target=?",[(target,) for target in service_targets])
         for graph_range in ("1h", "6h", "24h", "7d"):
             graph_response = client.get("/api/graph?range=" + graph_range)
             self.assertEqual(graph_response.status_code, 200, graph_range)
