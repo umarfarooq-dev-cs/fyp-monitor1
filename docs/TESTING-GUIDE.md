@@ -393,3 +393,8 @@ The examples below are not enabled defaults. Add only the entries whose service 
 - SNMP: keep all SNMP settings blank until the exact EVE-NG image, supported OIDs, interface indexes and read-only community have been verified.
 
 The private deployment `.env` is not available in this repository review, so no claim is made that any of these checks are currently enabled on your Ubuntu server.
+
+
+## Current monitoring-host and Server-PC arrangement
+
+The baseline contains 11 logical monitored devices and 17 ping targets. At present, the Linux machine running the monitor also represents the Server-PC target at 192.168.40.11. The Server-PC probe is therefore a self-ping; a very low result such as 0.016 ms is expected and is not evidence of remote host latency. The planned separate Server-PC machine is a future topology change and must be validated after the target is moved. Mobile/bridged network behavior is outside this code acceptance scope and is to be handled separately.
