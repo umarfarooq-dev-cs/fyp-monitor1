@@ -776,6 +776,8 @@ class FlaskSmokeTests(unittest.TestCase):
         service_targets = (
             "CI-TCP-192.0.2.10:22",
             "http://service-fixture.test/health",
+            "http://invalid-port-fixture.test:99999/health",
+            "http://[invalid-ipv6-fixture/health",
             "192.0.2.53 -> example.test",
             "192.0.2.67",
             "switch-fixture",
@@ -789,6 +791,8 @@ class FlaskSmokeTests(unittest.TestCase):
                     [
                         ("TCP","192.0.2.10:22","UP",1.25,"TCP connection accepted","2099-01-01 00:00:05"),
                         ("HTTP","http://service-fixture.test/health","UP",2.50,"HTTP response 200","2099-01-01 00:00:04"),
+                        ("HTTP","http://invalid-port-fixture.test:99999/health","ERROR",None,"Invalid configured port","2099-01-01 00:00:00"),
+                        ("HTTP","http://[invalid-ipv6-fixture/health","ERROR",None,"Malformed URL","2099-01-01 00:00:00"),
                         ("DNS","192.0.2.53 -> example.test","UP",3.75,"DNS response received","2099-01-01 00:00:03"),
                         ("DHCP","192.0.2.67","UP",4.00,"DHCPINFORM response","2099-01-01 00:00:02"),
                         ("SNMP","switch-fixture","UP",5.00,"SNMP_HOST=192.0.2.2; system description","2099-01-01 00:00:01"),
@@ -802,6 +806,9 @@ class FlaskSmokeTests(unittest.TestCase):
             snmp_row = next(row for row in service_rows if row["check_type"] == "SNMP")
             self.assertEqual((tcp_row["host_label"],tcp_row["port_label"]),("192.0.2.10","22"))
             self.assertEqual((http_row["host_label"],http_row["port_label"]),("service-fixture.test","80"))
+            invalid_http_rows = [row for row in service_rows if row["check_type"] == "HTTP" and row["status"] == "ERROR"]
+            self.assertEqual(len(invalid_http_rows), 2)
+            self.assertTrue(all(row["host_label"] == "Invalid target" and row["port_label"] == "Invalid" for row in invalid_http_rows))
             self.assertEqual((dns_row["host_label"],dns_row["port_label"]),("192.0.2.53","53/UDP"))
             self.assertEqual((dhcp_row["host_label"],dhcp_row["port_label"]),("192.0.2.67","67/UDP"))
             self.assertEqual((snmp_row["host_label"],snmp_row["port_label"]),("192.0.2.2","161/UDP"))
