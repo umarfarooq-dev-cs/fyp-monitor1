@@ -330,6 +330,7 @@ Expected:
 - [ ] Fault lifecycle events are readable and not duplicated.
 - [ ] Evaluation metrics use recorded controlled ground truth.
 - [ ] Service checks are explicit and optional.
+- [ ] Service Checks history refreshes every 120 seconds without starting a new network scan.
 - [ ] Settings distinguish server polling from browser refresh.
 - [ ] PDF and CSV contain readable values.
 - [ ] Existing login, dashboard, faults, logs, scan and export features continue to work.
