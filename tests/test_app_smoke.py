@@ -1288,5 +1288,32 @@ class FlaskSmokeTests(unittest.TestCase):
 
 
 
+    def test_pdf_contains_real_recorded_availability_trend(self):
+        client = app.test_client()
+        with client.session_transaction() as session:
+            session["user_id"] = 999
+            session["username"] = "pdf-chart-test"
+            session["role"] = "admin"
+        records = [
+            (3, "2099-03-10 10:00:00", "192.168.10.11", 10, "UP", 5, 5, 0.0, 2.25, "PDF chart sample"),
+            (3, "2099-03-10 10:02:00", "192.168.10.11", 10, "UP", 5, 5, 0.0, 2.50, "PDF chart sample"),
+        ]
+        with sqlite3.connect(DB_PATH) as conn:
+            conn.executemany(
+                "INSERT INTO monitoring_logs(device_id,timestamp,ip_address,vlan_id,status,sent_count,received_count,packet_loss_percent,latency_ms,message) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                records,
+            )
+        try:
+            response = client.get("/api/report.pdf?start_date=2099-03-10&end_date=2099-03-10")
+            self.assertEqual(response.status_code, 200)
+            self.assertIn(b"AVAILABILITY TREND", response.data)
+            self.assertIn(b"Available samples: 2", response.data)
+            self.assertIn(b"Availability (%) across recorded samples", response.data)
+        finally:
+            with sqlite3.connect(DB_PATH) as conn:
+                conn.execute("DELETE FROM monitoring_logs WHERE message='PDF chart sample'")
+
+
+
 if __name__ == "__main__":
     unittest.main()
