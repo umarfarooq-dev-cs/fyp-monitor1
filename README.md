@@ -18,7 +18,7 @@ A Flask-based network monitoring and fault-diagnosis application for an authoriz
 2. **Device inventory** — administrator-managed add/edit/deactivate/reactivate workflows for workstations and servers, with input validation, duplicate-IP protection, active monitoring integration and preserved history. Router and core-switch infrastructure remains protected.
 3. **Explainable fault management** — severity, evidence, probable cause, recommended action, acknowledgement and verified resolution.
 4. **Service monitoring** — results for explicitly configured TCP, HTTP/HTTPS, DNS, DHCP and optional SNMP checks.
-5. **Analytics and reports** — availability, packet loss, latency, PDF report and CSV export.
+5. **Analytics and reports** — availability, packet loss and latency from monitoring observations, PDF report with a real availability trend chart, and CSV telemetry from each device's latest poll.
 6. **System evaluation** — controlled EVE-NG tests and confusion-matrix metrics.
 7. **Authentication** — password hashing, role-based access, CSRF protection and session controls.
 
