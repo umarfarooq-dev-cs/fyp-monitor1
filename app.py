@@ -1228,7 +1228,13 @@ def report_pdf():
             service_sql += ' ORDER BY checked_at DESC,check_id DESC LIMIT 30'
             service_rows = conn.execute(service_sql, service_params).fetchall()
         vlan_rows = conn.execute('''SELECT vlan_id,COUNT(*) AS total,
-            SUM(CASE WHEN UPPER(status) IN ('UP','ONLINE','ON') THEN 1 ELSE 0 END) AS online
+            SUM(CASE WHEN UPPER(status) IN ('UP','ONLINE','ON') THEN 1 ELSE 0 END) AS online,
+            SUM(CASE WHEN device_type='pc' THEN 1 ELSE 0 END) AS pcs_total,
+            SUM(CASE WHEN device_type='pc' AND UPPER(status) IN ('UP','ONLINE','ON') THEN 1 ELSE 0 END) AS pcs_online,
+            SUM(CASE WHEN device_type='server' THEN 1 ELSE 0 END) AS servers_total,
+            SUM(CASE WHEN device_type='server' AND UPPER(status) IN ('UP','ONLINE','ON') THEN 1 ELSE 0 END) AS servers_online,
+            SUM(CASE WHEN device_type IN ('router','core_switch') THEN 1 ELSE 0 END) AS infrastructure_total,
+            SUM(CASE WHEN device_type IN ('router','core_switch') AND UPPER(status) IN ('UP','ONLINE','ON') THEN 1 ELSE 0 END) AS infrastructure_online
             FROM devices WHERE COALESCE(is_active,1)=1 AND vlan_id IS NOT NULL GROUP BY vlan_id ORDER BY vlan_id''').fetchall()
 
     tp, fp, tn, fn = (eval_counts.get(key, 0) for key in ('TP','FP','TN','FN'))
@@ -1288,7 +1294,14 @@ def report_pdf():
         lines.append(f"{row['device_name']} | {row['ip_address']} | {type_labels.get(row['device_type'],'Network Device')} | VLAN {row['vlan_id'] or '—'} | {display_status}")
     lines += ['', 'VLAN SUMMARY']
     for row in vlan_rows:
-        lines.append(f"VLAN {row['vlan_id']}: {row['online'] or 0}/{row['total']} devices online")
+        parts = []
+        if row['pcs_total']:
+            parts.append(f"PCs {row['pcs_online'] or 0}/{row['pcs_total']} online")
+        if row['servers_total']:
+            parts.append(f"Servers {row['servers_online'] or 0}/{row['servers_total']} online")
+        if row['infrastructure_total']:
+            parts.append(f"Infrastructure {row['infrastructure_online'] or 0}/{row['infrastructure_total']} online")
+        lines.append(f"VLAN {row['vlan_id']}: " + ('; '.join(parts) if parts else 'No active inventory'))
     lines += ['', 'CONFIGURED SERVICE CHECKS']
     if service_rows:
         for row in service_rows:
