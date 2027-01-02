@@ -209,3 +209,25 @@ if __name__ == "__main__":
         }, clear=True):
             results = service_checks.run_configured_checks()
         self.assertEqual(results[0][0:3], ("DNS", "not-an-ip -> lab.example.test", "ERROR"))
+
+
+    def test_invalid_snmp_host_is_configuration_error_not_agent_outage(self):
+        config = {"SNMP_TARGETS": "Router@not-an-ip", "SNMP_COMMUNITY": "lab-read-only"}
+        with patch.dict(os.environ, config, clear=True):
+            with patch("service_checks.shutil.which", return_value="/usr/bin/snmpget"):
+                with patch("service_checks._run_external") as run:
+                    results = service_checks.run_configured_checks()
+        self.assertEqual(results[0][0:3], ("SNMP", "Router", "ERROR"))
+        run.assert_not_called()
+
+    def test_invalid_snmp_cpu_oid_is_configuration_error_not_agent_outage(self):
+        config = {
+            "SNMP_CPU_CHECKS": "Router@192.0.2.1@not-an-oid",
+            "SNMP_COMMUNITY": "lab-read-only",
+        }
+        with patch.dict(os.environ, config, clear=True):
+            with patch("service_checks.shutil.which", return_value="/usr/bin/snmpget"):
+                with patch("service_checks._run_external") as run:
+                    results = service_checks.run_configured_checks()
+        self.assertEqual(results[0][0:3], ("SNMP_CPU", "192.0.2.1", "ERROR"))
+        run.assert_not_called()
