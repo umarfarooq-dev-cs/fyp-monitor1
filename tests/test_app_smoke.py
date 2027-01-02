@@ -1645,5 +1645,50 @@ class FlaskSmokeTests(unittest.TestCase):
         self.assertIn(b"Report Period: 2099-01-01 to 2099-01-31", response.data)
 
 
+    def test_admin_scan_endpoint_success_and_safe_failure_contract(self):
+        client = app.test_client()
+        with client.session_transaction() as session:
+            session["user_id"] = 999
+            session["username"] = "scan-contract-test"
+            session["role"] = "admin"
+
+        with patch.object(app_module.subprocess, "run") as run_mock:
+            run_mock.return_value = subprocess.CompletedProcess(
+                args=["monitor_db.py", "--once"], returncode=0,
+                stdout="scan complete", stderr=""
+            )
+            response = client.post("/api/scan")
+            self.assertEqual(response.status_code, 200)
+            self.assertTrue(response.get_json()["success"])
+            self.assertEqual(response.get_json()["message"],
+                             "Scan completed. Device and configured service results have been refreshed.")
+            args, kwargs = run_mock.call_args
+            self.assertEqual(args[0][-1], "--once")
+            self.assertEqual(kwargs["timeout"], 60)
+            self.assertEqual(kwargs["env"]["DB_PATH"], app.config["DATABASE"])
+
+            run_mock.return_value = subprocess.CompletedProcess(
+                args=["monitor_db.py", "--once"], returncode=2,
+                stdout="", stderr="private diagnostic detail"
+            )
+            response = client.post("/api/scan")
+            self.assertEqual(response.status_code, 500)
+            self.assertEqual(response.get_json(), {"error": "Scan failed, try again"})
+            self.assertNotIn(b"private diagnostic detail", response.data)
+
+            run_mock.side_effect = subprocess.TimeoutExpired(
+                cmd=["monitor_db.py", "--once"], timeout=60
+            )
+            response = client.post("/api/scan")
+            self.assertEqual(response.status_code, 504)
+            self.assertEqual(response.get_json(), {"error": "Scan failed, try again"})
+
+            run_mock.side_effect = OSError("private process detail")
+            response = client.post("/api/scan")
+            self.assertEqual(response.status_code, 500)
+            self.assertEqual(response.get_json(), {"error": "Scan failed, try again"})
+            self.assertNotIn(b"private process detail", response.data)
+
+
 if __name__ == "__main__":
     unittest.main()
