@@ -1252,7 +1252,7 @@ def report_pdf():
         packets_received = metric_summary['packets_received'] or 0
     health = online/total*100 if total else 0
     type_labels = {'pc':'Workstation','router':'Router','core_switch':'Core Switch','server':'Server'}
-    status_labels = {'UP':'Online','ONLINE':'Online','ON':'Online','DOWN':'Offline','FAULT':'Offline','OFF':'Offline'}
+    status_labels = {'UP':'Online','ONLINE':'Online','ON':'Online','DOWN':'Offline','FAULT':'Offline','OFF':'Offline','CONFIRMING':'Confirming','DEGRADED':'Degraded'}
     service_labels = {'TCP':'TCP Port','HTTP':'HTTP / HTTPS','DNS':'DNS','DHCP':'DHCP','SNMP':'SNMP','SNMP_CPU':'SNMP CPU'}
     fmt_metric = lambda value: f'{value:.2f}%' if value is not None else 'Not enough test data'
     lines = [
@@ -1483,9 +1483,12 @@ def export_csv():
         ''').fetchall()
         for row in rows:
             raw_status = str(row['status'] or '').upper()
-            status = 'Inactive' if not row['is_active'] else ('Online' if raw_status in ('UP', 'ONLINE', 'ON') else (
-                'Offline' if raw_status in ('DOWN', 'OFFLINE', 'FAULT', 'OFF') else 'Unknown'
-            ))
+            status = 'Inactive' if not row['is_active'] else (
+                'Online' if raw_status in ('UP', 'ONLINE', 'ON') else
+                ('Offline' if raw_status in ('DOWN', 'OFFLINE', 'FAULT', 'OFF') else
+                 ('Confirming' if raw_status in ('CONFIRMING','PENDING') else
+                  ('Degraded' if raw_status in ('DEGRADED','PARTIAL') else 'Unknown')))
+            )
             device_type = {'pc':'Workstation','router':'Router','core_switch':'Core Switch','server':'Server'}.get(
                 str(row['device_type'] or '').lower(), 'Network Device') 
             latency = round(float(row['latency_ms']), 2) if row['latency_ms'] is not None else ''
