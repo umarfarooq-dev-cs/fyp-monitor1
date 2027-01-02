@@ -330,11 +330,11 @@ async function loadSettingsPage(){
 }
 function saveBrowserSettings(){
  const value=Number(document.getElementById('settingsBrowserRefresh').value);
- try{localStorage.setItem('fypDashboardRefreshSeconds',String(value));document.getElementById('settingsBrowserCurrent').textContent=value+' sec';document.getElementById('settingsMessage').textContent='Saved. The dashboard will use '+value+' second browser refresh intervals when opened in this browser.';}
+ try{localStorage.setItem('fypDashboardRefreshSeconds',String(value));document.getElementById('settingsBrowserCurrent').textContent=value+' sec';document.getElementById('settingsMessage').textContent='Auto-refresh set to '+value+' seconds.';}
  catch(e){document.getElementById('settingsMessage').textContent='Browser storage is unavailable; the preference could not be saved.';}
 }
 function resetBrowserSettings(){
- try{localStorage.removeItem('fypDashboardRefreshSeconds');document.getElementById('settingsBrowserRefresh').value='30';document.getElementById('settingsBrowserCurrent').textContent='30 sec';document.getElementById('settingsMessage').textContent='Preference reset to the recommended 30 seconds.';}
+ try{localStorage.removeItem('fypDashboardRefreshSeconds');document.getElementById('settingsBrowserRefresh').value='30';document.getElementById('settingsBrowserCurrent').textContent='30 sec';document.getElementById('settingsMessage').textContent='Auto-refresh set to 30 seconds.';}
  catch(e){document.getElementById('settingsMessage').textContent='Browser storage is unavailable; the preference could not be reset.';}
 }
 if(PAGE==='services')loadServiceChecks();
