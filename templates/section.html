@@ -193,7 +193,11 @@
 const PAGE={{ page|tojson }};
 const IS_ADMIN={{ 'true' if user.role == 'admin' else 'false' }};
 const CSRF=document.querySelector('meta[name="csrf-token"]').content;
-let logPage=1,logPages=1;
+let logPage=1,logPages=1,activeReportRange='1h';
+function browserRefreshSeconds(){
+ try{const value=Number(localStorage.getItem('fypDashboardRefreshSeconds'));return [15,30,60,120].includes(value)?value:30;}
+ catch(e){return 30;}
+}
 const esc=v=>String(v??'—').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const friendlyStatus=v=>({UP:'Online',ONLINE:'Online',ON:'Online',DOWN:'Offline',OFFLINE:'Offline',OFF:'Offline',FAULT:'Fault',CONFIRMING:'Confirming',PENDING:'Confirming',DEGRADED:'Degraded',PARTIAL:'Degraded',ERROR:'Check error',UNKNOWN:'Unknown'})[String(v||'UNKNOWN').toUpperCase()]||'Unknown';
 async function api(url,options={}){const r=await fetch(url,{...options,headers:{'X-CSRFToken':CSRF,...(options.headers||{})}});if(r.status===401){location.href='/login';throw Error('Login required');}const d=await r.json().catch(()=>({}));if(!r.ok)throw Error(d.error||'Request failed');return d;}
@@ -238,6 +242,7 @@ function drawReportChart(points){
  ctx.fillStyle='#a9c4e5';ctx.fillText(points[0].time||'',left,bottom+20);ctx.textAlign='right';ctx.fillText(points[points.length-1].time||'',right,bottom+20);ctx.textAlign='left';
 }
 async function loadGraph(range){
+ activeReportRange=range;
  try{
   const d=await api('/api/graph?range='+encodeURIComponent(range)),points=d.points||[];
   document.querySelectorAll('.range').forEach(button=>button.classList.toggle('active',button.dataset.range===range));
@@ -255,7 +260,7 @@ function changeLogPage(delta){loadLogs(Math.min(Math.max(1,logPage+delta),logPag
 function clearLogFilters(){document.getElementById('logSearch').value='';document.getElementById('logDate').value='';document.getElementById('logVlan').value='';document.getElementById('logStatus').value='';loadLogs(1);}
 if(PAGE==='devices'){['deviceSearch','vlanFilter','statusFilter'].forEach(id=>document.getElementById(id).addEventListener(id==='deviceSearch'?'input':'change',loadDevices));loadDevices();}
 if(PAGE==='faults')loadFaults();
-if(PAGE==='reports'){loadReport();loadGraph('1h');document.querySelectorAll('.range').forEach(b=>b.addEventListener('click',()=>loadGraph(b.dataset.range)));}
+if(PAGE==='reports'){loadReport();loadGraph(activeReportRange);document.querySelectorAll('.range').forEach(b=>b.addEventListener('click',()=>loadGraph(b.dataset.range)));setInterval(()=>{loadReport();loadGraph(activeReportRange);},browserRefreshSeconds()*1000);}
 if(PAGE==='logs')loadLogs(1);
 let activeEvaluationId=null;
 const metricText=value=>value===null||value===undefined?'Not enough test data':Number(value).toFixed(1)+'%';
