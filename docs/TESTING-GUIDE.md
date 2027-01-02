@@ -321,3 +321,15 @@ The inventory smoke test verifies that an unused custom device can be permanentl
 ## PDF availability trend regression
 
 The offline PDF chart test inserts two minutes of synthetic per-device monitoring logs and a deliberately conflicting hourly aggregate. It expects a vector availability chart with two plotted samples and verifies that the PDF summary uses the detailed-log values (75.00% availability, 2.10 ms average latency and 25.00% packet loss), not the conflicting hourly values. This is a deterministic regression test, not live EVE-NG evidence.
+
+
+## Fault severity acceptance
+
+The severity policy is based on incident impact, not on a rule's static label alone:
+
+- One unavailable end-user PC: Minor.
+- Two or more unavailable end-user PCs in the same VLAN: Major for each affected PC diagnosis.
+- Router, core switch, server, gateway or complete VLAN outage: Critical.
+- Performance/service/security warnings retain their rule-specific Warning/Major classifications.
+
+Run `python tests/test_rule_engine.py` to verify the R01 dynamic severity cases and the seeded rule severity metadata. The test also checks that the fault record and its Fault Detected history event retain the same severity in schemas supporting Major/Minor. Legacy databases with an older, narrower fault-history severity constraint retain the compatibility mapping until their schema is safely migrated.
