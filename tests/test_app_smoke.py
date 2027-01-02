@@ -1415,6 +1415,19 @@ class FlaskSmokeTests(unittest.TestCase):
                     "UPDATE devices SET status=?,last_checked_at=? WHERE device_id=1",
                     original,
                 )
+    def test_historical_pdf_distinguishes_current_inventory_from_period_metrics(self):
+        client = app.test_client()
+        with client.session_transaction() as session:
+            session["user_id"] = 999
+            session["username"] = "pdf-period-label-test"
+            session["role"] = "admin"
+        response = client.get("/api/report.pdf?start_date=2099-01-01&end_date=2099-01-31")
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(b"Current Network Health:", response.data)
+        self.assertIn(b"Current Last Checked:", response.data)
+        self.assertIn(b"CURRENT DEVICE INVENTORY", response.data)
+        self.assertIn(b"CURRENT VLAN SUMMARY", response.data)
+        self.assertIn(b"Report Period: 2099-01-01 to 2099-01-31", response.data)
 
 
 if __name__ == "__main__":
