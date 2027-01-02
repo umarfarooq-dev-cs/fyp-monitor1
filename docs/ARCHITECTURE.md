@@ -45,7 +45,7 @@ Packet loss = (packets sent − packets received) / packets sent × 100.
 
 Average latency uses successful replies only. If there are no successful replies, latency is unavailable rather than zero.
 
-Evaluation metrics are calculated from controlled ground-truth test results:
+Fault severity follows incident impact: one unavailable end-user PC is Minor; two or more unavailable PCs in the same VLAN are Major; router, core-switch, server, gateway and complete-VLAN outages are Critical. R01 applies the endpoint/infrastructure distinction dynamically, while R07 and the whole-VLAN rules carry Critical defaults. A shared R02 gateway diagnosis is unique across device associations so a manual Resolve relabel cannot create a duplicate on the next polling cycle.\n\nEvaluation metrics are calculated from controlled ground-truth test results:
 
 - Precision = TP / (TP + FP)
 - Recall = TP / (TP + FN)
