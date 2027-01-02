@@ -370,7 +370,7 @@ class FlaskSmokeTests(unittest.TestCase):
         with sqlite3.connect(DB_PATH) as conn:
             fault_id = conn.execute(
                 "INSERT INTO faults(device_id,rule_id,status,detected_at,evidence) "
-                "VALUES (5,'R01','open','2027-01-01 13:00:00','UTC duration regression')"
+                "VALUES (5,'R02','open','2027-01-01 13:00:00','UTC duration regression')"
             ).lastrowid
 
         class OffsetClock(datetime):
@@ -390,7 +390,8 @@ class FlaskSmokeTests(unittest.TestCase):
                     "0m",
                 )
                 with patch.object(app_module, "ping_ip_details", side_effect=[
-                    (1, 2.1, 0.0, 3, 3), (1, 1.0, 0.0, 1, 1)
+                    (1, 1.0, 0.0, 1, 1), (1, 1.0, 0.0, 1, 1),
+                    (1, 1.0, 0.0, 1, 1), (1, 1.0, 0.0, 1, 1)
                 ]):
                     response = client.post(f"/api/fault/{fault_id}/resolve")
             self.assertEqual(response.status_code, 200)
