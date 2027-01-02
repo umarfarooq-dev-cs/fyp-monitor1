@@ -23,4 +23,4 @@ jobs:
       - name: Run rule-engine regressions
         run: python tests/test_rule_engine.py
       - name: Run service-check regressions
-        run: python tests/test_service_checks.py
+        run: PYTHONPATH=. python tests/test_service_checks.py
