@@ -1188,9 +1188,9 @@ def report_pdf():
         '',
         'EXECUTIVE SUMMARY',
         f'Network Health: {online}/{total} devices online ({health:.1f}%)',
-        f'Availability: {availability:.2f}%' if availability is not None else 'Availability: —',
+        f'Availability: {availability:.1f}%' if availability is not None else 'Availability: —',
         f'Average Latency: {avg_latency:.2f} ms' if avg_latency is not None else 'Average Latency: —',
-        f'Packet Loss: {packet_loss:.2f}%' if packet_loss is not None else 'Packet Loss: —',
+        f'Packet Loss: {packet_loss:.1f}%' if packet_loss is not None else 'Packet Loss: —',
         f'ICMP Replies: {packets_received}/{packets_sent}',
         f'Active Faults: {active_faults} | Resolved Faults: {resolved_faults}',
         '',
@@ -1415,7 +1415,7 @@ def export_csv():
             device_type = {'pc':'Workstation','router':'Router','core_switch':'Core Switch','server':'Server'}.get(
                 str(row['device_type'] or '').lower(), 'Network Device') 
             latency = round(float(row['latency_ms']), 2) if row['latency_ms'] is not None else ''
-            packet_loss = round(float(row['packet_loss']), 2) if row['packet_loss'] is not None else ''
+            packet_loss = round(float(row['packet_loss']), 1) if row['packet_loss'] is not None else ''
             writer.writerow([
                 row['device_name'], row['ip_address'], device_type, row['vlan_id'],
                 status, latency, packet_loss, row['last_checked'] or ''
