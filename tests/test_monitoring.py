@@ -260,3 +260,34 @@ class AdditionalServiceRuleMigrationTests(unittest.TestCase):
         ])
         self.assertEqual(connection.execute("SELECT COUNT(*) FROM rules").fetchone()[0],3)
         connection.close()
+
+
+class DeviceConfirmationStateTests(unittest.TestCase):
+    def test_single_pc_is_confirming_until_three_consecutive_failed_polls(self):
+        sample = {'device_id':7,'ip':'192.168.20.13','up':False}
+        for streak in (1,2):
+            state = {'7:192.168.20.13':{'down_count':streak}}
+            self.assertEqual(monitor_db.derive_device_status([sample],state),'CONFIRMING')
+        state = {'7:192.168.20.13':{'down_count':3}}
+        self.assertEqual(monitor_db.derive_device_status([sample],state),'DOWN')
+
+    def test_successful_poll_restores_online_state(self):
+        samples = [{'device_id':7,'ip':'192.168.20.13','up':True}]
+        state = {'7:192.168.20.13':{'down_count':0}}
+        self.assertEqual(monitor_db.derive_device_status(samples,state),'UP')
+
+    def test_partial_infrastructure_interface_failure_is_degraded(self):
+        samples = [
+            {'device_id':2,'ip':'192.168.10.2','up':True},
+            {'device_id':2,'ip':'192.168.20.2','up':False},
+            {'device_id':2,'ip':'192.168.30.2','up':True},
+            {'device_id':2,'ip':'192.168.40.2','up':True},
+        ]
+        state = {'2:192.168.20.2':{'down_count':3}}
+        self.assertEqual(monitor_db.derive_device_status(samples,state),'DEGRADED')
+
+    def test_all_infrastructure_targets_down_for_three_polls_is_offline(self):
+        ips = ('192.168.10.2','192.168.20.2','192.168.30.2','192.168.40.2')
+        samples = [{'device_id':2,'ip':ip,'up':False} for ip in ips]
+        state = {'2:'+ip:{'down_count':3} for ip in ips}
+        self.assertEqual(monitor_db.derive_device_status(samples,state),'DOWN')
