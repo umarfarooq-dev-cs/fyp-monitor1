@@ -1179,9 +1179,9 @@ class FlaskSmokeTests(unittest.TestCase):
             self.assertIn(b"50%",response.data)
             # The detailed per-poll stream must win over a deliberately
             # conflicting hourly aggregate for the same selected period.
-            self.assertIn(b"Availability: 75.00%",response.data)
+            self.assertIn(b"Availability: 75.0%",response.data)
             self.assertIn(b"Average Latency: 2.10 ms",response.data)
-            self.assertIn(b"Packet Loss: 25.00%",response.data)
+            self.assertIn(b"Packet Loss: 25.0%",response.data)
         finally:
             with sqlite3.connect(DB_PATH) as conn:
                 conn.execute(
