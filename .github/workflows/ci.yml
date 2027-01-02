@@ -38,7 +38,7 @@ jobs:
           node-version: "20"
       - name: Compile every Python source and test file
         run: |
-          python -m py_compile app.py devices.py insert.py monitor_db.py rule_engine.py service_checks.py telemetry_collector.py tests/test_rule_engine.py tests/test_app_smoke.py tests/test_monitoring.py tests/test_service_checks.py tests/test_telemetry_collector.py tests/test_dashboard_js.py
+          python -m py_compile app.py devices.py insert.py live_acceptance.py monitor_db.py rule_engine.py service_checks.py telemetry_collector.py tests/test_rule_engine.py tests/test_app_smoke.py tests/test_monitoring.py tests/test_service_checks.py tests/test_telemetry_collector.py tests/test_dashboard_js.py
       - name: Run R01-R28 synthetic assertions
         run: python tests/test_rule_engine.py
       - name: Run ICMP parser and concurrency unit tests
