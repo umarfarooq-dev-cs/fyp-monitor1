@@ -253,9 +253,6 @@ class PingProbeTests(unittest.TestCase):
         self.assertEqual(results["192.0.2.2"], (0, None, 100.0))
 
 
-if __name__ == "__main__":
-    unittest.main()
-
 
     def test_missing_ping_executable_is_not_reported_as_network_outage(self):
         with patch("monitor_db.platform.system", return_value="Linux"), patch(
@@ -448,3 +445,6 @@ class InsertDatabasePathTests(unittest.TestCase):
             1,
         )
         connection.close()
+
+if __name__ == "__main__":
+    unittest.main()
