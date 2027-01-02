@@ -38,6 +38,12 @@ class DashboardTemplateTests(unittest.TestCase):
         self.assertIn("v!==null&&v!==undefined&&v!==''", source)
         self.assertIn("raw===null||raw===undefined||raw===''", source)
 
+    def test_vlan_health_excludes_inactive_endpoints_and_cards_use_friendly_status(self):
+        source = TEMPLATE.read_text(encoding="utf-8")
+        self.assertIn("d.is_active!==false && Number(d.vlan_id)===v", source)
+        self.assertIn("const state=friendlyStatus(d.display_status);", source)
+        self.assertNotIn("const state=up?'ONLINE':fault?'FAULT'", source)
+
     def test_topology_vlan_controls_are_keyboard_accessible(self):
         source = TEMPLATE.read_text(encoding="utf-8")
         for vlan in (10, 20, 30, 40):
