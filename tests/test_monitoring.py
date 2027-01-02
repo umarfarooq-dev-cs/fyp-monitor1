@@ -257,6 +257,14 @@ if __name__ == "__main__":
     unittest.main()
 
 
+    def test_missing_ping_executable_is_not_reported_as_network_outage(self):
+        with patch("monitor_db.platform.system", return_value="Linux"), patch(
+            "monitor_db.subprocess.run", side_effect=FileNotFoundError("ping")
+        ):
+            with self.assertRaisesRegex(RuntimeError, "system ping utility"):
+                monitor_db.ping_ip_details("192.0.2.10")
+
+
 class ProposalRuleMigrationTests(unittest.TestCase):
     def test_existing_database_r10_metadata_migrates_without_losing_faults(self):
         import sqlite3
