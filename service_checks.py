@@ -74,6 +74,25 @@ def _run_external(command):
     return (result.stdout or 'Command completed').strip()[:300]
 
 
+def _run_snmp_command(command):
+    try:
+        return _run_external(command)
+    except RuntimeError as exc:
+        message = str(exc)
+        lowered = message.lower()
+        configuration_markers = (
+            'no such object', 'no such instance', 'unknown object identifier',
+            'not in view', 'authorizationerror', 'authentication failure',
+            'incorrect password', 'unknown user name', 'unsupported security level',
+        )
+        if any(marker in lowered for marker in configuration_markers):
+            raise CheckConfigurationError(
+                'SNMP agent responded with an unsupported OID or access-configuration error: '
+                + message[:180]
+            ) from exc
+        raise
+
+
 def _snmp_numeric_value(host, oid, community):
     """Read one numeric scalar through an explicitly configured read-only SNMP OID."""
     exe = shutil.which('snmpget')
@@ -84,7 +103,7 @@ def _snmp_numeric_value(host, oid, community):
     if community.strip().lower() == 'public':
         raise CheckConfigurationError('Do not use the default public SNMP community; configure a unique read-only community')
     _validate_snmp_target(host, oid)
-    output = _run_external([
+    output = _run_snmp_command([
         exe, '-v2c', '-c', community, '-t', str(TIMEOUT), '-r', '0',
         host, oid,
     ])
@@ -186,7 +205,7 @@ def run_configured_checks():
                 if not community: raise CheckConfigurationError('Set SNMP_COMMUNITY in .env')
                 if community.strip().lower() == 'public': raise CheckConfigurationError('Do not use the default public SNMP community')
                 _validate_snmp_target(h, o)
-                output = _run_external([exe, '-v2c', '-c', community, '-t', str(TIMEOUT), '-r', '0', h, o])
+                output = _run_snmp_command([exe, '-v2c', '-c', community, '-t', str(TIMEOUT), '-r', '0', h, o])
                 match = re.search(r':\s*(\d+(?:\.\d+)?)\s*$', output)
                 if not match: raise CheckConfigurationError('SNMP CPU OID did not return a numeric value')
                 value = float(match.group(1))
@@ -207,7 +226,7 @@ def run_configured_checks():
                 if community.strip().lower() == 'public': raise CheckConfigurationError('Do not use the default public SNMP community')
                 _validate_snmp_target(h, '1.3.6.1.2.1.1.1.0')
                 try:
-                    output = _run_external([exe, '-v2c', '-c', community, '-t', str(TIMEOUT), '-r', '0', h, '1.3.6.1.2.1.1.1.0'])
+                    output = _run_snmp_command([exe, '-v2c', '-c', community, '-t', str(TIMEOUT), '-r', '0', h, '1.3.6.1.2.1.1.1.0'])
                 except CheckConfigurationError:
                     raise
                 except Exception as exc:
