@@ -388,11 +388,12 @@ if (elements.settingsBrowserRefresh.value !== '30' ||
         def labels(source):
             match = re.search(r'<nav class="nav">(.*?)</nav>', source, flags=re.S)
             self.assertIsNotNone(match, "Primary sidebar navigation is missing")
-            anchors = re.findall(r'<a\\b[^>]*>(.*?)</a>', match.group(1), flags=re.S)
+            anchors = re.findall(r'<a\b[^>]*>(.*?)</a>', match.group(1), flags=re.S)
             result = []
             for anchor in anchors:
-                text = re.sub(r'<[^>]+>', ' ', anchor)
-                text = re.sub(r'\\s+', ' ', text).strip()
+                text = re.sub(r'<span\b[^>]*>.*?</span>', ' ', anchor, flags=re.S)
+                text = re.sub(r'<[^>]+>', ' ', text)
+                text = re.sub(r'\s+', ' ', text).strip()
                 result.append(text)
             return result
         expected = ["Dashboard", "Network Map", "Devices", "Faults", "Reports", "Evaluation", "Analytics", "Service Checks", "Logs", "Settings", "Logout"]
