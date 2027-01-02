@@ -844,6 +844,7 @@ class FlaskSmokeTests(unittest.TestCase):
         self.assertIn(b"2026-12-01 to 2026-12-27", ranged_pdf.data)
         self.assertIn(b"Metric History:", ranged_pdf.data)
         self.assertEqual(client.get("/api/report.pdf?start_date=bad-date").status_code, 400)
+        self.assertEqual(client.get("/api/report.pdf?start_date=2027-1-2").status_code,400)
         self.assertEqual(
             client.get("/api/report.pdf?start_date=2026-12-28&end_date=2026-12-27").status_code,
             400,
@@ -1168,6 +1169,7 @@ class FlaskSmokeTests(unittest.TestCase):
             invalid_date = client.get("/api/logs?date=2027-13-40")
             self.assertEqual(invalid_date.status_code, 400)
             self.assertEqual(invalid_date.get_json()["error"], "Date filter must use YYYY-MM-DD format")
+            self.assertEqual(client.get("/api/logs?date=2027-1-2").status_code,400)
         finally:
             with sqlite3.connect(DB_PATH) as conn:
                 conn.execute("DELETE FROM monitoring_logs WHERE message='acceptance pagination test'")
