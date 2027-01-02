@@ -1039,6 +1039,50 @@ class FlaskSmokeTests(unittest.TestCase):
                     )
 
 
+    def test_pdf_report_includes_vector_availability_chart_from_real_log_rows(self):
+        client = app.test_client()
+        with sqlite3.connect(DB_PATH) as conn:
+            admin_exists = conn.execute(
+                "SELECT 1 FROM users WHERE username='ciadmin'"
+            ).fetchone()
+        if not admin_exists:
+            self.assertEqual(client.post("/register", data={
+                "username":"ciadmin","password":"StrongPass123!","role":"admin"
+            }).status_code,302)
+        self.assertEqual(client.post("/login", data={
+            "username":"ciadmin","password":"StrongPass123!"
+        }).status_code,302)
+
+        sample_rows = [
+            (3,"2027-01-01 10:00:00","192.168.10.11",10,"UP",5,5,0.0,2.1,"chart sample"),
+            (4,"2027-01-01 10:00:00","192.168.10.12",10,"UP",5,5,0.0,2.2,"chart sample"),
+            (3,"2027-01-01 10:01:00","192.168.10.11",10,"UP",5,5,0.0,2.0,"chart sample"),
+            (4,"2027-01-01 10:01:00","192.168.10.12",10,"DOWN",5,0,100.0,None,"chart sample"),
+        ]
+        with sqlite3.connect(DB_PATH) as conn:
+            conn.executemany(
+                """INSERT INTO monitoring_logs
+                   (device_id,timestamp,ip_address,vlan_id,status,sent_count,
+                    received_count,packet_loss_percent,latency_ms,message)
+                   VALUES (?,?,?,?,?,?,?,?,?,?)""",
+                sample_rows,
+            )
+        try:
+            response = client.get("/api/report.pdf")
+            self.assertEqual(response.status_code,200)
+            self.assertIn(b"AVAILABILITY TREND",response.data)
+            self.assertIn(b"Available samples: 2",response.data)
+            self.assertIn(b"Availability (%) across recorded samples",response.data)
+            self.assertIn(b"0.02 0.55 0.82 RG",response.data)
+            self.assertIn(b"100%",response.data)
+            self.assertIn(b"50%",response.data)
+        finally:
+            with sqlite3.connect(DB_PATH) as conn:
+                conn.execute(
+                    "DELETE FROM monitoring_logs WHERE message='chart sample' AND device_id IN (3,4)"
+                )
+
+
 
 if __name__ == "__main__":
     unittest.main()
