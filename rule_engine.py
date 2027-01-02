@@ -605,7 +605,7 @@ def evaluate_rules(conn, samples, gateways, state, service_results=(), arp_map=N
     snmp_status_by_device={}
     for check_type,target,status,*rest in snmp_checks:
         details=rest[1] if len(rest)>1 else ''
-        host_match=re.search(r'(?:^|[;\\s])SNMP_HOST=([0-9.]+)',str(details or ''))
+        host_match=re.search(r'(?:^|[;\s])SNMP_HOST=([0-9.]+)',str(details or ''))
         host=host_match.group(1) if host_match else str(target)
         matched=next((sample for sample in samples
                       if sample['ip']==host or sample['name']==str(target)),None)
