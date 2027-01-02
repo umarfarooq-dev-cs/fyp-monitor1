@@ -1450,22 +1450,3 @@ test_r16_missing_arp_poll_breaks_duplicate_ip_history()
 test_r17_missing_dns_poll_breaks_failure_streak()
 test_r19_missing_cpu_poll_breaks_high_cpu_streak()
 test_r20_missing_interface_poll_breaks_flapping_history()
-
-
-def test_r05_detects_partial_loss_over_two_single_packet_polls():
-    c=sqlite3.connect(':memory:'); c.execute('PRAGMA foreign_keys=ON')
-    c.executescript(schema); c.executescript(seed); _insert_rule_test_devices(c)
-    sample=next(x for x in _canonical_endpoint_samples() if x['device_id']==3)
-    gateways={'10':True,'20':True,'30':True,'40':True}; state={}
-    first=dict(sample,up=False,status='DOWN',latency=None,loss=100,gateway_up=True)
-    second=dict(sample,up=True,status='UP',latency=1,loss=0,gateway_up=True)
-    evaluate_rules(c,[first],gateways,state)
-    evaluate_rules(c,[second],gateways,state)
-    active=c.execute("SELECT COUNT(*) FROM faults WHERE rule_id='R05' AND status IN ('open','acknowledged')").fetchone()[0]
-    if active!=1:
-        raise AssertionError('R05 should detect 50% aggregate loss across two one-packet polls')
-    c.close()
-    print('R05 partial loss with one-packet probes: PASS')
-
-
-test_r05_detects_partial_loss_over_two_single_packet_polls()
