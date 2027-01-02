@@ -1622,7 +1622,8 @@ def api_evaluation_start():
             (scenario_name,fault_type,injected_device_id,expected_rule_id,start_time,baseline_fault_id)
             VALUES (?,?,?,?,?,?)''',
             (scenario_name, f'Expected {expected_status}', device_id,
-             ('R02' if device['device_type'] == 'router' else 'R01') if expected_status == 'DOWN' else None,
+             {'router':'R02','core_switch':'R07'}.get(device['device_type'],'R01')
+             if expected_status == 'DOWN' else None,
              stamp, baseline_fault_id))
         scenario_id = conn.execute('SELECT last_insert_rowid()').fetchone()[0]
     return jsonify({'scenario_id':scenario_id,'device_name':device['device_name'],
