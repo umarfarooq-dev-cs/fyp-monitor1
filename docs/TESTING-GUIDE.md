@@ -342,3 +342,18 @@ Run `python tests/test_rule_engine.py` to verify the R01 dynamic severity cases 
 - `python tests/test_app_smoke.py`: resolve verification (including gateway-still-down refusal), real PDF availability trend, and cross-surface consistency for 6/11 online synthetic devices. The consistency test expects 54.5% current health/availability, 2.35 ms successful-reply latency and 29.4% aggregate packet loss across the same 17-target poll sample in overview, graph, CSV and PDF.
 
 These are deterministic local/CI-style synthetic tests. They do not replace EVE-NG live testing or confirm that optional services exist in the deployed lab.
+
+
+## Safe database and deployment change procedure
+
+The monitor's `init_db()` applies additive column migrations and the legacy inventory normalization; it does not reset the SQLite database. Use this controlled procedure only when preparing a deployment change (not during the current deferred live-test phase):
+
+1. Identify the actual SQLite file from the private `.env` `DB_PATH` setting. Do not print or share the full `.env` file.
+2. Stop the existing monitor service and web process before copying the database, so the backup is consistent. For the Ubuntu deployment, use the existing `fyp-monitor.service` unit.
+3. Make a timestamped backup of the actual database file and verify the backup exists and is non-empty.
+4. Keep the private `.env` file and database outside Git. Do not run `schema-1.sql`, `seed-rules.sql` or `insert.py` against an existing database as a reset/reinitialization step.
+5. Apply the code update without merging/deploying until approved. On the next planned monitor startup, the existing additive migration logic runs as part of `init_db()`.
+6. After the planned startup, verify application logs, expected device/fault/history row counts and `PRAGMA foreign_key_check;`. Confirm the existing history remains present.
+7. If migration or startup fails, stop the service, restore the verified database backup and previous known-good code, then inspect logs before retrying.
+
+Never delete or recreate the database to work around a migration error. Preserve the existing fault/evaluation history.
