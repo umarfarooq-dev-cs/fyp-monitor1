@@ -20,7 +20,7 @@ The application is a server-installed monitoring and explainable fault-diagnosis
 
 1. The background monitor reads the canonical target inventory.
 2. ICMP probes collect reachability, sent/received counts, packet loss and latency.
-3. Optional service probes run only for explicitly configured targets. SNMP collectors require read-only access and vendor/model-specific OIDs.
+3. Optional service probes run only for explicitly configured targets. SNMP collectors require read-only access and vendor/model-specific OIDs. The current implementation uses SNMPv2c only; SNMPv3 is not implemented, so SNMP must remain limited to an isolated lab.
 4. ICMP and service observations are written to SQLite; current SNMP interface, VLAN and broadcast values are passed to the diagnosis engine.
 5. The rule engine evaluates the latest observations and gateway/telemetry context.
 6. Fault records are created or updated, with lifecycle events stored in fault history.
