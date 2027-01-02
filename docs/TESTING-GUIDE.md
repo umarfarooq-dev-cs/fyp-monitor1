@@ -357,3 +357,17 @@ The monitor's `init_db()` applies additive column migrations and the legacy inve
 7. If migration or startup fails, stop the service, restore the verified database backup and previous known-good code, then inspect logs before retrying.
 
 Never delete or recreate the database to work around a migration error. Preserve the existing fault/evaluation history.
+
+
+## Optional service target examples for this lab
+
+The examples below are not enabled defaults. Add only the entries whose service is actually installed, listening and reachable in your EVE-NG topology, then restart the monitor during your planned configuration window:
+
+- Server-PC HTTP: `HTTP_CHECKS=http://192.168.40.11/` (only if an HTTP server is running).
+- Server-PC HTTPS: `HTTP_CHECKS=https://192.168.40.11/` (only if a TLS-enabled HTTPS server is running; HTTPS uses R26).
+- Router/core-switch SSH: `TCP_CHECKS=Main-Router-SSH@192.168.10.1:22;Core-Switch-SSH@192.168.10.2:22` (only if SSH is enabled and reachable on both devices).
+- DNS: keep `DNS_SERVER=` blank until you confirm the actual DNS server IP; then set `DNS_QUERY_NAME` to a hostname served by that DNS service.
+- DHCP: keep `DHCP_SERVER=` blank until a real DHCP server is present. DHCPINFORM also needs the monitoring host's own lab IP and MAC in `DHCP_CLIENT_IP` and `DHCP_CLIENT_MAC`.
+- SNMP: keep all SNMP settings blank until the exact EVE-NG image, supported OIDs, interface indexes and read-only community have been verified.
+
+The private deployment `.env` is not available in this repository review, so no claim is made that any of these checks are currently enabled on your Ubuntu server.
