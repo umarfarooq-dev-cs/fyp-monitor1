@@ -178,8 +178,17 @@ def evaluate_rules(conn, samples, gateways, state, service_results=(), arp_map=N
         {sample['ip'] for sample in preliminary_endpoint_samples}
     )==int(expected_endpoint_count or 0)
     gateway_data_complete=all(str(vlan) in gateways for vlan in (10,20,30,40))
+    # R06 requires direct evidence that at least one router VLAN subinterface
+    # is DOWN. Gateway reachability alone cannot prove an interface-state fault.
+    router_subinterfaces={
+        str(name): str(status).upper()
+        for name,status in (interface_states or {}).items()
+        if str(name).lower().startswith('e0/0.')
+    }
+    router_uplink_down=any(status == 'DOWN' for status in router_subinterfaces.values())
     root_uplink_down=(
         gateway_data_complete
+        and router_uplink_down
         and all(not gateways.get(str(vlan),False) for vlan in (10,20,30,40))
         and endpoint_coverage
         and all(not sample['up'] for sample in preliminary_endpoint_samples)
@@ -317,15 +326,19 @@ def evaluate_rules(conn, samples, gateways, state, service_results=(), arp_map=N
     # R06 root uplink: router interfaces and all VLAN endpoints unavailable.
     gateway_data_complete=all(str(v) in gateways for v in (10,20,30,40))
     endpoint_samples=[x for x in samples if x['device_type'] not in ('router','core_switch')]
-    router_down=gateway_data_complete and all(not gateways.get(str(v),False) for v in (10,20,30,40))
+    router_down=(gateway_data_complete and router_uplink_down
+                 and all(not gateways.get(str(v),False) for v in (10,20,30,40)))
     expected_endpoint_count=cur.execute("SELECT COUNT(*) FROM devices WHERE COALESCE(is_active,1)=1 AND device_type NOT IN ('router','core_switch')").fetchone()[0]
     endpoint_coverage=int(expected_endpoint_count or 0)>0 and len({x['ip'] for x in endpoint_samples})==int(expected_endpoint_count or 0)
     endpoints_down=endpoint_coverage and all(not x['up'] for x in endpoint_samples)
     if router_down and endpoints_down:
         for device_id in {sample['device_id'] for sample in endpoint_samples}:
-            _suppress(conn,'R01',device_id,'R06 root uplink correlation: all VLAN gateways and endpoints are down')
-        _record(conn,'R06',1,'All router VLAN interfaces and all monitored endpoints are down',state)
-    elif gateway_data_complete and endpoint_coverage and all(gateways.get(str(v)) is True for v in (10,20,30,40)) and all(x['up'] for x in endpoint_samples):
+            _suppress(conn,'R01',device_id,'R06 root uplink correlation: router subinterface DOWN, all VLAN gateways and endpoints down')
+        _record(conn,'R06',1,'Router e0/0.x subinterface DOWN; all VLAN gateways and monitored endpoints are down',state)
+    elif (gateway_data_complete and endpoint_coverage and router_subinterfaces
+          and all(status == 'UP' for status in router_subinterfaces.values())
+          and all(gateways.get(str(v)) is True for v in (10,20,30,40))
+          and all(x['up'] for x in endpoint_samples)):
         _resolve(conn,'R06',1)
     # R07 core-switch fault is shared across VLAN interfaces; do not clear it
     # until every monitored core-switch interface target has recovered.

@@ -395,7 +395,8 @@ def test_r06_root_uplink_requires_full_recovery_before_resolution():
                for x in _canonical_endpoint_samples()]
     c.execute("INSERT INTO faults(device_id,rule_id,status,evidence) VALUES (3,'R01','open','earlier isolated host alert')")
     state={}; down={'10':False,'20':False,'30':False,'40':False}
-    evaluate_rules(c,endpoints,down,state)
+    router_down={'e0/0.10':'DOWN','e0/0.20':'DOWN','e0/0.30':'DOWN','e0/0.40':'DOWN'}
+    evaluate_rules(c,endpoints,down,state,interface_states=router_down)
     def active():
         return c.execute("SELECT COUNT(*) FROM faults WHERE rule_id='R06' AND status IN ('open','acknowledged')").fetchone()[0]
     if active()!=1: raise AssertionError('R06 should fire when all four gateways and endpoints are down')
@@ -406,12 +407,31 @@ def test_r06_root_uplink_requires_full_recovery_before_resolution():
     if suppressed != 1:
         raise AssertionError('R06 must explicitly suppress an already-open child R01 fault')
     partial={'10':True,'20':False,'30':False,'40':False}
-    evaluate_rules(c,endpoints,partial,state)
+    evaluate_rules(c,endpoints,partial,state,interface_states=router_down)
     if active()!=1: raise AssertionError('One recovered gateway must not clear the root-uplink fault')
     healthy=[dict(x,up=True,status='UP',latency=10,loss=0,gateway_up=True) for x in endpoints]
-    evaluate_rules(c,healthy,{'10':True,'20':True,'30':True,'40':True},state)
+    router_up={'e0/0.10':'UP','e0/0.20':'UP','e0/0.30':'UP','e0/0.40':'UP'}
+    evaluate_rules(c,healthy,{'10':True,'20':True,'30':True,'40':True},state,interface_states=router_up)
     if active(): raise AssertionError('R06 should resolve only after all gateway and endpoint checks recover')
     print('R06 complete recovery coverage: PASS')
+
+
+def test_r06_requires_direct_router_subinterface_evidence():
+    c=sqlite3.connect(':memory:'); c.execute('PRAGMA foreign_keys=ON')
+    c.executescript(schema); c.executescript(seed); _insert_rule_test_devices(c)
+    endpoints=[dict(x,up=False,status='DOWN',latency=None,loss=100,gateway_up=False)
+               for x in _canonical_endpoint_samples()]
+    state={}; down={'10':False,'20':False,'30':False,'40':False}
+    evaluate_rules(c,endpoints,down,state)
+    active=c.execute("SELECT COUNT(*) FROM faults WHERE rule_id='R06' AND status IN ('open','acknowledged')").fetchone()[0]
+    if active: raise AssertionError('Gateway failures without router interface-state evidence must not trigger R06')
+    evaluate_rules(c,endpoints,down,state,interface_states={'GigabitEthernet0/1':'DOWN'})
+    active=c.execute("SELECT COUNT(*) FROM faults WHERE rule_id='R06' AND status IN ('open','acknowledged')").fetchone()[0]
+    if active: raise AssertionError('Non e0/0.x interface telemetry must not be treated as proposal R06 evidence')
+    evaluate_rules(c,endpoints,down,state,interface_states={'e0/0.10':'DOWN'})
+    active=c.execute("SELECT COUNT(*) FROM faults WHERE rule_id='R06' AND status IN ('open','acknowledged')").fetchone()[0]
+    if active!=1: raise AssertionError('A confirmed router subinterface DOWN state should trigger R06')
+    print('R06 direct router-interface evidence: PASS')
 
 
 def test_r09_vlan_wide_fault_needs_all_targets_recovered():
@@ -464,6 +484,7 @@ def test_r13_server_room_fault_needs_all_infrastructure_targets_up():
 
 
 test_r06_root_uplink_requires_full_recovery_before_resolution()
+test_r06_requires_direct_router_subinterface_evidence()
 test_r09_vlan_wide_fault_needs_all_targets_recovered()
 test_r13_server_room_fault_needs_all_infrastructure_targets_up()
 

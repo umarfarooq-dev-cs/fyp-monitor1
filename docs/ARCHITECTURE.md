@@ -12,7 +12,7 @@ The application is a server-installed monitoring and explainable fault-diagnosis
 | monitor_db.py | Runs scheduled ICMP and configured service checks |
 | service_checks.py | Implements optional TCP, HTTP/HTTPS, DNS, DHCP, SNMP CPU, interface-state, switch-port VLAN and broadcast telemetry probes |
 | rule_engine.py | Evaluates R01–R25 diagnosis predicates and records fault transitions |
-| SQLite database | Stores devices, observations, hourly aggregates, faults, history, test scenarios and results |
+| SQLite database | Current schema has 12 tables: devices, rules, metrics, monitoring_logs, metrics_hourly, faults, test_scenarios, test_results, users, rule_firings, fault_history and service_checks |
 | app.py | Provides authenticated pages, APIs, exports and report generation |
 | HTML templates | Present dashboard, inventory, faults, services, reports, evaluation and settings |
 
@@ -45,7 +45,7 @@ Packet loss = (packets sent − packets received) / packets sent × 100.
 
 Average latency uses successful replies only. If there are no successful replies, latency is unavailable rather than zero.
 
-Fault severities for the original R01–R25 rules follow the locked values in proposal Appendix C. R01 is Critical; R07 is Major; R10 is Minor; R11/R12 are Major. Additional rules R26 onward are documented separately. A shared R02 gateway diagnosis is unique across device associations so a manual Resolve relabel cannot create a duplicate on the next polling cycle.\n\nEvaluation metrics are calculated from controlled ground-truth test results:
+Fault severities for the original R01–R25 rules follow the locked values in proposal Appendix C. R06 requires an explicit DOWN observation for a router e0/0.x subinterface in addition to all VLAN gateways and monitored endpoints being unavailable; gateway reachability alone is insufficient evidence. R01 is Critical; R07 is Major; R10 is Minor; R11/R12 are Major. Additional rules R26 onward are documented separately. A shared R02 gateway diagnosis is unique across device associations so a manual Resolve relabel cannot create a duplicate on the next polling cycle.\n\nEvaluation metrics are calculated from controlled ground-truth test results:
 
 - Precision = TP / (TP + FP)
 - Recall = TP / (TP + FN)

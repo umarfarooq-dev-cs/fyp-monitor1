@@ -10,7 +10,7 @@ A Flask-based network monitoring and fault-diagnosis application for an authoriz
 - Browser data refresh: 30 seconds by default; this is separate from server polling.
 - Optional service checks: TCP, HTTP/HTTPS, DNS and DHCP. SNMP probes are optional and require suitable lab configuration.
 - Evaluation: controlled, administrator-run test scenarios with TP, FP, TN and FN results.
-- Database: SQLite. Existing database files must be backed up before deployment or schema changes.
+- Database: SQLite. The current schema defines 12 tables: devices, rules, metrics, monitoring_logs, metrics_hourly, faults, test_scenarios, test_results, users, rule_firings, fault_history and service_checks. The original proposal's 10-table design is therefore superseded by this implemented schema; existing database files must be backed up before deployment or schema changes.
 
 ## Main features
 
@@ -60,7 +60,7 @@ The monitoring process is installed on a separate server. The web dashboard read
 - Poll interval: 120 seconds.
 - ICMP requests: 10 per target per 120-second poll, providing 10% loss resolution for R05.
 - The baseline lab contains 17 ping targets across 11 monitored logical devices; the monitoring server is separate.
-- R01–R25 severity metadata follows Appendix C exactly; R26 onward is a separate extension set.
+- R01–R25 severity metadata follows Appendix C exactly; R26 onward is a separate extension set. R06 additionally requires explicit DOWN telemetry for a router e0/0.x subinterface, not gateway reachability alone.
 - Ten ICMP requests per target provide 10% packet-loss resolution per poll. R05 fires when measured loss is >5% and <100% for two consecutive polls; 100% loss remains eligible for R01's three-poll outage rule, not R05. The final proposal should be updated to document this measurement profile.
 
 ## Ubuntu installation
