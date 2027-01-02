@@ -371,6 +371,17 @@ if (elements.settingsBrowserRefresh.value !== '30' ||
         )
         self.assertEqual(result.returncode, 0, result.stderr or result.stdout)
 
+    def test_device_inventory_displays_vlan_derived_gateway_and_enabled_state(self):
+        source = SECTION_TEMPLATE.read_text(encoding="utf-8")
+        self.assertIn('id="deviceGateway"', source)
+        self.assertIn("function updateDeviceGateway()", source)
+        self.assertIn("192.168.${vlan}.1", source)
+        self.assertIn("<th>Gateway</th>", source)
+        self.assertIn("esc(d.gateway_ip||'—')", source)
+        self.assertIn("d.is_active?d.status_label:'Inactive'", source)
+        self.assertIn("d.is_active?d.display_status_label:'Monitoring paused'", source)
+        self.assertIn("addEventListener('change',updateDeviceGateway)", source)
+
 
 if __name__ == "__main__":
     unittest.main()
