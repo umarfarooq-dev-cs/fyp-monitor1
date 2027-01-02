@@ -138,7 +138,7 @@ Copy .env.example to .env and configure only targets that belong to the authoriz
 | ARP_OBSERVATIONS_FILE | Optional JSON file refreshed by a trusted lab-side collector with network-wide IP-to-MAC observations for R16 |
 | DHCP_CLIENT_OBSERVATIONS_FILE | Optional JSON file refreshed by a trusted collector with monitored client IP-to-assigned-IP observations for R18 |
 
-Do not use placeholder IP addresses from examples as real targets. Do not use a public SNMP community on a production network. SNMPv3 is recommended outside an isolated lab.
+Do not use placeholder IP addresses from examples as real targets. The current code supports SNMPv2c only; SNMPv3 is not implemented. Keep the SNMP feature restricted to an isolated lab and do not use it on a production network.
 
 ## Evaluation workflow
 
