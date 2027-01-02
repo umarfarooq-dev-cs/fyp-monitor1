@@ -423,6 +423,31 @@ class FlaskSmokeTests(unittest.TestCase):
             "—",
         )
 
+    def test_overview_does_not_fabricate_zero_health_before_first_poll(self):
+        client = app.test_client()
+        with client.session_transaction() as session:
+            session["user_id"] = 999
+            session["username"] = "no-data-health-test"
+            session["role"] = "admin"
+        with sqlite3.connect(DB_PATH) as conn:
+            original = conn.execute(
+                "SELECT device_id,status,last_checked_at FROM devices"
+            ).fetchall()
+            conn.execute(
+                "UPDATE devices SET status='UNKNOWN',last_checked_at=NULL WHERE COALESCE(is_active,1)=1"
+            )
+        try:
+            overview = client.get("/api/overview").get_json()
+            self.assertIsNone(overview["health"])
+            self.assertEqual(overview["unknown"],11)
+            self.assertIsNone(overview["last_updated"])
+        finally:
+            with sqlite3.connect(DB_PATH) as conn:
+                conn.executemany(
+                    "UPDATE devices SET status=?,last_checked_at=? WHERE device_id=?",
+                    [(status,last_checked,device_id) for device_id,status,last_checked in original],
+                )
+
     def test_overview_and_device_api_expose_confirming_degraded_and_offline_counts(self):
         client = app.test_client()
         with client.session_transaction() as session:
