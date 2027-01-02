@@ -165,6 +165,8 @@ class FlaskSmokeTests(unittest.TestCase):
         saved = next(item for item in inventory if item["id"]==device_id)
         self.assertFalse(saved["is_active"])
         self.assertEqual(saved["device_name"],"Lab-PC5-Updated")
+        self.assertFalse(saved["can_delete"])
+        self.assertEqual(saved["delete_block_reason"],"History retained")
         with sqlite3.connect(DB_PATH) as conn:
             self.assertEqual(conn.execute("SELECT is_active FROM devices WHERE device_id=?",(device_id,)).fetchone()[0],0)
         csv_export = admin.get("/api/export.csv")
@@ -193,6 +195,9 @@ class FlaskSmokeTests(unittest.TestCase):
         temporary_result = admin.post("/api/devices",json=temporary)
         self.assertEqual(temporary_result.status_code,201)
         temporary_id = temporary_result.get_json()["device_id"]
+        temporary_inventory = admin.get("/api/devices").get_json()
+        temporary_row = next(item for item in temporary_inventory if item["id"]==temporary_id)
+        self.assertTrue(temporary_row["can_delete"])
         self.assertEqual(admin.delete(f"/api/devices/{temporary_id}").status_code,200)
         remaining = admin.get("/api/devices").get_json()
         self.assertNotIn(temporary_id,[item["id"] for item in remaining])
