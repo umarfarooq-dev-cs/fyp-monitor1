@@ -292,7 +292,8 @@ Expected:
 - [ ] Dashboard health matches current online/total device counts.
 - [ ] Availability, packet loss and latency are calculated from stored observations.
 - [ ] Dashboard, analytics and PDF summaries use consistent measurements.
-- [ ] Single-PC faults are not assigned Critical severity.
+- [ ] Single-PC faults are Minor, multiple PCs in one VLAN are Major, and infrastructure faults are Critical where rule evidence supports it.
+- [ ] Fault durations use compact readable units (for example, 45m, 16h 9m, 2d 3h).
 - [ ] Resolve verifies the device and gateway before closing a fault.
 - [ ] Fault lifecycle events are readable and not duplicated.
 - [ ] Evaluation metrics use recorded controlled ground truth.
@@ -300,3 +301,10 @@ Expected:
 - [ ] Settings distinguish server polling from browser refresh.
 - [ ] PDF and CSV contain readable values.
 - [ ] Existing login, dashboard, faults, logs, scan and export features continue to work.
+
+
+## Automated fault severity and duration regression
+
+The offline rule-engine suite verifies that a single unreachable workstation is Minor, two unreachable workstations in the same VLAN are Major, and an unreachable server is Critical. These are synthetic rule-engine tests; they do not prove the same conditions on the live EVE-NG topology.
+
+The Flask smoke suite verifies compact duration formatting: 45m, 16h 9m, 2d 3h 9m, seconds-only values, and invalid timestamp fallback. SQLite timestamps are interpreted as UTC.
