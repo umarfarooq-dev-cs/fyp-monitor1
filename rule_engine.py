@@ -651,7 +651,7 @@ def evaluate_rules(conn, samples, gateways, state, service_results=(), arp_map=N
         else:
             # Missing check data is not a successful poll and breaks the streak.
             state.setdefault(key,{'count':0})['count']=0
-    snmp_checks=[item for item in service_results if item[0] in ('SNMP','SNMP_CPU')]
+    snmp_checks=[item for item in service_results if item[0] in ('SNMP','SNMP_CPU','SNMP_INTERFACE','SNMP_PORT_VLAN','SNMP_BROADCAST')]
     snmp_status_by_device={}
     for check_type,target,status,*rest in snmp_checks:
         details=rest[1] if len(rest)>1 else ''
