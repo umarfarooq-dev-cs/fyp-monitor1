@@ -1242,13 +1242,16 @@ def test_severity_policy_and_fault_history_keep_exact_tiers():
     c=sqlite3.connect(':memory:'); c.execute('PRAGMA foreign_keys=ON')
     c.executescript(schema); c.executescript(seed); _insert_rule_test_devices(c)
     expected_seed={
-        'R01':'Critical', 'R02':'Critical', 'R07':'Major',
-        'R09':'Critical', 'R10':'Minor', 'R11':'Major',
-        'R12':'Major', 'R13':'Critical',
+        'R01':'Critical','R02':'Critical','R03':'Major','R04':'Warning',
+        'R05':'Warning','R06':'Critical','R07':'Major','R08':'Major',
+        'R09':'Critical','R10':'Minor','R11':'Major','R12':'Major',
+        'R13':'Critical','R14':'Warning','R15':'Major','R16':'Critical',
+        'R17':'Major','R18':'Major','R19':'Warning','R20':'Warning',
+        'R21':'Warning','R22':'Major','R23':'Critical','R24':'Major',
+        'R25':'Warning',
     }
     actual=dict(c.execute(
-        "SELECT rule_id,severity FROM rules WHERE rule_id IN "
-        "('R01','R02','R07','R09','R10','R11','R12','R13')"
+        "SELECT rule_id,severity FROM rules WHERE rule_id BETWEEN 'R01' AND 'R25'"
     ).fetchall())
     if actual != expected_seed:
         raise AssertionError(f'Rule severity metadata mismatch: {actual}')
