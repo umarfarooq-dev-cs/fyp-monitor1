@@ -368,4 +368,4 @@ class ExampleConfigurationTests(unittest.TestCase):
     def test_example_secret_key_is_blank_until_generated(self):
         from pathlib import Path
         example = (Path(__file__).resolve().parents[1] / ".env.example").read_text(encoding="utf-8")
-        self.assertRegex(example, r"(?m)^SECRET_KEY=\\s*$")
+        self.assertRegex(example, r"(?m)^SECRET_KEY=\s*$")
