@@ -1251,6 +1251,8 @@ class FlaskSmokeTests(unittest.TestCase):
             self.assertIn(b"AVAILABILITY TREND",response.data)
             self.assertIn(b"Available samples: 2",response.data)
             self.assertIn(b"Availability (%) across recorded samples",response.data)
+            self.assertIn(b"VLAN 10: PCs",response.data)
+            self.assertIn(b"Infrastructure",response.data)
             self.assertIn(b"0.02 0.55 0.82 RG",response.data)
             self.assertIn(b"100%",response.data)
             self.assertIn(b"50%",response.data)
