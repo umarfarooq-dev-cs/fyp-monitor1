@@ -1191,7 +1191,7 @@ def test_r22_requires_zero_loss_ping_and_failed_tcp_port_80():
 test_r22_requires_zero_loss_ping_and_failed_tcp_port_80()
 
 
-def test_r01_severity_is_minor_for_one_pc_major_for_multiple_and_critical_for_infrastructure():
+def test_r01_severity_is_critical_for_all_endpoints_as_proposed():
     def evaluate_outage(down_ids):
         c=sqlite3.connect(':memory:'); c.execute('PRAGMA foreign_keys=ON')
         c.executescript(schema); c.executescript(seed); _insert_rule_test_devices(c)
@@ -1211,10 +1211,10 @@ def test_r01_severity_is_minor_for_one_pc_major_for_multiple_and_critical_for_in
 
     single=evaluate_outage({3})
     if single != {3:'Critical'}:
-        raise AssertionError(f'One unavailable workstation must be Minor, got {single}')
+        raise AssertionError(f'R01 must remain Critical for one unavailable workstation, got {single}')
     multiple=evaluate_outage({3,4})
     if multiple != {3:'Critical',4:'Critical'}:
-        raise AssertionError(f'Two unavailable PCs in one VLAN must both be Major, got {multiple}')
+        raise AssertionError(f'R01 must remain Critical for multiple unavailable PCs, got {multiple}')
 
     c=sqlite3.connect(':memory:'); c.execute('PRAGMA foreign_keys=ON')
     c.executescript(schema); c.executescript(seed); _insert_rule_test_devices(c)
@@ -1232,19 +1232,19 @@ def test_r01_severity_is_minor_for_one_pc_major_for_multiple_and_critical_for_in
     if not infrastructure or infrastructure[0] != 'Critical':
         raise AssertionError(f'Server outage must be Critical, got {infrastructure}')
     c.close()
-    print('R01 dynamic severity (single PC / multiple PCs / infrastructure): PASS')
+    print('R01 proposal-locked Critical severity: PASS')
 
 
-test_r01_severity_is_minor_for_one_pc_major_for_multiple_and_critical_for_infrastructure()
+test_r01_severity_is_critical_for_all_endpoints_as_proposed()
 
 
 def test_severity_policy_and_fault_history_keep_exact_tiers():
     c=sqlite3.connect(':memory:'); c.execute('PRAGMA foreign_keys=ON')
     c.executescript(schema); c.executescript(seed); _insert_rule_test_devices(c)
     expected_seed={
-        'R01':'Minor', 'R02':'Critical', 'R07':'Critical',
-        'R09':'Critical', 'R10':'Critical', 'R11':'Critical',
-        'R12':'Critical', 'R13':'Critical',
+        'R01':'Critical', 'R02':'Critical', 'R07':'Major',
+        'R09':'Critical', 'R10':'Minor', 'R11':'Major',
+        'R12':'Major', 'R13':'Critical',
     }
     actual=dict(c.execute(
         "SELECT rule_id,severity FROM rules WHERE rule_id IN "
@@ -1262,7 +1262,7 @@ def test_severity_policy_and_fault_history_keep_exact_tiers():
     history_severity=c.execute(
         "SELECT severity FROM fault_history WHERE event_type='Fault Detected' AND device_id=3"
     ).fetchone()[0]
-    if (fault_severity,history_severity) != ('Minor','Minor'):
+    if (fault_severity,history_severity) != ('Critical','Critical'):
         raise AssertionError(f'Fault and history severity must agree: {(fault_severity,history_severity)}')
     c.close()
     print('Severity policy and exact fault-history tiers: PASS')
