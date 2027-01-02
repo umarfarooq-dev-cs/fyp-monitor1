@@ -134,7 +134,10 @@ Expected:
 - The affected device is checked three times.
 - Its VLAN gateway is checked once where applicable.
 - A device that is still unreachable cannot be resolved.
-- If the device replies, resolution time, resolver and verification result are recorded.
+- R01 manual resolution verifies the endpoint and its VLAN gateway; if both remain unreachable, the fault stays open and is not relabelled as R02.
+- R02 manual resolution verifies all four VLAN gateways; one failed gateway keeps the shared fault open.
+- Service, VLAN, telemetry, security and other rule-specific faults are resolved automatically only when their own monitoring evidence clears.
+- If the applicable verification succeeds, resolution time, resolver and verification result are recorded.
 - Fault Resolved and Device Recovered events are distinct and not duplicated.
 
 ## Test 8 — Service checks
