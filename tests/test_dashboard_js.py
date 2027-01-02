@@ -55,7 +55,7 @@ class DashboardTemplateTests(unittest.TestCase):
 
     def test_dashboard_log_status_and_scan_feedback_use_api_labels(self):
         source = TEMPLATE.read_text(encoding="utf-8")
-        self.assertIn("r.icmp_status??'—'", source)
+        self.assertIn("friendlyStatus(r.icmp_status)", source)
         self.assertNotIn("(r.icmp_status?'UP':'DOWN')", source)
         self.assertIn("result.message||'The monitoring scan completed.'", source)
         self.assertNotIn("result.stdout", source)
