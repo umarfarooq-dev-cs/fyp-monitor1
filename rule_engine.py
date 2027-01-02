@@ -6,6 +6,7 @@ reported as unavailable by the caller and is never interpreted as a healthy resu
 from collections import defaultdict
 from datetime import datetime, timedelta
 import ipaddress
+import re
 from urllib.parse import urlsplit
 from devices import DEVICES
 
