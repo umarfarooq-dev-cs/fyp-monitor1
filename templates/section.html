@@ -32,7 +32,7 @@
 <main class="main">
 <header class="topbar">
  <div><h1>{{ page_title }}</h1><p>Server-Installed Explainable Rule-Based Fault Diagnosis System</p></div>
- <div class="user"><span class="chip">{{ user.username }} · {{ user.role_label }}</span><a class="btn" href="{{ url_for('index') }}">Dashboard</a><a class="btn" href="{{ url_for('logout') }}">Logout ↗</a></div>
+ <div class="user"><span class="chip">Last checked: <b id="sectionLastChecked">Loading…</b></span><span class="chip">{{ user.username }} · {{ user.role_label }}</span><a class="btn" href="{{ url_for('index') }}">Dashboard</a><a class="btn" href="{{ url_for('logout') }}">Logout ↗</a></div>
 </header>
 <div class="content">
 {% if page == 'devices' %}
@@ -339,7 +339,7 @@ function resetBrowserSettings(){
 }
 if(PAGE==='services')loadServiceChecks();
 if(PAGE==='settings')loadSettingsPage();
-async function loadSectionSettings(){try{const d=await api('/api/settings');document.getElementById('sectionServerPoll').textContent=d.server_poll_interval;}catch(e){document.getElementById('sectionServerPoll').textContent='Unavailable';}}
+async function loadSectionSettings(){try{const [settings,overview]=await Promise.all([api('/api/settings'),api('/api/overview')]);document.getElementById('sectionServerPoll').textContent=settings.server_poll_interval;const target=document.getElementById('sectionLastChecked');if(!overview.last_updated){target.textContent='No monitoring data yet';return;}const checked=new Date(String(overview.last_updated).replace(' ','T')+'Z');if(Number.isNaN(checked.getTime())){target.textContent='Unavailable';return;}const pad=value=>String(value).padStart(2,'0');const stamp=checked.getUTCFullYear()+'-'+pad(checked.getUTCMonth()+1)+'-'+pad(checked.getUTCDate())+' '+pad(checked.getUTCHours())+':'+pad(checked.getUTCMinutes())+':'+pad(checked.getUTCSeconds())+' UTC';const age=Math.max(0,Math.floor((Date.now()-checked.getTime())/60000));target.textContent=stamp+' ('+(age<1?'just now':age+' min ago')+')';}catch(e){document.getElementById('sectionServerPoll').textContent='Unavailable';const target=document.getElementById('sectionLastChecked');if(target)target.textContent='Unavailable';}}
 loadSectionSettings();
 </script>
 </body>
