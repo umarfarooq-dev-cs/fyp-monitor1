@@ -931,6 +931,8 @@ class FlaskSmokeTests(unittest.TestCase):
         self.assertEqual(stats["accuracy"], 50.0)
         self.assertEqual(stats["metrics_status"], "available")
         self.assertEqual(len(client.get("/api/evaluation/scenarios").get_json()), 4)
+        with sqlite3.connect(DB_PATH) as conn:
+            conn.execute("UPDATE devices SET status='UP' WHERE device_id=8")
         cancelled_start = client.post("/api/evaluation/start", json={
             "device_id": 8, "expected_status": "DOWN"
         })
