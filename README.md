@@ -143,12 +143,12 @@ Do not use placeholder IP addresses from examples as real targets. Do not use a 
 ## Evaluation workflow
 
 1. Sign in with an administrator account and open **Evaluation**.
-2. Select one device and the expected state (Online or Offline).
-3. Start the controlled test.
-4. Apply the matching state change in EVE-NG.
-5. Allow the server monitoring poll and the configured fault-confirmation cycles to complete.
-6. Complete the evaluation test.
-7. Review the result and updated confusion matrix.
+2. Select a device that is currently Online and has no open or acknowledged fault.
+3. Start the controlled test, then apply the selected state in EVE-NG.
+4. Wait for a complete monitoring sample recorded after the test started.
+5. For an Offline test, also wait for the relevant rule's persistence window and its matching fault to appear.
+6. Complete the evaluation test and review the result and confusion matrix.
+7. If a device has a pre-existing active fault or no fresh monitoring sample, the system rejects the test rather than recording a misleading score.
 
 Metrics are calculated only from recorded controlled tests. If a denominator is zero or there are no completed tests, the interface reports that there is not enough test data rather than inventing a score.
 
