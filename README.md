@@ -88,7 +88,7 @@ PY
 python insert.py
 ```
 
-**Do not run the database initialization commands against an existing database without a verified backup and an explicit migration plan.** The application includes additive migrations for selected new fields, but it does not replace a full deployment backup.
+**Do not run the database initialization commands against an existing database without a verified backup and an explicit migration plan.** The application includes additive migrations for selected new fields, but it does not replace a full deployment backup. For the detailed stop → backup → update → verify → rollback procedure, see [Safe database and deployment changes](docs/TESTING-GUIDE.md#safe-database-and-deployment-change-procedure).
 
 Start the web application and monitor in separate terminals during local development:
 
