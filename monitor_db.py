@@ -640,7 +640,7 @@ def main():
     probe_results = ping_many(probe_ips, include_counts=True)
     gateway_status = {vlan: probe_results[ip][0] for vlan, ip in GATEWAYS.items()}
 
-    print(f'\n--- Monitoring {len(monitor_targets)} ping targets across {len(active_devices)} active devices (5-packet ICMP plus configured service checks) ---',flush=True)
+    print(f'\n--- Monitoring {len(monitor_targets)} ping targets across {len(active_devices)} active devices (single-packet ICMP plus configured service checks) ---',flush=True)
     aggregate = {int(row[0]): [] for row in active_devices}
     samples = []
     for device_id, name, ip, device_type, vlan in monitor_targets:
