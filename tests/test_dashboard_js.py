@@ -274,6 +274,25 @@ class DashboardTemplateTests(unittest.TestCase):
         source = SECTION_TEMPLATE.read_text(encoding="utf-8")
         self.assertIn("String(f.status||'').toLowerCase()!=='acknowledged'", source)
         self.assertIn("Acknowledge</button>", source)
+    def test_dashboard_device_details_and_log_statuses_are_human_readable(self):
+        source = TEMPLATE.read_text(encoding="utf-8")
+        self.assertIn("function friendlyDeviceType(value)", source)
+        self.assertIn("'Type: '+friendlyDeviceType(d.device_type)", source)
+        self.assertIn("'Status: '+friendlyStatus(d.status)", source)
+        self.assertIn("friendlyStatus(r.icmp_status)", source)
+        self.assertNotIn("'Type: '+(d.device_type||'—')", source)
+        self.assertNotIn("'Status: '+(d.status||'UNKNOWN')", source)
+
+    def test_dashboard_logs_pagination_matches_backend_page_size(self):
+        source = TEMPLATE.read_text(encoding="utf-8")
+        self.assertIn("64 per page", source)
+        self.assertNotIn("20 per page", source)
+
+    def test_standalone_logs_translate_raw_icmp_status_codes(self):
+        source = SECTION_TEMPLATE.read_text(encoding="utf-8")
+        self.assertIn("const friendlyStatus=", source)
+        self.assertIn("c.key==='icmp_status'?friendlyStatus(x[c.key]):x[c.key]", source)
+
     def test_dashboard_device_cards_are_keyboard_and_pointer_activatable(self):
         source = TEMPLATE.read_text(encoding="utf-8")
         self.assertIn('class="device device-clickable" role="button" tabindex="0"', source)
