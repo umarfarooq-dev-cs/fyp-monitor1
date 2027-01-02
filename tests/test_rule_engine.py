@@ -1189,3 +1189,50 @@ def test_r22_requires_zero_loss_ping_and_failed_tcp_port_80():
 
 
 test_r22_requires_zero_loss_ping_and_failed_tcp_port_80()
+
+
+def test_r01_severity_is_minor_for_one_pc_major_for_multiple_and_critical_for_infrastructure():
+    def evaluate_outage(down_ids):
+        c=sqlite3.connect(':memory:'); c.execute('PRAGMA foreign_keys=ON')
+        c.executescript(schema); c.executescript(seed); _insert_rule_test_devices(c)
+        samples=_canonical_endpoint_samples()
+        for sample in samples:
+            if sample['device_id'] in down_ids:
+                sample.update(up=False,status='DOWN',latency=None,loss=100)
+        gateways={'10':True,'20':True,'30':True,'40':True}
+        state={}
+        for _ in range(3):
+            evaluate_rules(c,samples,gateways,state)
+        severities=dict(c.execute(
+            "SELECT device_id,severity FROM faults WHERE rule_id='R01' AND status='open'"
+        ).fetchall())
+        c.close()
+        return severities
+
+    single=evaluate_outage({3})
+    if single != {3:'Minor'}:
+        raise AssertionError(f'One unavailable workstation must be Minor, got {single}')
+    multiple=evaluate_outage({3,4})
+    if multiple != {3:'Major',4:'Major'}:
+        raise AssertionError(f'Two unavailable PCs in one VLAN must both be Major, got {multiple}')
+
+    c=sqlite3.connect(':memory:'); c.execute('PRAGMA foreign_keys=ON')
+    c.executescript(schema); c.executescript(seed); _insert_rule_test_devices(c)
+    router_sample={
+        'device_id':1,'name':'Main-Router','ip':'192.168.10.1','device_type':'router',
+        'vlan':10,'up':False,'status':'DOWN','latency':None,'loss':100,
+        'gateway_up':True,'was_down':False,'assigned_ip':None,
+    }
+    state={}
+    for _ in range(3):
+        evaluate_rules(c,[router_sample],{'10':True,'20':True,'30':True,'40':True},state)
+    infrastructure=c.execute(
+        "SELECT severity FROM faults WHERE rule_id='R01' AND device_id=1"
+    ).fetchone()
+    if not infrastructure or infrastructure[0] != 'Critical':
+        raise AssertionError(f'Router outage must be Critical, got {infrastructure}')
+    c.close()
+    print('R01 dynamic severity (single PC / multiple PCs / infrastructure): PASS')
+
+
+test_r01_severity_is_minor_for_one_pc_major_for_multiple_and_critical_for_infrastructure()
