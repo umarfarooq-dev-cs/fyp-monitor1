@@ -74,8 +74,8 @@ CREATE TABLE monitoring_logs (
 CREATE INDEX idx_monitoring_logs_time ON monitoring_logs(timestamp DESC);
 CREATE INDEX idx_monitoring_logs_device_time ON monitoring_logs(device_id,timestamp DESC);
 
--- 3B. METRICS_HOURLY - Tiered Storage: Normal data as hourly summary only
--- Reduces storage by ~97%, detailed data kept only for faults
+-- 3B. METRICS_HOURLY - weighted hourly summaries for legacy/long-range reporting fallback
+-- Detailed per-target operational polling records are retained separately in monitoring_logs.
 CREATE TABLE metrics_hourly (
     hourly_id INTEGER PRIMARY KEY AUTOINCREMENT,
     device_id INTEGER NOT NULL,
