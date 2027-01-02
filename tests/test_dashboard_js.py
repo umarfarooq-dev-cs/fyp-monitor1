@@ -101,7 +101,9 @@ class DashboardTemplateTests(unittest.TestCase):
     def test_section_error_rows_match_their_table_column_count(self):
         source = SECTION_TEMPLATE.read_text(encoding="utf-8")
         self.assertIn("table.querySelectorAll('thead th').length", source)
-        self.assertNotIn('colspan="8"', source)
+        self.assertIn('id="serviceRows"', source)
+        self.assertIn('colspan="8"', source)
+        self.assertIn("<th>Result details</th>", source)
 
     def test_settings_page_describes_browser_refresh_scope_accurately(self):
         source = SECTION_TEMPLATE.read_text(encoding="utf-8")
