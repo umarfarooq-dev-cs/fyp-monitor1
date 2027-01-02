@@ -1054,10 +1054,10 @@ class FlaskSmokeTests(unittest.TestCase):
         }).status_code,302)
 
         sample_rows = [
-            (3,"2027-01-01 10:00:00","192.168.10.11",10,"UP",5,5,0.0,2.1,"chart sample"),
-            (4,"2027-01-01 10:00:00","192.168.10.12",10,"UP",5,5,0.0,2.2,"chart sample"),
-            (3,"2027-01-01 10:01:00","192.168.10.11",10,"UP",5,5,0.0,2.0,"chart sample"),
-            (4,"2027-01-01 10:01:00","192.168.10.12",10,"DOWN",5,0,100.0,None,"chart sample"),
+            (3,"2098-01-01 10:00:00","192.168.10.11",10,"UP",5,5,0.0,2.1,"chart sample"),
+            (4,"2098-01-01 10:00:00","192.168.10.12",10,"UP",5,5,0.0,2.2,"chart sample"),
+            (3,"2098-01-01 10:01:00","192.168.10.11",10,"UP",5,5,0.0,2.0,"chart sample"),
+            (4,"2098-01-01 10:01:00","192.168.10.12",10,"DOWN",5,0,100.0,None,"chart sample"),
         ]
         with sqlite3.connect(DB_PATH) as conn:
             conn.executemany(
@@ -1067,8 +1067,17 @@ class FlaskSmokeTests(unittest.TestCase):
                    VALUES (?,?,?,?,?,?,?,?,?,?)""",
                 sample_rows,
             )
+            conn.execute(
+                """INSERT INTO metrics_hourly
+                   (device_id,hour_start,device_sample_count,device_up_count,
+                    device_sent_count,device_received_count,device_latency_samples,
+                    device_latency_total_ms,device_packet_loss_samples,device_packet_loss_total)
+                   VALUES (3,'2098-01-01 10:00:00',1,0,5,0,1,999,1,100)"""
+            )
         try:
-            response = client.get("/api/report.pdf")
+            response = client.get(
+                "/api/report.pdf?start_date=2098-01-01&end_date=2098-01-01"
+            )
             self.assertEqual(response.status_code,200)
             self.assertIn(b"AVAILABILITY TREND",response.data)
             self.assertIn(b"Available samples: 2",response.data)
@@ -1076,10 +1085,18 @@ class FlaskSmokeTests(unittest.TestCase):
             self.assertIn(b"0.02 0.55 0.82 RG",response.data)
             self.assertIn(b"100%",response.data)
             self.assertIn(b"50%",response.data)
+            # The detailed per-poll stream must win over a deliberately
+            # conflicting hourly aggregate for the same selected period.
+            self.assertIn(b"Availability: 75.00%",response.data)
+            self.assertIn(b"Average Latency: 2.10 ms",response.data)
+            self.assertIn(b"Packet Loss: 25.00%",response.data)
         finally:
             with sqlite3.connect(DB_PATH) as conn:
                 conn.execute(
                     "DELETE FROM monitoring_logs WHERE message='chart sample' AND device_id IN (3,4)"
+                )
+                conn.execute(
+                    "DELETE FROM metrics_hourly WHERE device_id=3 AND hour_start='2098-01-01 10:00:00'"
                 )
 
 
