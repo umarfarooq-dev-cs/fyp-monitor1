@@ -271,6 +271,15 @@ class DashboardTemplateTests(unittest.TestCase):
         self.assertIn("min ago", source)
         self.assertIn("setInterval(loadSectionLastChecked,30000)", source)
 
+    def test_only_rule_specific_icmp_faults_offer_manual_resolution(self):
+        dashboard = (ROOT / "templates" / "index.html").read_text(encoding="utf-8")
+        section = (ROOT / "templates" / "section.html").read_text(encoding="utf-8")
+        self.assertIn("['R01','R02'].includes(String(f.rule_id||'').toUpperCase())",dashboard)
+        self.assertIn("Automatic recovery",dashboard)
+        self.assertIn("fault.rule_id in ['R01','R02']",section)
+        self.assertIn("Recovery is verified automatically by the rule engine.",section)
+        self.assertIn("This diagnosis is cleared automatically", (ROOT / "app.py").read_text(encoding="utf-8"))
+
     def test_acknowledged_fault_hides_acknowledge_action_on_dashboard(self):
         source = TEMPLATE.read_text(encoding="utf-8")
         self.assertIn("String(f.status||\"\").toLowerCase()==='acknowledged'", source)
