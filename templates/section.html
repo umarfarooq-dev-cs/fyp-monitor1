@@ -22,9 +22,10 @@
   <a href="{{ url_for('reports_page') }}" class="{{ 'active' if page == 'reports' else '' }}"><span>▤</span> Reports</a>
   <a href="{{ url_for('evaluation_page') }}" class="{{ 'active' if page == 'evaluation' else '' }}"><span>◎</span> Evaluation</a>
   <a href="{{ url_for('index') }}#analytics"><span>▥</span> Analytics</a>
-  <a href="{{ url_for('services_page') }}" class="{{ 'active' if page == 'services' else '' }}"><span>◉</span> Services</a>
+  <a href="{{ url_for('services_page') }}" class="{{ 'active' if page == 'services' else '' }}"><span>◉</span> Service Checks</a>
   <a href="{{ url_for('logs_page') }}" class="{{ 'active' if page == 'logs' else '' }}"><span>◷</span> Logs</a>
   <a href="{{ url_for('settings_page') }}" class="{{ 'active' if page == 'settings' else '' }}"><span>⚙</span> Settings</a>
+  <a href="{{ url_for('logout') }}"><span>↪</span> Logout</a>
  </nav>
  <div class="side-bottom"><b>Monitoring schedule</b><br><small>Server polling: <span id="sectionServerPoll">Loading…</span> seconds</small></div>
 </aside>
