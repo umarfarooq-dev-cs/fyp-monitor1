@@ -1314,3 +1314,48 @@ def test_non_r01_recovery_is_recorded_as_a_separate_lifecycle_event():
 
 
 test_non_r01_recovery_is_recorded_as_a_separate_lifecycle_event()
+
+
+def test_r26_r27_missing_check_poll_breaks_failure_streak():
+    c,samples,gateways,state=_additional_service_rule_fixture()
+    https=('HTTP','https://192.168.40.11/health','DOWN',10,'connection refused')
+    tcp=('TCP','192.168.40.11:22','DOWN',10,'connection refused')
+    evaluate_rules(c,samples,gateways,state,[https,tcp])
+    evaluate_rules(c,samples,gateways,state,[])
+    evaluate_rules(c,samples,gateways,state,[https,tcp])
+    active=c.execute("SELECT COUNT(*) FROM faults WHERE rule_id IN ('R26','R27') AND status IN ('open','acknowledged')").fetchone()[0]
+    if active:
+        raise AssertionError('A poll with no matching configured service check must break R26/R27 failure streaks')
+    evaluate_rules(c,samples,gateways,state,[https,tcp])
+    active=c.execute("SELECT COUNT(*) FROM faults WHERE rule_id IN ('R26','R27') AND status='open'").fetchone()[0]
+    if active != 2:
+        raise AssertionError(f'R26/R27 should fire only after two consecutive failed checks, got {active}')
+    print('R26/R27 missing-check consecutive-poll reset: PASS')
+
+
+def test_r28_matches_snmp_label_to_host_and_resets_nonconsecutive_failures():
+    c,samples,gateways,state=_additional_service_rule_fixture()
+    labelled_down=('SNMP','Server-Agent','DOWN',10,'SNMP_HOST=192.168.40.11; timeout')
+    evaluate_rules(c,samples,gateways,state,[labelled_down])
+    evaluate_rules(c,samples,gateways,state,[])
+    evaluate_rules(c,samples,gateways,state,[labelled_down])
+    active=c.execute("SELECT COUNT(*) FROM faults WHERE rule_id='R28' AND status IN ('open','acknowledged')").fetchone()[0]
+    if active:
+        raise AssertionError('A missing SNMP poll must break R28 consecutive failure history')
+    evaluate_rules(c,samples,gateways,state,[labelled_down])
+    active=c.execute("SELECT COUNT(*) FROM faults WHERE rule_id='R28' AND status='open'").fetchone()[0]
+    if active != 1:
+        raise AssertionError('R28 must associate a custom SNMP label with its SNMP_HOST IP and fire after two failures')
+    evaluate_rules(c,samples,gateways,state,[('SNMP','Server-Agent','ERROR',0,'SNMP_HOST=192.168.40.11; local configuration error')])
+    active=c.execute("SELECT COUNT(*) FROM faults WHERE rule_id='R28' AND status IN ('open','acknowledged')").fetchone()[0]
+    if active != 1:
+        raise AssertionError('A configuration ERROR must not resolve an existing R28 fault')
+    evaluate_rules(c,samples,gateways,state,[('SNMP','Server-Agent','UP',10,'SNMP_HOST=192.168.40.11; sysDescr response')])
+    resolved=c.execute("SELECT COUNT(*) FROM faults WHERE rule_id='R28' AND status='resolved'").fetchone()[0]
+    if resolved != 1:
+        raise AssertionError('A successful SNMP query must resolve R28')
+    print('R28 custom-label association, streak reset and recovery: PASS')
+
+
+test_r26_r27_missing_check_poll_breaks_failure_streak()
+test_r28_matches_snmp_label_to_host_and_resets_nonconsecutive_failures()
