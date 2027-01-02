@@ -174,7 +174,7 @@ The automated suite validates code paths and database/API behavior without requi
 - Use a strong unique SECRET_KEY.
 - Restrict access to the lab network with firewall rules; do not expose the prototype directly to the public internet.
 - Use HTTPS and secure cookies for any non-local deployment.
-- Keep SNMP read-only and prefer SNMPv3 outside an isolated simulation.
+- Keep SNMP read-only. SNMPv3 is not implemented in this prototype; add secure SNMPv3 support before any production use.
 - Back up the SQLite database before deployment changes.
 - Keep pull request #2 in Draft until the full live EVE-NG acceptance checklist has passed.
 
