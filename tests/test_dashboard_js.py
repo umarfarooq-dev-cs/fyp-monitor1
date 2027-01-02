@@ -252,12 +252,11 @@ class DashboardTemplateTests(unittest.TestCase):
         self.assertIn("loadSectionSettings", section_source)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
     def test_health_banner_reserves_critical_for_infrastructure_and_vlan_faults(self):
         source = TEMPLATE.read_text(encoding="utf-8")
         self.assertIn("infrastructureFaultRules=new Set(['R02','R06','R07','R09','R10','R11','R12','R13'])", source)
         self.assertIn("confirming>0||degraded>0||offline>0||unknown>0||faults.length>0", source)
         self.assertNotIn("faults.some(f=>String(f.severity).toLowerCase()==='critical')", source)
 
+if __name__ == "__main__":
+    unittest.main()
