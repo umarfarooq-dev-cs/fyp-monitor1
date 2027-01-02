@@ -1057,6 +1057,8 @@ def report_pdf():
     fault_sql = '''SELECT d.device_name,f.status,f.detected_at,f.resolved_at,f.evidence,
         COALESCE(f.severity,r.severity,'Warning') AS severity,
         CASE WHEN f.rule_id='R02' THEN 'Gateway Unreachable'
+             WHEN f.rule_id='R06' THEN 'Router Uplink Failure'
+             WHEN f.rule_id='R09' THEN 'VLAN Unreachable'
              WHEN f.rule_id='R01' AND d.device_type IN ('router','core_switch','server') THEN d.device_name || ' Unreachable'
              ELSE COALESCE(r.rule_name,'Network condition') END AS diagnosis
         FROM faults f JOIN devices d ON d.device_id=f.device_id
