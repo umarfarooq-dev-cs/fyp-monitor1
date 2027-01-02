@@ -263,6 +263,7 @@ class DashboardTemplateTests(unittest.TestCase):
         self.assertIn("api('/api/overview')", source)
         self.assertIn("No monitoring data yet", source)
         self.assertIn("min ago", source)
+        self.assertIn("setInterval(loadSectionLastChecked,30000)", source)
 
 
 
