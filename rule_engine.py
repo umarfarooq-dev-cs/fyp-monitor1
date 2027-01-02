@@ -183,7 +183,7 @@ def evaluate_rules(conn, samples, gateways, state, service_results=(), arp_map=N
     router_subinterfaces={
         str(name): str(status).upper()
         for name,status in (interface_states or {}).items()
-        if str(name).lower().startswith('e0/0.')
+        if re.fullmatch(r'(?:e|ethernet)0/0\.\d+', str(name).strip(), re.IGNORECASE)
     }
     router_uplink_down=any(status == 'DOWN' for status in router_subinterfaces.values())
     root_uplink_down=(
