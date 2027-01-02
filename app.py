@@ -674,7 +674,7 @@ def api_fault_detail(fault_id):
         evidence = str(result.get('evidence') or '')
         affected_vlans = []
         if rule_id == 'R02':
-            match = re.search(r'unreachable for \\d+ polls:\\s*([0-9,\\s]+)', evidence, re.IGNORECASE)
+            match = re.search(r'unreachable for \d+ polls:\s*([0-9,\s]+)', evidence, re.IGNORECASE)
             if match:
                 affected_vlans = [int(value) for value in re.findall(r'10|20|30|40', match.group(1))]
             if not affected_vlans:
@@ -682,11 +682,11 @@ def api_fault_detail(fault_id):
         elif rule_id == 'R06':
             affected_vlans = [10, 20, 30, 40]
         elif rule_id == 'R07':
-            match = re.search(r'192\\.168\\.(10|20|30|40)\\.2\\b', evidence)
+            match = re.search(r'192\.168\.(10|20|30|40)\.2\b', evidence)
             if match:
                 affected_vlans = [int(match.group(1))]
         elif rule_id == 'R09':
-            match = re.search(r'\\bVLAN\\s+(10|20|30|40)\\b', evidence, re.IGNORECASE)
+            match = re.search(r'\bVLAN\s+(10|20|30|40)\b', evidence, re.IGNORECASE)
             if match:
                 affected_vlans = [int(match.group(1))]
         elif rule_id == 'R11':
