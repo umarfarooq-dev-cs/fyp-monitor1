@@ -700,6 +700,12 @@ def api_fault_detail(fault_id):
         result['affected_vlans'] = affected_vlans
         if len(affected_vlans) == 1:
             result['vlan_id'] = affected_vlans[0]
+            if rule_id == 'R07':
+                match = re.search(r'192\.168\.(10|20|30|40)\.2\b', evidence)
+                if match:
+                    result['ip_address'] = match.group(0)
+            elif rule_id in ('R02', 'R09', 'R11', 'R12'):
+                result['ip_address'] = f"192.168.{affected_vlans[0]}.1"
         result['vlan_label'] = (
             'All VLANs' if rule_id == 'R06' or set(affected_vlans) == {10, 20, 30, 40}
             else ('VLAN ' + ', '.join(str(value) for value in affected_vlans)
