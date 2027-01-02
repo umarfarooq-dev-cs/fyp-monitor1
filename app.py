@@ -1285,8 +1285,8 @@ def report_pdf():
         f'Metric History: {period_start} to {period_end}',
         '',
         'EXECUTIVE SUMMARY',
-        f'Network Health: {online}/{total} devices online ({health:.1f}%)' if health is not None else 'Network Health: Awaiting first monitoring poll',
-        f'Last Checked: {last_checked or "Not yet checked"}',
+        f'Current Network Health: {online}/{total} devices online ({health:.1f}%)' if health is not None else 'Current Network Health: Awaiting first monitoring poll',
+        f'Current Last Checked: {last_checked or "Not yet checked"}',
         f'Availability: {availability:.1f}%' if availability is not None else 'Availability: —',
         f'Average Latency: {avg_latency:.2f} ms' if avg_latency is not None else 'Average Latency: —',
         f'Packet Loss: {packet_loss:.1f}%' if packet_loss is not None else 'Packet Loss: —',
@@ -1299,13 +1299,13 @@ def report_pdf():
         f'Completed Evaluation Tests: {eval_total}',
         'Confusion Matrix: TP {0} | FP {1} | TN {2} | FN {3}'.format(tp,fp,tn,fn),
         '',
-        'DEVICE INVENTORY',
+        'CURRENT DEVICE INVENTORY',
     ]
     for row in devices:
         raw = str(row['status'] or '').upper()
         display_status = 'Inactive' if not row['is_active'] else status_labels.get(raw,'Unknown')
         lines.append(f"{row['device_name']} | {row['ip_address']} | {type_labels.get(row['device_type'],'Network Device')} | VLAN {row['vlan_id'] or '—'} | {display_status}")
-    lines += ['', 'VLAN SUMMARY']
+    lines += ['', 'CURRENT VLAN SUMMARY']
     for row in vlan_rows:
         parts = []
         if row['pcs_total']:
@@ -1377,8 +1377,8 @@ def report_pdf():
     section_headings = {
         'COLLEGE NETWORK MONITORING AND FAULT DIAGNOSIS SYSTEM',
         'NETWORK MONITORING REPORT',
-        'EXECUTIVE SUMMARY', 'SYSTEM EVALUATION', 'DEVICE INVENTORY',
-        'VLAN SUMMARY', 'CONFIGURED SERVICE CHECKS', 'FAULT HISTORY',
+        'EXECUTIVE SUMMARY', 'SYSTEM EVALUATION', 'CURRENT DEVICE INVENTORY',
+        'CURRENT VLAN SUMMARY', 'CONFIGURED SERVICE CHECKS', 'FAULT HISTORY',
         'FAULT LIFECYCLE HISTORY'
     }
     for page_number, chunk in enumerate(chunks,1):
