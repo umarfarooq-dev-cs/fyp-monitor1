@@ -104,7 +104,8 @@ def ping_ip_details(ip, count=None):
                 latency = sum(float(value) for value in reply_times) / len(reply_times)
         return (1 if received > 0 else 0), latency, loss, sent, received
     except (OSError, subprocess.SubprocessError):
-        return 0, None, 100.0, PING_COUNT, 0
+        # Keep the reported sent count consistent with the requested probe size.
+        return 0, None, 100.0, count, 0
 
 def ping_ip(ip):
     """Backward-compatible three-value ping result for existing rule/test callers."""
