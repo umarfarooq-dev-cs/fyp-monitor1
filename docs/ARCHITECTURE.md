@@ -45,7 +45,7 @@ Packet loss = (packets sent − packets received) / packets sent × 100.
 
 Average latency uses successful replies only. If there are no successful replies, latency is unavailable rather than zero.
 
-Fault severities for the original R01–R25 rules follow the locked values in proposal Appendix C. R06 requires an explicit DOWN observation for a router e0/0.x subinterface in addition to all VLAN gateways and monitored endpoints being unavailable; gateway reachability alone is insufficient evidence. R01 is Critical; R07 is Major; R10 is Minor; R11/R12 are Major. Additional rules R26 onward are documented separately. A shared R02 gateway diagnosis is unique across device associations so a manual Resolve relabel cannot create a duplicate on the next polling cycle.
+The seeded R01–R25 rule catalogue preserves the severity metadata in proposal Appendix C. Runtime incident severity applies an impact overlay: confirmed R01 endpoint incidents are Minor for one PC, Major for multiple PCs and Critical for a server; an actual R07 core-switch outage is raised to Critical at runtime while its catalogue metadata remains Major. R06 requires an explicit DOWN observation for a router e0/0.x subinterface in addition to all VLAN gateways and monitored endpoints being unavailable; gateway reachability alone is insufficient evidence. Additional rules R26 onward are documented separately. A shared R02 gateway diagnosis is unique across device associations so a manual Resolve relabel cannot create a duplicate on the next polling cycle.
 
 Evaluation metrics are calculated from controlled ground-truth test results:
 
