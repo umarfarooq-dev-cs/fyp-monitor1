@@ -338,7 +338,7 @@ Run `python tests/test_rule_engine.py` to verify the R01 dynamic severity cases 
 ## Recent automated regression coverage
 
 - `python tests/test_rule_engine.py`: R01 severity tiers, exact fault-history severity, shared R02 gateway duplicate prevention/recovery, and separate recovery lifecycle events.
-- `python -m unittest tests.test_dashboard_js`: dashboard/standalone JavaScript syntax, health-banner severity policy, and last-checked display.
-- `python -m unittest tests.test_app_smoke`: resolve verification (including gateway-still-down refusal), real PDF availability trend, and cross-surface consistency for 6/11 online synthetic devices. The consistency test expects 54.5% current health/availability, 2.35 ms successful-reply latency and 29.4% aggregate packet loss across the same 17-target poll sample in overview, graph, CSV and PDF.
+- `python tests/test_dashboard_js.py`: dashboard/standalone JavaScript syntax, health-banner severity policy, and last-checked display.
+- `python tests/test_app_smoke.py`: resolve verification (including gateway-still-down refusal), real PDF availability trend, and cross-surface consistency for 6/11 online synthetic devices. The consistency test expects 54.5% current health/availability, 2.35 ms successful-reply latency and 29.4% aggregate packet loss across the same 17-target poll sample in overview, graph, CSV and PDF.
 
 These are deterministic local/CI-style synthetic tests. They do not replace EVE-NG live testing or confirm that optional services exist in the deployed lab.
