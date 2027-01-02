@@ -885,13 +885,7 @@ def api_resolve(fault_id):
                              (fault['device_id'],diagnosis))
             return jsonify({'error':diagnosis,'verification':'Device and VLAN gateway unreachable.'}), 409
 
-        try:
-            detected = datetime.fromisoformat(str(fault['detected_at']).replace('Z',''))
-            # Fault timestamps are stored by SQLite in UTC; compare them using UTC as well.
-            seconds = max(0,int((datetime.utcnow()-detected).total_seconds()))
-        except Exception:
-            seconds = 0
-        duration = f'{seconds // 60} min {seconds % 60} sec'
+        duration = format_fault_duration(fault['detected_at'])
         gateway_text = (
             f"VLAN gateway {gateway_ip} replied to 1 verification ping."
             if gateway_reachable else "No separate gateway check was required for this device."
