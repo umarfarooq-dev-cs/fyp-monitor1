@@ -1073,6 +1073,42 @@ def test_r27_non_http_tcp_service_failure_and_error_is_not_fault():
     print('R27 TCP detection and ERROR handling: PASS')
 
 
+def test_r26_mixed_down_and_error_does_not_count_as_network_failure():
+    c,samples,gateways,state=_additional_service_rule_fixture()
+    mixed=[
+        ('HTTP','https://192.168.40.11/health','DOWN',10,'connection refused'),
+        ('HTTP','https://192.168.40.11/other','ERROR',0,'local configuration error'),
+    ]
+    for _ in range(3):
+        evaluate_rules(c,samples,gateways,state,mixed)
+    if c.execute("SELECT COUNT(*) FROM faults WHERE rule_id='R26'").fetchone()[0]:
+        raise AssertionError('R26 must reset its streak when any matching HTTPS check has a local ERROR')
+    down=[('HTTP','https://192.168.40.11/health','DOWN',10,'connection refused')]
+    evaluate_rules(c,samples,gateways,state,down)
+    evaluate_rules(c,samples,gateways,state,down)
+    if c.execute("SELECT COUNT(*) FROM faults WHERE rule_id='R26' AND status='open'").fetchone()[0]!=1:
+        raise AssertionError('R26 should fire after two clean consecutive network failures')
+    print('R26 local ERROR exclusion: PASS')
+
+
+def test_r27_mixed_down_and_error_does_not_count_as_network_failure():
+    c,samples,gateways,state=_additional_service_rule_fixture()
+    mixed=[
+        ('TCP','192.168.40.11:22','DOWN',10,'connection refused'),
+        ('TCP','192.168.40.11:2222','ERROR',0,'local configuration error'),
+    ]
+    for _ in range(3):
+        evaluate_rules(c,samples,gateways,state,mixed)
+    if c.execute("SELECT COUNT(*) FROM faults WHERE rule_id='R27'").fetchone()[0]:
+        raise AssertionError('R27 must reset its streak when any matching TCP check has a local ERROR')
+    down=[('TCP','192.168.40.11:22','DOWN',10,'connection refused')]
+    evaluate_rules(c,samples,gateways,state,down)
+    evaluate_rules(c,samples,gateways,state,down)
+    if c.execute("SELECT COUNT(*) FROM faults WHERE rule_id='R27' AND status='open'").fetchone()[0]!=1:
+        raise AssertionError('R27 should fire after two clean consecutive network failures')
+    print('R27 local ERROR exclusion: PASS')
+
+
 def test_r28_snmp_agent_failure_requires_two_polls_and_recovers():
     c,samples,gateways,state=_additional_service_rule_fixture()
     down=[('SNMP','192.168.40.11','DOWN',10,'timeout')]
@@ -1089,6 +1125,8 @@ def test_r28_snmp_agent_failure_requires_two_polls_and_recovers():
 test_r26_https_service_failure_and_recovery()
 test_r27_non_http_tcp_service_failure_and_error_is_not_fault()
 test_r28_snmp_agent_failure_requires_two_polls_and_recovers()
+test_r26_mixed_down_and_error_does_not_count_as_network_failure()
+test_r27_mixed_down_and_error_does_not_count_as_network_failure()
 
 
 def test_service_extensions_do_not_duplicate_http_rules_or_accumulate_across_host_outage():
