@@ -165,6 +165,19 @@ class DashboardTemplateTests(unittest.TestCase):
         self.assertIn("overview.confirming", source)
         self.assertIn("overview.degraded", source)
 
+    def test_dashboard_shows_ground_truth_evaluation_metrics_without_fabrication(self):
+        source = TEMPLATE.read_text(encoding="utf-8")
+        for element in (
+            'id="dashboardPrecision"', 'id="dashboardRecall"',
+            'id="dashboardF1"', 'id="dashboardAccuracy"',
+            'id="dashboardTP"', 'id="dashboardFP"',
+            'id="dashboardTN"', 'id="dashboardFN"',
+        ):
+            self.assertIn(element, source)
+        self.assertIn("getJSON('/api/stats')", source)
+        self.assertIn("Not enough ground-truth test data. Metrics are not estimated or hardcoded.", source)
+        self.assertIn('href="/evaluation"', source)
+
     def test_reports_page_renders_interactive_performance_chart_and_metadata(self):
         source = SECTION_TEMPLATE.read_text(encoding="utf-8")
         self.assertIn('id="reportChart"', source)
