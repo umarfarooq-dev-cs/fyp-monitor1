@@ -15,7 +15,7 @@ A Flask-based network monitoring and fault-diagnosis application for an authoriz
 ## Main features
 
 1. **Live dashboard** — network health, device status, topology, active incidents, recent events and performance history.
-2. **Device inventory** — administrator-managed add/edit/deactivate/reactivate workflows for workstations and servers, with input validation, duplicate-IP protection, active monitoring integration and preserved history. Router and core-switch infrastructure remains protected.
+2. **Device inventory** — administrator-managed add/edit/deactivate/reactivate workflows, plus safe permanent deletion for unused custom devices. Devices with monitoring, fault or evaluation history must be deactivated so the audit trail is preserved. Router and core-switch infrastructure remains protected.
 3. **Explainable fault management** — severity, evidence, probable cause, recommended action, acknowledgement and verified resolution.
 4. **Service monitoring** — results for explicitly configured TCP, HTTP/HTTPS, DNS, DHCP and optional SNMP checks.
 5. **Analytics and reports** — availability, packet loss and latency from monitoring observations, PDF report with a real availability trend chart, and CSV telemetry from each device's latest poll.
