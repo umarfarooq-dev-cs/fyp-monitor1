@@ -206,7 +206,10 @@ async function load(){
     if(infraDown){banner.classList.add('critical');$('healthIcon').textContent='!';$('healthMessage').textContent='Critical Network Fault Detected';$('healthSub').textContent='A gateway or infrastructure device needs attention.';}
     else if(pcDown||faults.length||health<99){banner.classList.add('warning');$('healthIcon').textContent='!';$('healthMessage').textContent='Network Needs Attention';$('healthSub').textContent='One or more workstation or service issues are active.';}
     else{$('healthIcon').textContent='✓';$('healthMessage').textContent=health>=99?'Network is Healthy':'Network Needs Attention';$('healthSub').textContent=health>=99?'All monitored devices are online.':'Some device states are unavailable; review the inventory.';}
-    $('healthSub').textContent=`${online} online · ${Math.max(total-online,0)} offline of ${total} active devices.`;
+    const confirming=Number(overview.confirming||0),degraded=Number(overview.degraded||0),offline=Number(overview.offline||0),unknown=Number(overview.unknown||0);
+    const stateCounts=[online+' online',confirming+' confirming',degraded+' degraded',offline+' offline'];
+    if(unknown)stateCounts.push(unknown+' unknown');
+    $('healthSub').textContent=stateCounts.join(' · ')+' of '+total+' active devices.';
     $('faultBadge').textContent=faults.length?`(${faults.length})`:'';
     renderDevices();renderFaults();renderAlerts(alerts);renderVlans();await loadGraph(selectedRange);
   }catch(error){toast('Dashboard update: '+error.message);}
@@ -228,7 +231,7 @@ function renderDevices(){
     const searchMatch=!query||String(d.device_name||'').toLowerCase().includes(query)||String(d.ip_address||'').toLowerCase().includes(query);
     return vlanMatch&&searchMatch;
   });
-  $('deviceList').innerHTML=list.map(d=>{const up=d.display_status==='ON',fault=d.display_status==='FAULT';const cls=up?'':' '+(fault?'down':'unknown');const state=up?'ONLINE':fault?'FAULT':'OFFLINE';return `<div class="device"><strong>${safe(d.device_name)}</strong><span class="status${cls}">● ${state}</span><small>${safe(d.ip_address)} · VLAN ${safe(d.vlan_id??'—')}</small></div>`;}).join('')||'<div class="alert">No devices match this filter.</div>';
+  $('deviceList').innerHTML=list.map(d=>{const up=d.display_status==='ON',fault=d.display_status==='FAULT',confirming=d.display_status==='CONFIRMING',degraded=d.display_status==='DEGRADED';const cls=up?'':' '+(fault||d.display_status==='OFF'?'down':'unknown');const state=up?'ONLINE':fault?'FAULT':confirming?'CONFIRMING':degraded?'DEGRADED':d.display_status==='OFF'?'OFFLINE':'UNKNOWN';return `<div class="device"><strong>${safe(d.device_name)}</strong><span class="status${cls}">● ${state}</span><small>${safe(d.ip_address)} · VLAN ${safe(d.vlan_id??'—')}</small></div>`;}).join('')||'<div class="alert">No devices match this filter.</div>';
 }
 function renderFaults(){
   if(!currentFaults.length){$('faultList').innerHTML='<div class="alert" style="color:#61ffc0">✓ No active faults — no open incidents are recorded.</div>';return;}
