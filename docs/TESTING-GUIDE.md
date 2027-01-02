@@ -311,6 +311,10 @@ The offline rule-engine suite verifies that a single unreachable workstation is 
 The Flask smoke suite verifies compact duration formatting: 45m, 16h 9m, 2d 3h 9m, seconds-only values, and invalid timestamp fallback. SQLite timestamps are interpreted as UTC.
 
  
+## Safe device removal regression
+
+The inventory smoke test verifies that an unused custom device can be permanently deleted, while canonical topology devices and devices with monitoring/fault/evaluation history cannot be hard-deleted. Historical devices remain available for audit and should be deactivated instead. The API returns an explicit conflict message and the UI explains why deletion is unavailable.
+
 ## PDF availability trend regression
 
 The offline PDF chart test inserts two minutes of synthetic per-device monitoring logs and a deliberately conflicting hourly aggregate. It expects a vector availability chart with two plotted samples and verifies that the PDF summary uses the detailed-log values (75.00% availability, 2.10 ms average latency and 25.00% packet loss), not the conflicting hourly values. This is a deterministic regression test, not live EVE-NG evidence.
