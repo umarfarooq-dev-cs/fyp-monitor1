@@ -1104,6 +1104,9 @@ class FlaskSmokeTests(unittest.TestCase):
             self.assertEqual(combined["items"][0]["latency_ms"], 1.23)
             self.assertEqual(combined["items"][0]["packet_loss_percent"], 0.0)
             self.assertEqual(client.get("/api/logs?status=INVALID").status_code, 400)
+            invalid_date = client.get("/api/logs?date=2027-13-40")
+            self.assertEqual(invalid_date.status_code, 400)
+            self.assertEqual(invalid_date.get_json()["error"], "Date filter must use YYYY-MM-DD format")
         finally:
             with sqlite3.connect(DB_PATH) as conn:
                 conn.execute("DELETE FROM monitoring_logs WHERE message='acceptance pagination test'")
