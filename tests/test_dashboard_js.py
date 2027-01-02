@@ -382,6 +382,25 @@ if (elements.settingsBrowserRefresh.value !== '30' ||
         self.assertIn("d.is_active?d.display_status_label:'Monitoring paused'", source)
         self.assertIn("addEventListener('change',updateDeviceGateway)", source)
 
+    def test_dashboard_and_section_pages_share_the_same_navigation(self):
+        dashboard = TEMPLATE.read_text(encoding="utf-8")
+        section = SECTION_TEMPLATE.read_text(encoding="utf-8")
+        def labels(source):
+            match = re.search(r'<nav class="nav">(.*?)</nav>', source, flags=re.S)
+            self.assertIsNotNone(match, "Primary sidebar navigation is missing")
+            anchors = re.findall(r'<a\\b[^>]*>(.*?)</a>', match.group(1), flags=re.S)
+            result = []
+            for anchor in anchors:
+                text = re.sub(r'<[^>]+>', ' ', anchor)
+                text = re.sub(r'\\s+', ' ', text).strip()
+                result.append(text)
+            return result
+        expected = ["Dashboard", "Network Map", "Devices", "Faults", "Reports", "Evaluation", "Analytics", "Service Checks", "Logs", "Settings", "Logout"]
+        self.assertEqual(labels(dashboard), expected)
+        self.assertEqual(labels(section), expected)
+        self.assertIn("@media(max-width:850px)", dashboard)
+        self.assertIn("@media(max-width:850px)", section)
+
 
 if __name__ == "__main__":
     unittest.main()
