@@ -8,7 +8,7 @@ A Flask-based network monitoring and fault-diagnosis application for an authoriz
 - Rule engine: R01–R25 predicates are implemented and covered by synthetic tests. Synthetic tests do not replace live EVE-NG validation.
 - Server polling: 120 seconds by default.
 - Browser data refresh: 30 seconds by default; this is separate from server polling.
-- Optional service checks: TCP, HTTP/HTTPS, DNS and DHCP. SNMP probes are optional and require suitable lab configuration.
+- Optional service checks: TCP, HTTP/HTTPS, DNS and DHCP. SNMP probes are optional; the current implementation uses SNMPv2c read-only queries and is limited to an isolated lab (SNMPv3 is not implemented).
 - Evaluation: controlled, administrator-run test scenarios with TP, FP, TN and FN results.
 - Database: SQLite. The current schema defines 12 tables: devices, rules, metrics, monitoring_logs, metrics_hourly, faults, test_scenarios, test_results, users, rule_firings, fault_history and service_checks. The original proposal's 10-table design is therefore superseded by this implemented schema; existing database files must be backed up before deployment or schema changes.
 
