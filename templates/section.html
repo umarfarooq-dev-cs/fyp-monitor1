@@ -166,8 +166,8 @@
  <div class="panel-head"><h2>Configured Service Checks</h2><button class="btn primary" id="serviceRefresh" onclick="refreshServiceChecks()" {{ '' if user.role == 'admin' else 'disabled title="Administrator access required"' }}>Refresh Checks</button></div>
  <p class="muted">Checks are run only for explicitly configured lab services. Optional checks may include TCP, HTTP/HTTPS, DNS, DHCP and SNMP.</p>
  <p id="serviceMessage" class="empty" role="status">Loading service-check history…</p>
- <div class="table-wrap"><table><thead><tr><th>Service</th><th>Target</th><th>Status</th><th>Response</th><th>Last checked</th><th>Result details</th></tr></thead>
- <tbody id="serviceRows"><tr><td colspan="6">Loading…</td></tr></tbody></table></div>
+ <div class="table-wrap"><table><thead><tr><th>Service</th><th>Target</th><th>IP / Host</th><th>Port</th><th>Status</th><th>Response</th><th>Last checked</th><th>Result details</th></tr></thead>
+ <tbody id="serviceRows"><tr><td colspan="8">Loading…</td></tr></tbody></table></div>
 </section>
 {% elif page == 'settings' %}
 <section class="panel">
@@ -316,10 +316,10 @@ async function loadServiceChecks(){
  const message=document.getElementById('serviceMessage'),rows=document.getElementById('serviceRows');
  try{
   const data=await api('/api/service-checks');
-  if(!data.length){message.textContent='No service checks are configured yet.';rows.innerHTML='<tr><td colspan="6">No service-check results available.</td></tr>';return;}
+  if(!data.length){message.textContent='No optional service checks are configured. Configure only services that exist in the lab.';rows.innerHTML='<tr><td colspan="8">No configured service-check results. ICMP monitoring remains active independently.</td></tr>';return;}
   message.textContent='Showing '+data.length+' recent service-check result(s).';
-  rows.innerHTML=data.map(x=>{const state=String(x.status||'').toUpperCase();const cls=state==='UP'?'status':state==='DOWN'?'status down':'status unknown';return '<tr><td><b>'+esc(x.service_label)+'</b></td><td>'+esc(x.target)+'</td><td class="'+cls+'">'+esc(x.status_label)+'</td><td>'+esc(x.response_label)+'</td><td>'+esc(x.checked_at)+'</td><td>'+esc(x.details||'No additional details')+'</td></tr>';}).join('');
- }catch(e){message.textContent='Service-check history could not be loaded: '+e.message;rows.innerHTML='<tr><td colspan="6">Please refresh or contact the system administrator.</td></tr>';}
+  rows.innerHTML=data.map(x=>{const state=String(x.status||'').toUpperCase();const cls=state==='UP'?'status':state==='DOWN'?'status down':'status unknown';return '<tr><td><b>'+esc(x.service_label)+'</b></td><td>'+esc(x.target)+'</td><td>'+esc(x.host_label||'—')+'</td><td>'+esc(x.port_label||'—')+'</td><td class="'+cls+'">'+esc(x.status_label)+'</td><td>'+esc(x.response_label)+'</td><td>'+esc(x.checked_at)+'</td><td>'+esc(x.details||'No additional details')+'</td></tr>';}).join('');
+ }catch(e){message.textContent='Service-check history could not be loaded: '+e.message;rows.innerHTML='<tr><td colspan="8">Please refresh or contact the system administrator.</td></tr>';}
 }
 async function refreshServiceChecks(){
  const button=document.getElementById('serviceRefresh'),message=document.getElementById('serviceMessage');
