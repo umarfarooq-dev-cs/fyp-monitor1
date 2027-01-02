@@ -156,7 +156,8 @@ Repeat controlled cases to populate the confusion matrix. Precision, Recall, F1 
 4. Compare device status and performance values with the dashboard and history.
 
 Expected:
-- PDF contains executive summary, metrics, evaluation results, confusion matrix, devices, VLANs, configured services and fault history.
+- PDF contains executive summary, metrics, evaluation results, confusion matrix, devices, VLANs, configured services, fault history and a vector availability trend when detailed monitoring logs exist.
+- When detailed monitoring logs exist in the selected period, PDF availability, packet loss and latency use those logs (the same source used by the dashboard graph); hourly aggregates are a compatibility fallback only when detailed logs are absent.
 - CSV contains readable device names, IP addresses, types, VLANs, statuses and available telemetry.
 - Missing measurements are shown as unavailable, not fabricated as zero.
 
@@ -308,3 +309,8 @@ Expected:
 The offline rule-engine suite verifies that a single unreachable workstation is Minor, two unreachable workstations in the same VLAN are Major, and an unreachable server is Critical. These are synthetic rule-engine tests; they do not prove the same conditions on the live EVE-NG topology.
 
 The Flask smoke suite verifies compact duration formatting: 45m, 16h 9m, 2d 3h 9m, seconds-only values, and invalid timestamp fallback. SQLite timestamps are interpreted as UTC.
+
+ 
+## PDF availability trend regression
+
+The offline PDF chart test inserts two minutes of synthetic per-device monitoring logs and a deliberately conflicting hourly aggregate. It expects a vector availability chart with two plotted samples and verifies that the PDF summary uses the detailed-log values (75.00% availability, 2.10 ms average latency and 25.00% packet loss), not the conflicting hourly values. This is a deterministic regression test, not live EVE-NG evidence.
