@@ -99,7 +99,7 @@ class DashboardTemplateTests(unittest.TestCase):
 
     def test_settings_page_describes_browser_refresh_scope_accurately(self):
         source = SECTION_TEMPLATE.read_text(encoding="utf-8")
-        self.assertIn("The dashboard will use '+value+' second browser refresh intervals", source)
+        self.assertIn("Auto-refresh set to '+value+' seconds.", source)
         self.assertNotIn("Dashboard and analytics will use", source)
 
 
@@ -225,7 +225,7 @@ class DashboardTemplateTests(unittest.TestCase):
         self.assertIn("Critical Network Fault Detected", source)
         self.assertIn("Network Needs Attention", source)
         self.assertIn("Network is Healthy", source)
-        self.assertIn("${online} online · ${Math.max(total-online,0)} offline of ${total} active devices.", source)
+        self.assertIn("const stateCounts=[online+' online',confirming+' confirming',degraded+' degraded',offline+' offline']", source)
         self.assertIn("infraDown=", source)
         self.assertIn("pcDown=", source)
 
