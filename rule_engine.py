@@ -600,26 +600,35 @@ def evaluate_rules(conn, samples, gateways, state, service_results=(), arp_map=N
         key='R26:'+str(sample['ip'])
         if matching_https:
             p=state.setdefault(key,{'count':0})
-            p['count']=p.get('count',0)+1 if any(status=='DOWN' for _,status in matching_https) else 0
-            if p['count']>=2:
-                _record(conn,'R26',sample['device_id'],
-                        'Configured HTTPS endpoint failed for 2 consecutive monitoring polls: '+
-                        ', '.join(target for target,status in matching_https if status=='DOWN'),state)
-            elif all(status=='UP' for _,status in matching_https):
-                _resolve(conn,'R26',sample['device_id'])
+            # Any local configuration/tool ERROR invalidates this poll; it
+            # must not be combined with a network DOWN result.
+            if any(status not in ('UP','DOWN') for _,status in matching_https):
+                p['count']=0
+            else:
+                p['count']=p.get('count',0)+1 if any(status=='DOWN' for _,status in matching_https) else 0
+                if p['count']>=2:
+                    _record(conn,'R26',sample['device_id'],
+                            'Configured HTTPS endpoint failed for 2 consecutive monitoring polls: '+
+                            ', '.join(target for target,status in matching_https if status=='DOWN'),state)
+                elif all(status=='UP' for _,status in matching_https):
+                    _resolve(conn,'R26',sample['device_id'])
         else:
             # A poll without a matching configured HTTPS check breaks the streak.
             state.setdefault(key,{'count':0})['count']=0
         key='R27:'+str(sample['ip'])
         if matching_tcp:
             p=state.setdefault(key,{'count':0})
-            p['count']=p.get('count',0)+1 if any(status=='DOWN' for _,status in matching_tcp) else 0
-            if p['count']>=2:
-                _record(conn,'R27',sample['device_id'],
-                        'Configured non-HTTP TCP application port failed for 2 consecutive monitoring polls: '+
-                        ', '.join(target for target,status in matching_tcp if status=='DOWN'),state)
-            elif all(status=='UP' for _,status in matching_tcp):
-                _resolve(conn,'R27',sample['device_id'])
+            # Only explicit UP/DOWN network observations count toward R27.
+            if any(status not in ('UP','DOWN') for _,status in matching_tcp):
+                p['count']=0
+            else:
+                p['count']=p.get('count',0)+1 if any(status=='DOWN' for _,status in matching_tcp) else 0
+                if p['count']>=2:
+                    _record(conn,'R27',sample['device_id'],
+                            'Configured non-HTTP TCP application port failed for 2 consecutive monitoring polls: '+
+                            ', '.join(target for target,status in matching_tcp if status=='DOWN'),state)
+                elif all(status=='UP' for _,status in matching_tcp):
+                    _resolve(conn,'R27',sample['device_id'])
         else:
             # Missing check data is not a successful poll and breaks the streak.
             state.setdefault(key,{'count':0})['count']=0
