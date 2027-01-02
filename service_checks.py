@@ -22,6 +22,15 @@ class CheckConfigurationError(ValueError):
     """A check cannot run because its local configuration/tooling is incomplete."""
 
 
+def _validate_snmp_target(host, oid):
+    try:
+        ipaddress.IPv4Address(str(host).strip())
+    except ipaddress.AddressValueError as exc:
+        raise CheckConfigurationError('SNMP target must be a valid IPv4 address') from exc
+    if not re.fullmatch(r'\\.?[0-9]+(?:\\.[0-9]+)+', str(oid).strip()):
+        raise CheckConfigurationError('SNMP OID must use numeric dotted notation')
+
+
 def _dns_query(server, name):
     """Send one bounded DNS A query directly to the configured DNS server."""
     try:
@@ -74,6 +83,7 @@ def _snmp_numeric_value(host, oid, community):
         raise CheckConfigurationError('Set a read-only SNMP_COMMUNITY in .env')
     if community.strip().lower() == 'public':
         raise CheckConfigurationError('Do not use the default public SNMP community; configure a unique read-only community')
+    _validate_snmp_target(host, oid)
     output = _run_external([
         exe, '-v2c', '-c', community, '-t', str(TIMEOUT), '-r', '0',
         host, oid,
@@ -166,6 +176,7 @@ def run_configured_checks():
                 if not exe: raise CheckConfigurationError('Net-SNMP snmpget is not installed')
                 if not community: raise CheckConfigurationError('Set SNMP_COMMUNITY in .env')
                 if community.strip().lower() == 'public': raise CheckConfigurationError('Do not use the default public SNMP community')
+                _validate_snmp_target(h, o)
                 output = _run_external([exe, '-v2c', '-c', community, '-t', str(TIMEOUT), '-r', '0', h, o])
                 match = re.search(r':\s*(\d+(?:\.\d+)?)\s*$', output)
                 if not match: raise CheckConfigurationError('SNMP CPU OID did not return a numeric value')
@@ -185,6 +196,7 @@ def run_configured_checks():
                 if not exe: raise CheckConfigurationError('SNMP configured but Net-SNMP snmpget is not installed')
                 if not community: raise CheckConfigurationError('Set SNMP_COMMUNITY in .env; do not use the public community')
                 if community.strip().lower() == 'public': raise CheckConfigurationError('Do not use the default public SNMP community')
+                _validate_snmp_target(h, '1.3.6.1.2.1.1.1.0')
                 try:
                     output = _run_external([exe, '-v2c', '-c', community, '-t', str(TIMEOUT), '-r', '0', h, '1.3.6.1.2.1.1.1.0'])
                 except CheckConfigurationError:
