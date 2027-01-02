@@ -161,7 +161,14 @@ def run_configured_checks():
                 if not exe: raise CheckConfigurationError('SNMP configured but Net-SNMP snmpget is not installed')
                 if not community: raise CheckConfigurationError('Set SNMP_COMMUNITY in .env; do not use the public community')
                 if community.strip().lower() == 'public': raise CheckConfigurationError('Do not use the default public SNMP community')
-                output = _run_external([exe, '-v2c', '-c', community, '-t', str(TIMEOUT), '-r', '0', h, '1.3.6.1.2.1.1.1.0'])
+                try:
+                    output = _run_external([exe, '-v2c', '-c', community, '-t', str(TIMEOUT), '-r', '0', h, '1.3.6.1.2.1.1.1.0'])
+                except CheckConfigurationError:
+                    raise
+                except Exception as exc:
+                    # Keep the checked host available even when the network
+                    # query fails, so R28 can associate the DOWN result.
+                    raise RuntimeError(f'SNMP_HOST={h}; {exc}')
                 # Preserve the display label and expose the checked host IP
                 # so the rule engine can associate this query with inventory.
                 return f'SNMP_HOST={h}; {output}'
