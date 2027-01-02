@@ -307,7 +307,7 @@ Expected:
 - [ ] Existing login, dashboard, faults, logs, scan and export features continue to work.
 
 
-With one request per poll, individual ICMP loss observations are 0% or 100%. R05 therefore evaluates the aggregate loss across its two-poll (four-minute) window; one lost and one successful request produces 50% aggregate loss. This preserves partial-loss detection without changing the proposal's one-request polling profile.
+With one request per poll, individual ICMP loss observations are 0% or 100%. Therefore the proposal's R05 partial-loss threshold (>5% and <100%) cannot be observed reliably from a single poll. R05 remains dependent on a future agreed measurement change (for example, multiple ICMP requests per target); do not treat a failed poll followed by recovery as a confirmed partial-loss fault.
 
 ## Automated fault severity and duration regression
 
