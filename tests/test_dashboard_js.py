@@ -403,5 +403,11 @@ if (elements.settingsBrowserRefresh.value !== '30' ||
         self.assertIn("@media(max-width:850px)", section)
 
 
+    def test_service_check_history_auto_refreshes_without_triggering_a_scan(self):
+        source = SECTION_TEMPLATE.read_text(encoding="utf-8")
+        self.assertIn("if(PAGE==='services'){loadServiceChecks();setInterval(loadServiceChecks,120000);}", source)
+        self.assertIn("api('/api/service-checks')", source)
+
+
 if __name__ == "__main__":
     unittest.main()
