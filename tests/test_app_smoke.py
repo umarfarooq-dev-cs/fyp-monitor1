@@ -1734,12 +1734,14 @@ class FlaskSmokeTests(unittest.TestCase):
         try:
             r07 = client.get(f"/api/faults/{r07_id}").get_json()
             self.assertEqual(r07["vlan_id"], 30)
+            self.assertEqual(r07["ip_address"], "192.168.30.2")
             self.assertEqual(r07["vlan_label"], "VLAN 30")
             self.assertEqual(r07["gateway_ip"], "192.168.30.1")
             self.assertEqual(r07["gateway_status"], "Online")
 
             r02 = client.get(f"/api/faults/{r02_id}").get_json()
             self.assertEqual(r02["vlan_label"], "VLAN 20")
+            self.assertEqual(r02["ip_address"], "192.168.20.1")
             self.assertEqual(r02["gateway_ip"], "192.168.20.1")
             self.assertEqual(r02["gateway_status"], "Offline")
             self.assertEqual(len(r02["gateway_details"]), 4)
