@@ -421,6 +421,10 @@ def evaluate_rules(conn, samples, gateways, state, service_results=(), arp_map=N
     # R16: retain a short MAC history because a host ARP cache usually shows
     # only one current MAC per IP; a duplicate may appear as an alternating entry.
     arp_observations=arp_map or {}
+    # An absent ARP observation is a telemetry gap, not a consecutive poll.
+    known_arp_ips={key[4:] for key in state if key.startswith('R16:')}
+    for missing_ip in known_arp_ips - set(arp_observations):
+        state.setdefault('R16:'+missing_ip,{'history':[]})['history']=[]
     duplicate_ips=[]
     for ip, macs in arp_observations.items():
         observed = sorted({str(mac).lower() for mac in macs if mac})
@@ -446,6 +450,9 @@ def evaluate_rules(conn, samples, gateways, state, service_results=(), arp_map=N
             _record(conn,'R17',1,f'DNS lookup failed for {target} while DNS server IP responds to ping for 2 polls',state)
     known_dns_targets={key[4:] for key in state if key.startswith('R17:')}
     current_dns_targets={x[1] for x in dns_checks}
+    # Missing DNS telemetry breaks the consecutive-failure streak.
+    for missing_target in known_dns_targets - current_dns_targets:
+        state.setdefault('R17:'+missing_target,{'count':0})['count']=0
     if dns_checks and known_dns_targets.issubset(current_dns_targets) and all(
             x[2]=='UP' and dns_server_reachable(x[1]) for x in dns_checks):
         _resolve(conn,'R17',1)
@@ -464,6 +471,12 @@ def evaluate_rules(conn, samples, gateways, state, service_results=(), arp_map=N
         if check_type == 'SNMP_CPU' and check_status != 'UP':
             state.setdefault('R19:'+str(target),{'count':0})['count']=0
     router_cpu_samples=[s for s in samples if s['device_type']=='router' and s.get('snmp_cpu') is not None]
+    current_cpu_targets={str(s['ip']) for s in router_cpu_samples}
+    # A missing CPU reading must not allow high readings on either side of the
+    # gap to count as consecutive polls.
+    for key in list(state):
+        if key.startswith('R19:') and key[4:] not in current_cpu_targets:
+            state.setdefault(key,{'count':0})['count']=0
     high_cpu=[]
     for s in router_cpu_samples:
         cpu=s['snmp_cpu']
@@ -484,6 +497,12 @@ def evaluate_rules(conn, samples, gateways, state, service_results=(), arp_map=N
     for check_type,target,check_status,*_ in service_results:
         if check_type == 'SNMP_INTERFACE' and check_status != 'UP':
             state.setdefault('R20:'+str(target),{'history':[]})['history']=[]
+    current_interface_targets=set((interface_states or {}).keys())
+    # Clear histories for interfaces with no reading in this poll, including
+    # when a configured check disappears rather than returning an ERROR row.
+    for key in list(state):
+        if key.startswith('R20:') and key[4:] not in current_interface_targets:
+            state.setdefault(key,{'history':[]})['history']=[]
     interface_history={}
     for iface,status in (interface_states or {}).items():
         p=state.setdefault('R20:'+iface,{'history':[]}); p['history']=(p.get('history',[])+[status])[-5:]
