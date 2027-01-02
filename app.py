@@ -966,47 +966,52 @@ def api_resolve(fault_id):
         if fault is None:
             return jsonify({'error':'Fault ID not found or already resolved'}), 404
 
+        if fault['rule_id'] not in ('R01','R02'):
+            return jsonify({
+                'error':'This diagnosis is cleared automatically when its rule-specific monitoring evidence confirms recovery. Wait for the next monitoring poll.'
+            }), 409
+
         device_ip = str(fault['ip_address'])
         gateway_ip = f"192.168.{int(fault['vlan_id'])}.1"
         try:
-            device_result = ping_ip_details(device_ip, count=3)
-            device_reachable = bool(device_result[4] > 0)
-            gateway_reachable = None
-            if gateway_ip != device_ip:
-                gateway_result = ping_ip_details(gateway_ip, count=1)
-                gateway_reachable = bool(gateway_result[4] > 0)
+            if fault['rule_id'] == 'R02':
+                gateway_ips = [f"192.168.{vlan}.1" for vlan in (10,20,30,40)]
+                gateway_results = [(ip, ping_ip_details(ip, count=1)) for ip in gateway_ips]
+                missing = [ip for ip,result in gateway_results if result[4] <= 0]
+                if missing:
+                    return jsonify({
+                        'error':'One or more VLAN gateways are still unreachable. The shared gateway fault cannot be resolved yet.',
+                        'verification':'Unreachable gateway(s): '+', '.join(missing)
+                    }), 409
+                device_reachable = True
+                gateway_reachable = True
+                verification = 'All four VLAN gateways replied to one verification ping each.'
+            else:
+                device_result = ping_ip_details(device_ip, count=3)
+                device_reachable = bool(device_result[4] > 0)
+                gateway_reachable = None
+                if gateway_ip != device_ip:
+                    gateway_result = ping_ip_details(gateway_ip, count=1)
+                    gateway_reachable = bool(gateway_result[4] > 0)
+                if not device_reachable:
+                    if gateway_reachable:
+                        message = f"{fault['device_name']} is still unreachable. Fault cannot be resolved yet."
+                        return jsonify({'error':message,'verification':'Device unreachable; VLAN gateway reachable.'}), 409
+                    message = (
+                        f"{fault['device_name']} and VLAN {fault['vlan_id']} gateway "
+                        f"({gateway_ip}) are both unreachable. Keep the fault open until monitoring confirms recovery."
+                    )
+                    return jsonify({'error':message,'verification':'Device and VLAN gateway are both unreachable.'}), 409
+                gateway_text = (
+                    f"VLAN gateway {gateway_ip} replied to 1 verification ping."
+                    if gateway_reachable else "No separate gateway check was required for this device."
+                )
+                verification = f"Device {device_ip} replied to 3 verification pings. {gateway_text}"
         except Exception:
             logger.exception('fault resolution verification failed for fault %s', fault_id)
             return jsonify({'error':'Verification scan failed. Fault remains open.'}), 503
 
-        if not device_reachable:
-            if gateway_reachable:
-                message = f"{fault['device_name']} is still unreachable. Fault cannot be resolved yet."
-                return jsonify({'error':message,'verification':'Device unreachable; VLAN gateway reachable.'}), 409
-
-            diagnosis = (
-                f"Gateway Unreachable: {fault['device_name']} ({device_ip}) and "
-                f"VLAN {fault['vlan_id']} gateway ({gateway_ip}) did not respond "
-                "during resolution verification."
-            )
-            changed = conn.execute("UPDATE faults SET rule_id='R02',severity='Critical',evidence=? WHERE fault_id=? "
-                                   "AND status IN ('open','acknowledged') AND (rule_id<>'R02' OR COALESCE(evidence,'')<>?)",
-                                   (diagnosis,fault_id,diagnosis))
-            if changed.rowcount:
-                conn.execute("INSERT INTO fault_history(device_id,severity,message,event_type) VALUES (?,'Critical',?,'Diagnosis Updated')",
-                             (fault['device_id'],diagnosis))
-            return jsonify({'error':diagnosis,'verification':'Device and VLAN gateway unreachable.'}), 409
-
-        if fault['rule_id'] == 'R02' and gateway_reachable is False:
-            message = f"VLAN {fault['vlan_id']} gateway {gateway_ip} is still unreachable. Fault cannot be resolved yet."
-            return jsonify({'error':message,'verification':'Device reachable; VLAN gateway remains unreachable.'}), 409
-
         duration = format_fault_duration(fault['detected_at'])
-        gateway_text = (
-            f"VLAN gateway {gateway_ip} replied to 1 verification ping."
-            if gateway_reachable else "No separate gateway check was required for this device."
-        )
-        verification = f"Device {device_ip} replied to 3 verification pings. {gateway_text}"
         resolved = conn.execute('''UPDATE faults SET status='resolved',resolved_at=CURRENT_TIMESTAMP,
             resolved_by=?,resolution_verification=?
             WHERE fault_id=? AND status IN ('open','acknowledged')''',
