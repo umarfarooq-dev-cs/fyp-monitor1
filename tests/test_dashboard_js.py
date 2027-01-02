@@ -156,6 +156,13 @@ class DashboardTemplateTests(unittest.TestCase):
         self.assertNotIn("JSON.stringify(currentFaults", source)
         self.assertNotIn("JSON.stringify(d,null,2)", source)
 
+    def test_vlan_cards_label_endpoint_counts_separately_from_infrastructure(self):
+        source = TEMPLATE.read_text(encoding="utf-8")
+        self.assertIn("const endpointLabel=v===40?'Server endpoints':'PCs'", source)
+        self.assertIn("${endpointLabel} online: ${online}/${group.length}", source)
+        self.assertIn('role="button" tabindex="0"', source)
+        self.assertIn("filterVlan(${v})", source)
+
     def test_health_banner_uses_clear_severity_labels_and_counts(self):
         source = TEMPLATE.read_text(encoding="utf-8")
         self.assertIn("Critical Network Fault Detected", source)
