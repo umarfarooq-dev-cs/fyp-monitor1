@@ -1592,12 +1592,21 @@ def api_evaluation_start():
         return jsonify({'error':'Choose the expected device state.'}), 400
     with get_db() as conn:
         ensure_evaluation_schema(conn)
-        device = conn.execute('SELECT device_id,device_name,device_type,COALESCE(is_active,1) AS is_active FROM devices WHERE device_id=?',
-                              (device_id,)).fetchone()
+        device = conn.execute('''SELECT device_id,device_name,device_type,
+                COALESCE(is_active,1) AS is_active,UPPER(COALESCE(status,'UNKNOWN')) AS status
+            FROM devices WHERE device_id=?''', (device_id,)).fetchone()
         if not device:
             return jsonify({'error':'The selected device does not exist.'}), 404
         if not device['is_active']:
             return jsonify({'error':'Reactivate this device before starting an evaluation test.'}), 409
+        if device['status'] not in ('UP','ONLINE','ON'):
+            return jsonify({'error':'Wait until this device has a confirmed Online baseline before starting an evaluation test.'}), 409
+        existing_fault = conn.execute(
+            "SELECT 1 FROM faults WHERE device_id=? AND status IN ('open','acknowledged') LIMIT 1",
+            (device_id,)
+        ).fetchone()
+        if existing_fault:
+            return jsonify({'error':'Resolve the existing active fault and confirm the device is Online before starting a new evaluation test.'}), 409
         active = conn.execute('SELECT scenario_id FROM test_scenarios WHERE end_time IS NULL LIMIT 1').fetchone()
         if active:
             return jsonify({'error':'Complete the currently active evaluation test before starting another.'}), 409
@@ -1637,13 +1646,19 @@ def api_evaluation_cancel(scenario_id):
 def api_evaluation_complete(scenario_id):
     with get_db() as conn:
         ensure_evaluation_schema(conn)
-        scenario = conn.execute('''SELECT s.*,d.device_name FROM test_scenarios s
+        scenario = conn.execute('''SELECT s.*,d.device_name,d.device_type FROM test_scenarios s
             JOIN devices d ON d.device_id=s.injected_device_id
             WHERE s.scenario_id=?''',(scenario_id,)).fetchone()
         if not scenario:
             return jsonify({'error':'Evaluation test not found.'}), 404
         if scenario['end_time']:
             return jsonify({'error':'This evaluation test has already been completed.'}), 409
+        expected_targets = 4 if scenario['device_type'] in ('router','core_switch') else 1
+        observed_targets = conn.execute('''SELECT COUNT(DISTINCT ip_address)
+            FROM monitoring_logs WHERE device_id=? AND timestamp>=?''',
+            (scenario['injected_device_id'],scenario['start_time'])).fetchone()[0]
+        if observed_targets < expected_targets:
+            return jsonify({'error':'A complete monitoring sample has not been recorded after this test started. Wait for the next monitoring poll before completing the test.'}), 409
         detected = conn.execute('''SELECT fault_id,rule_id,evidence,detected_at FROM faults
             WHERE device_id=? AND fault_id>? AND detected_at>=? ORDER BY detected_at ASC LIMIT 1''',
             (scenario['injected_device_id'],scenario['baseline_fault_id'] or 0,scenario['start_time'])).fetchone()
