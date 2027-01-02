@@ -198,6 +198,13 @@ class DashboardTemplateTests(unittest.TestCase):
         self.assertIn("legendWarning", source)
         self.assertIn("Status: waiting", source)
 
+    def test_last_checked_uses_consistent_utc_date_and_time(self):
+        source = TEMPLATE.read_text(encoding="utf-8")
+        self.assertIn("checkedAt.getUTCFullYear()", source)
+        self.assertIn("getUTCHours()", source)
+        self.assertIn("' UTC'", source)
+        self.assertIn("Last Checked:", source)
+
     def test_dashboard_does_not_show_zero_health_before_first_poll(self):
         source = TEMPLATE.read_text(encoding="utf-8")
         self.assertIn("hasMonitoringData=Boolean(overview.last_updated)", source)
