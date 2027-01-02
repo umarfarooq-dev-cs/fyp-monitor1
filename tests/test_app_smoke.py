@@ -1379,7 +1379,7 @@ class FlaskSmokeTests(unittest.TestCase):
         try:
             response = client.get("/api/export.csv")
             self.assertEqual(response.status_code,200)
-            csv_text = response.get_data(as_text=True).lstrip("\\ufeff")
+            csv_text = response.get_data(as_text=True).lstrip("\ufeff")
             rows = list(csv.DictReader(io.StringIO(csv_text)))
             exported = next(row["Device Name"] for row in rows if row["IP Address"]=="192.168.10.99")
             self.assertEqual(exported,"'"+device_name)
