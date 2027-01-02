@@ -1264,6 +1264,9 @@ class FlaskSmokeTests(unittest.TestCase):
                 "/api/report.pdf?start_date=2098-01-01&end_date=2098-01-01"
             )
             self.assertEqual(response.status_code,200)
+            self.assertIn(b"COLLEGE NETWORK MONITORING AND FAULT DIAGNOSIS SYSTEM",response.data)
+            self.assertIn(b"NETWORK MONITORING REPORT",response.data)
+            self.assertIn(b"Generated:",response.data)
             self.assertIn(b"AVAILABILITY TREND",response.data)
             self.assertIn(b"Available samples: 2",response.data)
             self.assertIn(b"Availability (%) across recorded samples",response.data)
