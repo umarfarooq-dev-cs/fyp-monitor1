@@ -34,7 +34,7 @@ Background monitor (monitor_db.py)
           +----> SQLite observations and hourly aggregates
           |
           v
-Rule engine (R01–R25)
+Rule engine (proposal R01–R25 + service extensions R26–R28)
           |
           +----> Faults and lifecycle history
           |
