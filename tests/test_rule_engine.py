@@ -1218,19 +1218,19 @@ def test_r01_severity_is_minor_for_one_pc_major_for_multiple_and_critical_for_in
 
     c=sqlite3.connect(':memory:'); c.execute('PRAGMA foreign_keys=ON')
     c.executescript(schema); c.executescript(seed); _insert_rule_test_devices(c)
-    router_sample={
-        'device_id':1,'name':'Main-Router','ip':'192.168.10.1','device_type':'router',
-        'vlan':10,'up':False,'status':'DOWN','latency':None,'loss':100,
+    server_sample={
+        'device_id':11,'name':'Server-PC','ip':'192.168.40.11','device_type':'server',
+        'vlan':40,'up':False,'status':'DOWN','latency':None,'loss':100,
         'gateway_up':True,'was_down':False,'assigned_ip':None,
     }
     state={}
     for _ in range(3):
-        evaluate_rules(c,[router_sample],{'10':True,'20':True,'30':True,'40':True},state)
+        evaluate_rules(c,[server_sample],{'10':True,'20':True,'30':True,'40':True},state)
     infrastructure=c.execute(
-        "SELECT severity FROM faults WHERE rule_id='R01' AND device_id=1"
+        "SELECT severity FROM faults WHERE rule_id='R01' AND device_id=11"
     ).fetchone()
     if not infrastructure or infrastructure[0] != 'Critical':
-        raise AssertionError(f'Router outage must be Critical, got {infrastructure}')
+        raise AssertionError(f'Server outage must be Critical, got {infrastructure}')
     c.close()
     print('R01 dynamic severity (single PC / multiple PCs / infrastructure): PASS')
 
