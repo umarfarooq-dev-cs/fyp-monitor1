@@ -156,6 +156,15 @@ class DashboardTemplateTests(unittest.TestCase):
         self.assertNotIn("JSON.stringify(currentFaults", source)
         self.assertNotIn("JSON.stringify(d,null,2)", source)
 
+    def test_health_banner_uses_clear_severity_labels_and_counts(self):
+        source = TEMPLATE.read_text(encoding="utf-8")
+        self.assertIn("Critical Network Fault Detected", source)
+        self.assertIn("Network Needs Attention", source)
+        self.assertIn("Network is Healthy", source)
+        self.assertIn("${online} online · ${Math.max(total-online,0)} offline of ${total} active devices.", source)
+        self.assertIn("infraDown=", source)
+        self.assertIn("pcDown=", source)
+
     def test_topology_device_detail_interaction_is_present(self):
         source = TEMPLATE.read_text(encoding="utf-8")
         self.assertIn("showTopologyDevice", source)
