@@ -17,7 +17,7 @@ from flask import (Flask, jsonify, render_template, render_template_string,
 from flask_wtf.csrf import CSRFProtect
 from dotenv import load_dotenv
 from monitor_db import ping_ip_details
-from devices import get_ping_targets
+from devices import DEVICES, get_ping_targets
 try:
     import bcrypt
 except ImportError:
@@ -403,7 +403,12 @@ def api_devices():
             output = []
             for row in rows:
                 d = dict(row)
-                d.update({'id': d['device_id'], 'name': d['device_name'], 'hostname': d['device_name'], 'ip': d['ip_address'], 'is_active': bool(d.get('is_active', 1))})
+                d.update({
+                    'id': d['device_id'], 'name': d['device_name'],
+                    'hostname': d['device_name'], 'ip': d['ip_address'],
+                    'is_active': bool(d.get('is_active', 1)),
+                    'can_delete': d['device_name'] not in {item.name for item in DEVICES}
+                })
                 status = str(d.get('status') or 'UNKNOWN').upper()
                 d['status'] = 'UP' if status in ('UP','ONLINE','ON') else ('DOWN' if status in ('DOWN','FAULT','OFF') else 'UNKNOWN')
                 d['device_type_label'] = {'pc':'Workstation','router':'Router','core_switch':'Core Switch','server':'Server'}.get(str(d.get('device_type') or '').lower(), 'Network Device')
@@ -503,6 +508,44 @@ def update_device(device_id):
             status='UNKNOWN',last_checked_at=NULL WHERE device_id=?''',
             (name,ip,device_type,vlan,name,device_id))
     return jsonify({'message': 'Device details updated. Status will refresh on the next monitoring cycle.'})
+
+@app.route('/api/devices/<int:device_id>', methods=['DELETE'])
+@admin_required
+def delete_device(device_id):
+    with get_db() as conn:
+        row = conn.execute(
+            'SELECT device_name FROM devices WHERE device_id=?', (device_id,)
+        ).fetchone()
+        if row is None:
+            return jsonify({'error':'Device not found.'}), 404
+        canonical_names = {item.name for item in DEVICES}
+        if row['device_name'] in canonical_names:
+            return jsonify({
+                'error':'A device in the approved 11-device project topology cannot be permanently deleted. Deactivate it to preserve the topology and audit history.'
+            }), 409
+
+        history_tables = (
+            ('monitoring_logs','device_id'),
+            ('metrics','device_id'),
+            ('metrics_hourly','device_id'),
+            ('faults','device_id'),
+            ('fault_history','device_id'),
+            ('rule_firings','device_id'),
+            ('test_scenarios','injected_device_id'),
+        )
+        for table, column in history_tables:
+            if not table_exists(conn, table):
+                continue
+            columns = {item[1] for item in conn.execute(f'PRAGMA table_info({table})')}
+            if column in columns and conn.execute(
+                f'SELECT 1 FROM {table} WHERE {column}=? LIMIT 1', (device_id,)
+            ).fetchone():
+                return jsonify({
+                    'error':'This device has monitoring, fault or evaluation history. Deactivate it instead so the audit history is preserved.'
+                }), 409
+        conn.execute('DELETE FROM devices WHERE device_id=?', (device_id,))
+    return jsonify({'message':'Device permanently deleted from the inventory.'})
+
 
 @app.route('/api/devices/<int:device_id>/active', methods=['POST'])
 @admin_required
