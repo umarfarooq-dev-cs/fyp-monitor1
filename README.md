@@ -45,7 +45,7 @@ Flask application (app.py)
           +----> Analytics / Evaluation / Reports
 ```
 
-The monitoring process is installed on a separate server. The web dashboard reads stored monitoring data; browser refresh does not itself perform a network scan. The system provides diagnosis and recommended actions; it does not automatically repair network devices.
+The monitoring process is installed on a separate server. The web dashboard reads stored monitoring data; browser refresh does not itself perform a network scan. The system provides diagnosis and recommended actions; it does not automatically repair network devices. Manual Resolve is limited to R01 endpoint reachability and R02 shared-gateway recovery; other rules are cleared only by their own monitoring evidence.
 
 ## Requirements
 
