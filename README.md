@@ -5,7 +5,7 @@ A Flask-based network monitoring and fault-diagnosis application for an authoriz
 ## Project status
 
 - Current monitored topology in code: **11 logical network devices and 17 fixed ICMP targets**. The monitoring server is a separate system node, not one of those 17 targets; counting it gives 12 overall system nodes.
-- Rule engine: R01–R25 predicates are implemented and covered by synthetic tests. Synthetic tests do not replace live EVE-NG validation.
+- Rule engine: proposal-aligned R01–R25 and separate service extensions R26–R28 are implemented and covered by synthetic regression tests. Synthetic tests do not replace live EVE-NG validation.
 - Server polling: 120 seconds by default.
 - Browser data refresh: 30 seconds by default; this is separate from server polling.
 - Optional service checks: TCP, HTTP/HTTPS, DNS and DHCP. SNMP probes are optional; the current implementation uses SNMPv2c read-only queries and is limited to an isolated lab (SNMPv3 is not implemented).
