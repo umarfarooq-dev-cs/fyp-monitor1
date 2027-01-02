@@ -1362,6 +1362,31 @@ class FlaskSmokeTests(unittest.TestCase):
                     (previous_active,),
                 )
 
+    def test_csv_export_neutralizes_spreadsheet_formula_cells(self):
+        client = app.test_client()
+        with client.session_transaction() as session:
+            session["user_id"] = 999
+            session["username"] = "csv-formula-test"
+            session["role"] = "admin"
+        device_name = '=HYPERLINK("https://example.invalid","Click")'
+        with sqlite3.connect(DB_PATH) as conn:
+            conn.execute(
+                """INSERT INTO devices(
+                    device_id,device_name,ip_address,device_type,vlan_id,location,status,is_active
+                ) VALUES (999,?,'192.168.10.99','pc',10,'CSV test','UNKNOWN',1)""",
+                (device_name,),
+            )
+        try:
+            response = client.get("/api/export.csv")
+            self.assertEqual(response.status_code,200)
+            csv_text = response.get_data(as_text=True).lstrip("\\ufeff")
+            rows = list(csv.DictReader(io.StringIO(csv_text)))
+            exported = next(row["Device Name"] for row in rows if row["IP Address"]=="192.168.10.99")
+            self.assertEqual(exported,"'"+device_name)
+        finally:
+            with sqlite3.connect(DB_PATH) as conn:
+                conn.execute("DELETE FROM devices WHERE device_id=999")
+
     def test_current_health_metrics_match_across_overview_graph_csv_and_pdf(self):
         client = app.test_client()
         with client.session_transaction() as session:
