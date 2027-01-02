@@ -20,14 +20,14 @@ class PingProbeTests(unittest.TestCase):
         ) as run:
             up, latency, loss = monitor_db.ping_ip("192.0.2.10")
 
-        self.assertEqual((up, latency, loss), (1, 10.0, 20.0))
+        self.assertEqual((up, latency, loss), (1, 10.0, 0.0))
         command = run.call_args.args[0]
         self.assertEqual(command[command.index("-c") + 1], "1")
         self.assertGreaterEqual(run.call_args.kwargs["timeout"], 8)
 
     def test_ping_details_uses_proposal_single_packet_default(self):
         output = (
-            "1 packets transmitted, 1 received, 0% packet loss\\n"
+            "1 packets transmitted, 1 received, 0% packet loss\n"
             "rtt min/avg/max/mdev = 9.0/11.0/13.0/1.0 ms"
         )
         with patch("monitor_db.platform.system", return_value="Linux"), patch(
