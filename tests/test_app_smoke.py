@@ -862,6 +862,13 @@ class FlaskSmokeTests(unittest.TestCase):
         self.assertEqual(logged_in.status_code, 302)
         self.assertEqual(client.get("/evaluation").status_code, 200)
 
+        with sqlite3.connect(DB_PATH) as conn:
+            saved_device_states = {
+                row[0]: row[1:] for row in conn.execute(
+                    "SELECT device_id,status,last_checked_at,is_active FROM devices WHERE device_id IN (8,9)"
+                ).fetchall()
+            }
+        scenario_ids = []
         initial = client.get("/api/stats").get_json()
         self.assertEqual(initial["metrics_status"], "not_enough_test_data")
         self.assertIsNone(initial["precision"])
@@ -879,6 +886,7 @@ class FlaskSmokeTests(unittest.TestCase):
             })
             self.assertEqual(started.status_code, 201, started.get_json())
             scenario_id = started.get_json()["scenario_id"]
+            scenario_ids.append(scenario_id)
             premature = client.post(f"/api/evaluation/{scenario_id}/complete")
             self.assertEqual(premature.status_code, 409, premature.get_json())
             with sqlite3.connect(DB_PATH) as conn:
@@ -938,6 +946,7 @@ class FlaskSmokeTests(unittest.TestCase):
         })
         self.assertEqual(cancelled_start.status_code, 201)
         cancelled_id = cancelled_start.get_json()["scenario_id"]
+        scenario_ids.append(cancelled_id)
         cancelled = client.post(f"/api/evaluation/{cancelled_id}/cancel")
         self.assertEqual(cancelled.status_code, 200)
         self.assertIn("cancelled", cancelled.get_json()["message"].lower())
@@ -963,6 +972,27 @@ class FlaskSmokeTests(unittest.TestCase):
         self.assertIn(b"Confusion Matrix: TP 1 | FP 1 | TN 1 | FN 1", pdf.data)
         self.assertIn(b"VLAN SUMMARY", pdf.data)
         self.assertIn(b"CONFIGURED SERVICE CHECKS", pdf.data)
+        with sqlite3.connect(DB_PATH) as conn:
+            placeholders = ",".join("?" for _ in scenario_ids)
+            conn.execute(
+                f"DELETE FROM test_results WHERE scenario_id IN ({placeholders})",
+                scenario_ids,
+            )
+            conn.execute(
+                f"DELETE FROM test_scenarios WHERE scenario_id IN ({placeholders})",
+                scenario_ids,
+            )
+            conn.execute(
+                "DELETE FROM faults WHERE evidence='controlled evaluation fault'"
+            )
+            conn.execute(
+                "DELETE FROM monitoring_logs WHERE message='controlled evaluation sample'"
+            )
+            conn.executemany(
+                "UPDATE devices SET status=?,last_checked_at=?,is_active=? WHERE device_id=?",
+                [(status,last_checked,active,device_id)
+                 for device_id,(status,last_checked,active) in saved_device_states.items()],
+            )
 
     def test_pdf_report_wraps_long_fault_evidence_without_truncation(self):
         client = app.test_client()
