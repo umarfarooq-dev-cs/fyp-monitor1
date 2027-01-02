@@ -1615,3 +1615,22 @@ def test_r07_core_switch_outage_does_not_duplicate_r01():
 
 
 test_r07_core_switch_outage_does_not_duplicate_r01()
+
+
+def test_r28_includes_snmp_interface_agent_failures():
+    c,samples,gateways,state=_additional_service_rule_fixture()
+    down=[('SNMP_INTERFACE','Server-Interface','DOWN',10,
+           'SNMP_HOST=192.168.40.11; SNMP query timed out')]
+    evaluate_rules(c,samples,gateways,state,down)
+    if c.execute("SELECT COUNT(*) FROM faults WHERE rule_id='R28'").fetchone()[0]:
+        raise AssertionError('R28 must wait for two consecutive SNMP interface-query failures')
+    evaluate_rules(c,samples,gateways,state,down)
+    fault=c.execute(
+        "SELECT device_id FROM faults WHERE rule_id='R28' AND status='open'"
+    ).fetchone()
+    if fault != (11,):
+        raise AssertionError(f'R28 must associate an SNMP interface failure with its agent device, got {fault}')
+    print('R28 SNMP interface-agent failure detection: PASS')
+
+
+test_r28_includes_snmp_interface_agent_failures()
