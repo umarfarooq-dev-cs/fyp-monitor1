@@ -450,7 +450,7 @@ def api_devices():
                      ('CONFIRMING' if status in ('CONFIRMING','PENDING') else
                       ('DEGRADED' if status in ('DEGRADED','PARTIAL') else 'UNKNOWN')))
                 )
-                d['device_type_label'] = {'pc':'Workstation','router':'Router','core_switch':'Core Switch','server':'Server'}.get(str(d.get('device_type') or '').lower(), 'Network Device')
+                d['device_type_label'] = {'pc':'PC','router':'Router','core_switch':'Core Switch','server':'Server'}.get(str(d.get('device_type') or '').lower(), 'Network Device')
                 if not d['is_active']:
                     d['display_status'] = 'PAUSED'
                     d['display_status_label'] = 'Monitoring paused'
@@ -628,7 +628,7 @@ def api_faults():
                 item = dict(row)
                 item['duration'] = format_fault_duration(item.get('detected_at'), item.get('resolved_at'))
                 item['status_label'] = {'open':'Open','acknowledged':'Acknowledged','resolved':'Resolved'}.get(str(item.get('status') or '').lower(), 'Unknown')
-                item['device_type_label'] = {'pc':'Workstation','router':'Router','core_switch':'Core Switch','server':'Server'}.get(str(item.get('device_type') or '').lower(), 'Network Device')
+                item['device_type_label'] = {'pc':'PC','router':'Router','core_switch':'Core Switch','server':'Server'}.get(str(item.get('device_type') or '').lower(), 'Network Device')
                 item['diagnosis'] = 'Probable cause: ' + str(item.get('probable_cause') or 'Insufficient evidence; inspect the device and link.')
                 result.append(item)
             return jsonify(result)
@@ -673,7 +673,7 @@ def api_fault_detail(fault_id):
     result['duration'] = format_fault_duration(result.get('detected_at'), result.get('resolved_at'))
     result['last_seen'] = result.get('last_checked_at')
     result['status_label'] = {'open':'Open','acknowledged':'Acknowledged','resolved':'Resolved'}.get(str(result.get('status') or '').lower(), 'Unknown')
-    result['device_type_label'] = {'pc':'Workstation','router':'Router','core_switch':'Core Switch','server':'Server'}.get(str(result.get('device_type') or '').lower(), 'Network Device')
+    result['device_type_label'] = {'pc':'PC','router':'Router','core_switch':'Core Switch','server':'Server'}.get(str(result.get('device_type') or '').lower(), 'Network Device')
     return jsonify(result)
 
 @app.route('/fault/<int:fault_id>')
@@ -1251,7 +1251,7 @@ def report_pdf():
         packets_sent = metric_summary['packets_sent'] or 0
         packets_received = metric_summary['packets_received'] or 0
     health = online/total*100 if total else 0
-    type_labels = {'pc':'Workstation','router':'Router','core_switch':'Core Switch','server':'Server'}
+    type_labels = {'pc':'PC','router':'Router','core_switch':'Core Switch','server':'Server'}
     status_labels = {'UP':'Online','ONLINE':'Online','ON':'Online','DOWN':'Offline','FAULT':'Offline','OFF':'Offline','CONFIRMING':'Confirming','DEGRADED':'Degraded'}
     service_labels = {'TCP':'TCP Port','HTTP':'HTTP / HTTPS','DNS':'DNS','DHCP':'DHCP','SNMP':'SNMP','SNMP_CPU':'SNMP CPU'}
     fmt_metric = lambda value: f'{value:.2f}%' if value is not None else 'Not enough test data'
@@ -1489,7 +1489,7 @@ def export_csv():
                  ('Confirming' if raw_status in ('CONFIRMING','PENDING') else
                   ('Degraded' if raw_status in ('DEGRADED','PARTIAL') else 'Unknown')))
             )
-            device_type = {'pc':'Workstation','router':'Router','core_switch':'Core Switch','server':'Server'}.get(
+            device_type = {'pc':'PC','router':'Router','core_switch':'Core Switch','server':'Server'}.get(
                 str(row['device_type'] or '').lower(), 'Network Device') 
             latency = round(float(row['latency_ms']), 2) if row['latency_ms'] is not None else ''
             packet_loss = round(float(row['packet_loss']), 1) if row['packet_loss'] is not None else ''
