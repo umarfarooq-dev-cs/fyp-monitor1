@@ -615,6 +615,8 @@ def api_faults():
                 d.device_name AS device, d.device_name, d.ip_address AS ip, d.device_type,
                 f.rule_id,
                 CASE WHEN f.rule_id='R02' THEN 'Gateway Unreachable'
+                     WHEN f.rule_id='R06' THEN 'Router Uplink Failure'
+                     WHEN f.rule_id='R09' THEN 'VLAN Unreachable'
                      WHEN f.rule_id='R01' AND d.device_type IN ('router','core_switch','server') THEN d.device_name || ' Unreachable'
                      ELSE COALESCE(r.rule_name,'Unknown Diagnosis') END AS rule_name,
                 COALESCE(f.severity,r.severity) AS severity, r.probable_cause AS description,
@@ -644,6 +646,8 @@ def api_fault_detail(fault_id):
         row = conn.execute('''SELECT f.*,d.device_name,d.ip_address,d.device_type,
             d.vlan_id,d.last_checked_at,
             CASE WHEN f.rule_id='R02' THEN 'Gateway Unreachable'
+                 WHEN f.rule_id='R06' THEN 'Router Uplink Failure'
+                 WHEN f.rule_id='R09' THEN 'VLAN Unreachable'
                  WHEN f.rule_id='R01' AND d.device_type IN ('router','core_switch','server') THEN d.device_name || ' Unreachable'
                  ELSE COALESCE(r.rule_name,'Unknown Diagnosis') END AS rule_name,
             COALESCE(f.severity,r.severity) AS severity,
