@@ -379,7 +379,7 @@ def api_overview():
                         FROM metrics_hourly''').fetchone()
                     avg = legacy_hourly[0] / legacy_hourly[1] if legacy_hourly[1] else None
             return jsonify({'total': total, 'online': online, 'offline': offline, 'confirming': confirming, 'degraded': degraded, 'unknown': unknown,
-                            'ping_targets': int(active_targets), 'health': round(online / total * 100, 1) if total else 0,
+                            'ping_targets': int(active_targets), 'health': round(online / total * 100, 1) if total and last_checked else None,
                             'critical': critical, 'warning': warning, 'open_faults': active,
                             'active_faults': active, 'resolved_faults': resolved,
                             'avg_latency': round(avg, 2) if avg is not None else None,
