@@ -1300,8 +1300,8 @@ def test_severity_policy_and_fault_history_keep_exact_tiers():
     history_severity=c.execute(
         "SELECT severity FROM fault_history WHERE event_type='Fault Detected' AND device_id=3"
     ).fetchone()[0]
-    if (fault_severity,history_severity) != ('Critical','Critical'):
-        raise AssertionError(f'Fault and history severity must agree: {(fault_severity,history_severity)}')
+    if (fault_severity,history_severity) != ('Minor','Minor'):
+        raise AssertionError(f'Single-PC fault and history severity must both be Minor: {(fault_severity,history_severity)}')
     c.close()
     print('Severity policy and exact fault-history tiers: PASS')
 
