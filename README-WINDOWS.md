@@ -52,7 +52,7 @@ Configure only IPs, ports, URLs and servers that belong to your own authorized E
 - `HTTP_CHECKS=http://192.0.2.20:8080/health;https://lab.example.test/`
 - `DNS_SERVER=192.0.2.53` and `DNS_QUERY_NAME=lab.example.test`
 - `DHCP_SERVER=192.0.2.54`, `DHCP_CLIENT_IP=<monitor-host-IP>` and `DHCP_CLIENT_MAC=<monitor-host-MAC>` require the `dhcping` utility. The check explicitly sends DHCPINFORM (`-i`), not DHCPREQUEST, so it does not request or release a lease.
-- `SNMP_TARGETS=Router@192.0.2.1` requires Net-SNMP `snmpget` and a read-only community in `SNMP_COMMUNITY`. Use SNMPv3 in a real deployment; v2c is only suitable for an isolated lab.
+- `SNMP_TARGETS=Router@192.0.2.1` requires Net-SNMP `snmpget` and a read-only community in `SNMP_COMMUNITY`. The current application implements SNMPv2c only, so use it only in an isolated lab. SNMPv3 is not implemented; this prototype must not be treated as production-ready.
 
 After editing `.env`, restart the monitor. Results are stored in `service_checks` and can be read through the authenticated `/api/service-checks` endpoint.
 
