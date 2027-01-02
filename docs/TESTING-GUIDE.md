@@ -307,7 +307,7 @@ Expected:
 - [ ] Existing login, dashboard, faults, logs, scan and export features continue to work.
 
 
-With one request per poll, individual ICMP loss observations are 0% or 100%. Therefore the proposal's R05 partial-loss threshold (>5% and <100%) cannot be observed reliably from a single poll. R05 remains dependent on a future agreed measurement change (for example, multiple ICMP requests per target); do not treat a failed poll followed by recovery as a confirmed partial-loss fault.
+R05 measurement profile: each target is probed 10 times per 120-second poll. This gives 10% loss increments, so values from 10% through 90% satisfy the >5% and <100% range. R05 requires that range for two consecutive polls; a 0% or 100% poll resets its streak. A 100% outage is handled separately by R01 after three consecutive polls when its gateway prerequisite is satisfied. The proposal should be updated to specify 10 ICMP requests per target per poll.
 
 ## Automated fault severity and duration regression
 
