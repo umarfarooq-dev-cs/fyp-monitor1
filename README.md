@@ -51,7 +51,7 @@ The monitoring process is installed on a separate server. The web dashboard read
 
 - Python 3.8+ (the deployed lab server has used Python 3.8.10).
 - Linux or Windows host with network reachability to the approved lab targets.
-- ICMP tools available to the host (ping).
+- ICMP tools available to the host (ping). On Ubuntu/Debian, install `iputils-ping` (`sudo apt-get install iputils-ping`); a missing local ping utility is reported as a monitoring configuration error, not as a network outage.
 - Optional tools: dhcping for DHCPINFORM and Net-SNMP snmpget for SNMP checks.
 - A private .env file. Never commit it or share its contents.
 
