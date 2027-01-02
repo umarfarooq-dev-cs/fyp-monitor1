@@ -30,7 +30,8 @@ jobs:
             python -m unittest discover -s tests -p "test_monitoring.py" -v &&
             python -m unittest discover -s tests -p "test_service_checks.py" -v &&
             python -m unittest discover -s tests -p "test_telemetry_collector.py" -v &&
-            python -m unittest discover -s tests -p "test_app_smoke.py" -v
+            python -m unittest discover -s tests -p "test_app_smoke.py" -v &&
+            python -m unittest discover -s tests -p "test_live_acceptance.py" -v
           '
       - name: Set up Node.js for dashboard JavaScript checks
         uses: actions/setup-node@v4
