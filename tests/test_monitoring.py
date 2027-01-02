@@ -23,7 +23,7 @@ class PingProbeTests(unittest.TestCase):
         self.assertEqual((up, latency, loss), (1, 10.0, 0.0))
         command = run.call_args.args[0]
         self.assertEqual(command[command.index("-c") + 1], "1")
-        self.assertGreaterEqual(run.call_args.kwargs["timeout"], 8)
+        self.assertEqual(run.call_args.kwargs["timeout"], 5)
 
     def test_ping_details_uses_proposal_single_packet_default(self):
         output = (
