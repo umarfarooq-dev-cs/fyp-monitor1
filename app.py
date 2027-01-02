@@ -1076,6 +1076,25 @@ def report_pdf():
             SUM(sent_count) AS packets_sent,
             SUM(received_count) AS packets_received
             FROM device_poll''', detail_params).fetchone()
+        trend_where = ' WHERE COALESCE(d.is_active,1)=1'
+        if log_where:
+            trend_where += ' AND ' + log_where.split(' WHERE ', 1)[1]
+        trend_rows = conn.execute('''WITH device_minute AS (
+            SELECT strftime('%Y-%m-%d %H:%M:00',l.timestamp) AS time,
+                l.device_id,
+                CASE WHEN COUNT(*) >= CASE
+                          WHEN d.device_type IN ('router','core_switch') THEN 4
+                          ELSE 1 END
+                          AND MIN(CASE WHEN UPPER(l.status)='UP' THEN 1 ELSE 0 END)=1
+                     THEN 1 ELSE 0 END AS is_up
+            FROM monitoring_logs l
+            JOIN devices d ON d.device_id=l.device_id''' + trend_where + '''
+            GROUP BY strftime('%Y-%m-%d %H:%M:00',l.timestamp),l.device_id
+        ), availability_by_minute AS (
+            SELECT time,ROUND(SUM(is_up)*100.0/COUNT(*),1) AS availability
+            FROM device_minute GROUP BY time ORDER BY time DESC LIMIT 24
+        )
+        SELECT time,availability FROM availability_by_minute ORDER BY time''').fetchall()
         eval_sql = 'SELECT outcome,COUNT(*) AS count FROM test_results'
         eval_params = []
         if start_date or end_date:
@@ -1202,6 +1221,14 @@ def report_pdf():
     page_size = 48
     chunks = [printable_lines[index:index+page_size]
               for index in range(0,len(printable_lines),page_size)] or [[]]
+    chart_page = [
+        'AVAILABILITY TREND',
+        'Recorded device availability by minute, calculated from complete monitoring logs.',
+        f'Available samples: {len(trend_rows)} (up to the latest 24 recorded minutes).'
+    ]
+    if not trend_rows:
+        chart_page.append('No complete monitoring samples are available for the selected period.')
+    chunks.append(chart_page)
     objects = [
         None, None,
         b'<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
@@ -1227,6 +1254,41 @@ def report_pdf():
             size = 10 if font == 'F2' else 9
             content_parts.append(f'BT /{font} {size} Tf 42 {y} Td ({esc(line)}) Tj ET')
             y -= 13
+        if page_number == len(chunks) and trend_rows:
+            # Draw a vector availability trend on its own report page. The
+            # plotted values are the same complete per-minute device samples
+            # used by the dashboard graph; no synthetic points are generated.
+            plot_left, plot_bottom, plot_width, plot_height = 76, 160, 460, 250
+            content_parts.extend([
+                '0.65 G 0.6 w 76 160 m 536 160 l S 76 160 m 76 410 l S'
+            ])
+            for tick in range(5):
+                y_tick = plot_bottom + tick * (plot_height / 4)
+                value = tick * 25
+                content_parts.append(
+                    f'0.88 G 0.35 w 76 {y_tick:.1f} m 536 {y_tick:.1f} l S'
+                )
+                content_parts.append(
+                    f'BT /F1 8 Tf 48 {y_tick-3:.1f} Td ({value}%) Tj ET'
+                )
+            points = []
+            for index, row in enumerate(trend_rows):
+                x = plot_left + (plot_width * index / max(len(trend_rows)-1, 1))
+                y = plot_bottom + (plot_height * max(0.0, min(100.0, float(row['availability'] or 0))) / 100.0)
+                points.append((x, y))
+            if points:
+                content_parts.append('0.02 0.55 0.82 RG 1.8 w')
+                path_ops = [f'{points[0][0]:.1f} {points[0][1]:.1f} m']
+                path_ops.extend(f'{x:.1f} {y:.1f} l' for x, y in points[1:])
+                content_parts.append(' '.join(path_ops) + ' S')
+                content_parts.append('0.02 0.55 0.82 rg')
+                for x, y in points:
+                    content_parts.append(f'{x-2:.1f} {y-2:.1f} 4 4 re f')
+                first_time = esc(trend_rows[0]['time'])
+                last_time = esc(trend_rows[-1]['time'])
+                content_parts.append(f'BT /F1 8 Tf 76 140 Td ({first_time}) Tj ET')
+                content_parts.append(f'BT /F1 8 Tf 440 140 Td ({last_time}) Tj ET')
+                content_parts.append('BT /F1 9 Tf 76 115 Td (Availability (%) across recorded samples) Tj ET')
         content_parts.append(
             'BT /F1 7 Tf 42 28 Td '
             '(Server-Installed Explainable Rule-Based Fault Diagnosis System for College Networks) Tj ET'
