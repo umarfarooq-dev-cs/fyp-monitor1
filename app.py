@@ -1660,8 +1660,11 @@ def api_evaluation_complete(scenario_id):
         if observed_targets < expected_targets:
             return jsonify({'error':'A complete monitoring sample has not been recorded after this test started. Wait for the next monitoring poll before completing the test.'}), 409
         detected = conn.execute('''SELECT fault_id,rule_id,evidence,detected_at FROM faults
-            WHERE device_id=? AND fault_id>? AND detected_at>=? ORDER BY detected_at ASC LIMIT 1''',
-            (scenario['injected_device_id'],scenario['baseline_fault_id'] or 0,scenario['start_time'])).fetchone()
+            WHERE device_id=? AND fault_id>? AND detected_at>=?
+              AND (? IS NULL OR rule_id=?)
+            ORDER BY detected_at ASC LIMIT 1''',
+            (scenario['injected_device_id'],scenario['baseline_fault_id'] or 0,
+             scenario['start_time'],scenario['expected_rule_id'],scenario['expected_rule_id'])).fetchone()
         expected_fault = str(scenario['fault_type'] or '').upper().endswith('DOWN')
         found_fault = detected is not None
         outcome = ('TP' if found_fault else 'FN') if expected_fault else ('FP' if found_fault else 'TN')
