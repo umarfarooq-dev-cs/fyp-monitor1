@@ -125,6 +125,24 @@ class DashboardTemplateTests(unittest.TestCase):
         self.assertIn("History could not be loaded: '+esc(e.message)", source)
         self.assertIn("No samples recorded for this period.</td></tr>", source)
 
+    def test_dashboard_and_standalone_sidebar_share_all_primary_destinations(self):
+        dashboard = TEMPLATE.read_text(encoding="utf-8")
+        section = SECTION_TEMPLATE.read_text(encoding="utf-8")
+        expected_routes = (
+            'href="/devices"', 'href="/faults"', 'href="/reports"',
+            'href="/logs"', 'href="/evaluation"', 'href="/services"',
+            'href="/settings"', 'href="/logout"',
+        )
+        for route in expected_routes:
+            self.assertIn(route, dashboard, f"Dashboard navigation missing {route}")
+            self.assertIn(route, section, f"Standalone navigation missing {route}")
+        self.assertIn("Service Checks", dashboard)
+        self.assertIn("Service Checks", section)
+        self.assertIn("Network Map", dashboard)
+        self.assertIn("Network Map", section)
+        self.assertIn("Analytics", dashboard)
+        self.assertIn("Analytics", section)
+
     def test_dashboard_summary_modals_are_human_readable(self):
         source = TEMPLATE.read_text(encoding="utf-8")
         self.assertIn("Network Topology Summary", source)
