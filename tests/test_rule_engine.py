@@ -1296,3 +1296,21 @@ def test_r02_shared_gateway_fault_does_not_duplicate_or_stick_after_resolve():
 
 
 test_r02_shared_gateway_fault_does_not_duplicate_or_stick_after_resolve()
+
+
+def test_non_r01_recovery_is_recorded_as_a_separate_lifecycle_event():
+    from rule_engine import _resolve
+    c=sqlite3.connect(':memory:'); c.execute('PRAGMA foreign_keys=ON')
+    c.executescript(schema); c.executescript(seed); _insert_rule_test_devices(c)
+    c.execute("INSERT INTO faults(device_id,rule_id,severity,status,evidence) VALUES (3,'R10','Critical','open','Admin VLAN isolated')")
+    _resolve(c,'R10',3,'Admin VLAN targets recovered')
+    events=[row[0] for row in c.execute(
+        "SELECT event_type FROM fault_history WHERE device_id=3 ORDER BY alert_id"
+    ).fetchall()]
+    if events != ['Fault Resolved','Condition Recovered']:
+        raise AssertionError(f'Expected distinct resolution and recovery events, got {events}')
+    c.close()
+    print('Non-R01 recovery lifecycle event separation: PASS')
+
+
+test_non_r01_recovery_is_recorded_as_a_separate_lifecycle_event()
