@@ -103,9 +103,15 @@ def ping_ip_details(ip, count=None):
             if reply_times:
                 latency = sum(float(value) for value in reply_times) / len(reply_times)
         return (1 if received > 0 else 0), latency, loss, sent, received
-    except (OSError, subprocess.SubprocessError):
-        # Keep the reported sent count consistent with the requested probe size.
+    except subprocess.TimeoutExpired:
+        # A bounded ping process timeout is a failed network observation.
         return 0, None, 100.0, count, 0
+    except OSError as exc:
+        raise RuntimeError(
+            'Unable to execute the system ping utility; install/enable ping and verify permissions.'
+        ) from exc
+    except subprocess.SubprocessError as exc:
+        raise RuntimeError('System ping process failed before a network result was available.') from exc
 
 def ping_ip(ip):
     """Backward-compatible three-value ping result for existing rule/test callers."""
