@@ -207,10 +207,24 @@ def evaluate_rules(conn, samples, gateways, state, service_results=(), arp_map=N
                 and s.get('gateway_up') and prev['down_streak']>=3
                 and s['device_type'] not in ('router',)
                 and not root_uplink_down and int(s['vlan']) not in vlan_wide_down):
-            # Appendix C locks R01 severity as Critical for every endpoint.
+            # Incident severity is based on the affected asset and concurrent
+            # confirmed endpoint outages. Infrastructure/server faults remain
+            # Critical; one PC is Minor; multiple PCs are Major.
+            if s['device_type'] in ('router', 'core_switch', 'server'):
+                incident_severity = 'Critical'
+            else:
+                down_pc_count = sum(
+                    1 for target in samples
+                    if target['device_type'] == 'pc'
+                    and not target['up']
+                    and float(target.get('loss') or 0) >= 100
+                    and target.get('gateway_up')
+                    and int(target['vlan']) not in vlan_wide_down
+                )
+                incident_severity = 'Major' if down_pc_count > 1 else 'Minor'
             _record(conn,'R01',s['device_id'],
                     f"{s['ip']} down for {prev['down_streak']} polls while gateway is UP",
-                    state)
+                    state, severity=incident_severity)
         if prev['latency_streak']>=3: _record(conn,'R04',s['device_id'],f"Latency {s['latency']} ms > 200 ms for 3 polls",state)
         if prev['loss_streak']>=2: _record(conn,'R05',s['device_id'],f"Packet loss {s['loss']}% for 2 polls",state)
         if (s['device_type'] not in ('router','core_switch')
@@ -346,7 +360,7 @@ def evaluate_rules(conn, samples, gateways, state, service_results=(), arp_map=N
     for s in core_targets:
         if not s['up'] and gateways.get(str(s['vlan']),False):
             p=state.setdefault('R07:'+str(s['vlan']),{'count':0}); p['count']+=1
-            if p['count']>=3: _record(conn,'R07',2,f"Core-switch {s['ip']} down while VLAN gateway is UP",state)
+            if p['count']>=3: _record(conn,'R07',2,f"Core-switch {s['ip']} down while VLAN gateway is UP",state,severity='Critical')
         elif s['up']:
             state.setdefault('R07:'+str(s['vlan']),{'count':0})['count']=0
     # R08/R22 service checks tied to each reachable endpoint by target string/IP.
