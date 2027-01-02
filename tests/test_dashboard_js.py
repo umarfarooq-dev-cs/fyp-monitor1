@@ -119,7 +119,7 @@ class DashboardTemplateTests(unittest.TestCase):
         ):
             self.assertIn('id="' + element_id + '"', source)
         self.assertIn("api('/api/stats')", source)
-        self.assertIn("api('/api/graph?range=1h')", source)
+        self.assertIn("api('/api/graph?range='+encodeURIComponent(range))", source)
         self.assertIn('id="reportGraphMeta"', source)
         self.assertIn("Samples in selected period:", source)
         self.assertIn("Metrics are not estimated when no test data exists.", source)
