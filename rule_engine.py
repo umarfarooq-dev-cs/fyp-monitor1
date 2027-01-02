@@ -575,8 +575,8 @@ def evaluate_rules(conn, samples, gateways, state, service_results=(), arp_map=N
                         matching_tcp.append((target,status))
             except (ValueError,TypeError):
                 continue
+        key='R26:'+str(sample['ip'])
         if matching_https:
-            key='R26:'+str(sample['ip'])
             p=state.setdefault(key,{'count':0})
             p['count']=p.get('count',0)+1 if any(status=='DOWN' for _,status in matching_https) else 0
             if p['count']>=2:
@@ -585,31 +585,51 @@ def evaluate_rules(conn, samples, gateways, state, service_results=(), arp_map=N
                         ', '.join(target for target,status in matching_https if status=='DOWN'),state)
             elif all(status=='UP' for _,status in matching_https):
                 _resolve(conn,'R26',sample['device_id'])
+        else:
+            # A poll without a matching configured HTTPS check breaks the streak.
+            state.setdefault(key,{'count':0})['count']=0
+        key='R27:'+str(sample['ip'])
         if matching_tcp:
-            key='R27:'+str(sample['ip'])
             p=state.setdefault(key,{'count':0})
             p['count']=p.get('count',0)+1 if any(status=='DOWN' for _,status in matching_tcp) else 0
             if p['count']>=2:
                 _record(conn,'R27',sample['device_id'],
-                        'Configured non-HTTP TCP application port failed for 2 consecutive polls: '+
+                        'Configured non-HTTP TCP application port failed for 2 consecutive monitoring polls: '+
                         ', '.join(target for target,status in matching_tcp if status=='DOWN'),state)
             elif all(status=='UP' for _,status in matching_tcp):
                 _resolve(conn,'R27',sample['device_id'])
+        else:
+            # Missing check data is not a successful poll and breaks the streak.
+            state.setdefault(key,{'count':0})['count']=0
     snmp_checks=[item for item in service_results if item[0] in ('SNMP','SNMP_CPU')]
-    snmp_targets=set()
-    for check_type,target,status,*_ in snmp_checks:
-        snmp_targets.add(str(target))
-        matched=next((sample for sample in samples if sample['ip']==str(target) or sample['name']==str(target)),None)
+    snmp_status_by_device={}
+    for check_type,target,status,*rest in snmp_checks:
+        details=rest[1] if len(rest)>1 else ''
+        host_match=re.search(r'(?:^|[;\\s])SNMP_HOST=([0-9.]+)',str(details or ''))
+        host=host_match.group(1) if host_match else str(target)
+        matched=next((sample for sample in samples
+                      if sample['ip']==host or sample['name']==str(target)),None)
         if matched is None:
             continue
-        key='R28:'+str(target)
+        snmp_status_by_device.setdefault(int(matched['device_id']),[]).append(
+            (check_type,str(target),status)
+        )
+    for sample in samples:
+        device_id=int(sample['device_id'])
+        checks=snmp_status_by_device.get(device_id,[])
+        key='R28:'+str(sample['ip'])
         p=state.setdefault(key,{'count':0})
-        p['count']=p.get('count',0)+1 if status=='DOWN' else 0
-        if p['count']>=2:
-            _record(conn,'R28',matched['device_id'],
-                    f'Configured {check_type} agent query to {target} failed for 2 consecutive polls',state)
-        elif status=='UP':
-            _resolve(conn,'R28',matched['device_id'])
+        if checks and any(status=='DOWN' for _,_,status in checks):
+            p['count']=p.get('count',0)+1
+            if p['count']>=2:
+                failed=', '.join(f'{kind} {target}' for kind,target,status in checks if status=='DOWN')
+                _record(conn,'R28',device_id,
+                        f'Configured SNMP agent query failed for 2 consecutive polls: {failed}',state)
+        else:
+            # ERROR, missing configuration, or an UP response breaks the streak.
+            p['count']=0
+            if checks and all(status=='UP' for _,_,status in checks):
+                _resolve(conn,'R28',device_id)
     # R25 is based on actual dashboard authentication failure counters from the last 10 minutes.
     if login_failures is not None:
         failing_users=[x for x in login_failures if int(x[2])>5]
