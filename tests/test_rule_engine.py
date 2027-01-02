@@ -1560,3 +1560,24 @@ def test_r21_missing_measurement_or_unhealthy_gateways_breaks_streak():
 
 test_r21_requires_three_consecutive_slow_cross_vlan_measurements_and_recovers()
 test_r21_missing_measurement_or_unhealthy_gateways_breaks_streak()
+
+
+def test_r28_mixed_down_and_error_does_not_count_as_network_failure():
+    c,samples,gateways,state=_additional_service_rule_fixture()
+    mixed=[
+        ('SNMP','Server-Agent','DOWN',10,'SNMP_HOST=192.168.40.11; timeout'),
+        ('SNMP_CPU','192.168.40.11','ERROR',0,'local configuration/tool error'),
+    ]
+    for _ in range(3):
+        evaluate_rules(c,samples,gateways,state,mixed)
+    if c.execute("SELECT COUNT(*) FROM faults WHERE rule_id='R28'").fetchone()[0]:
+        raise AssertionError('R28 must reset its streak when any matching SNMP check has a local ERROR')
+    down=[('SNMP','Server-Agent','DOWN',10,'SNMP_HOST=192.168.40.11; timeout')]
+    evaluate_rules(c,samples,gateways,state,down)
+    evaluate_rules(c,samples,gateways,state,down)
+    if c.execute("SELECT COUNT(*) FROM faults WHERE rule_id='R28' AND status='open'").fetchone()[0]!=1:
+        raise AssertionError('R28 should fire after two clean consecutive SNMP network failures')
+    print('R28 mixed local ERROR exclusion: PASS')
+
+
+test_r28_mixed_down_and_error_does_not_count_as_network_failure()
