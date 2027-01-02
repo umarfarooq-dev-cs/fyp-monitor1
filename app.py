@@ -140,10 +140,12 @@ def format_fault_duration(started_at, ended_at=None):
         hours, remainder = divmod(remainder, 3600)
         minutes, secs = divmod(remainder, 60)
         if days:
-            return f'{days} day {hours} hr {minutes} min'
+            return f'{days}d {hours}h' + (f' {minutes}m' if minutes else '')
         if hours:
-            return f'{hours} hr {minutes} min'
-        return f'{minutes} min {secs} sec'
+            return f'{hours}h {minutes}m'
+        if minutes:
+            return f'{minutes}m'
+        return f'{secs}s' if secs else '0m'
     except (TypeError, ValueError, OverflowError):
         return '—'
 
